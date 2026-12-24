@@ -3,7 +3,6 @@ package com.lockstudio.depth
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -36,12 +35,13 @@ class BankShieldActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FlowUi.apply(this)
         selected.addAll(BankShield.bankPackages(this))
 
-        val scroll = ScrollView(this).apply { setBackgroundColor(0xff12151b.toInt()) }
+        val scroll = ScrollView(this).apply { FlowUi.page(this@BankShieldActivity, this); isFillViewport = true; isVerticalScrollBarEnabled = false }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(20), dp(18), dp(28))
+            setPadding(dp(16), dp(20), dp(16), dp(28))
         }
         scroll.addView(root)
 
@@ -53,9 +53,7 @@ class BankShieldActivity : Activity() {
         // Master toggle
         val master = Switch(this).apply {
             text = t("Hidupkan perisai bank", "Enable bank shield")
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(10), 0, dp(10))
+            setPadding(0, dp(12), 0, dp(12))
             isChecked = BankShield.isEnabled(this@BankShieldActivity)
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean(BankShield.PREF_ENABLED, checked).apply()
@@ -63,11 +61,12 @@ class BankShieldActivity : Activity() {
                 refresh()
             }
         }
-        root.addView(master)
+        val switchCard = FlowGroup(this).apply { addView(master) }
+        root.addView(switchCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
 
         // Status
         statusView = body("")
-        root.addView(card(statusView))
+        switchCard.addView(FlowUi.start(statusView.apply { setPadding(0, dp(12), 0, dp(14)) }))
 
         // Usage access button
         root.addView(actionButton(t("Buka tetapan Usage access", "Open Usage access settings")) {
@@ -166,11 +165,11 @@ class BankShieldActivity : Activity() {
                     "Shield not active yet — it needs the permission above first. Follow the setup steps below."))
             }
         }
-        statusView.setTextColor(if (secure && usage) 0xffbfe3c0.toInt() else 0xffe3c9a0.toInt())
+        statusView.setTextColor(if (secure && usage) 0xffa8dcb5.toInt() else 0xffffc78f.toInt())
     }
 
     private fun appPicker(): View {
-        val container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val container = FlowGroup(this)
         val pm = packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = runCatching {
@@ -188,7 +187,8 @@ class BankShieldActivity : Activity() {
             val cb = CheckBox(this).apply {
                 text = "$label  ·  $pkg"
                 textSize = 13f
-                setTextColor(0xffd9dde4.toInt())
+                setTextColor(FlowUi.ink(this@BankShieldActivity))
+                minHeight = dp(54); setPadding(dp(10), dp(6), 0, dp(6)); FlowUi.start(this)
                 isChecked = selected.contains(pkg)
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) selected.add(pkg) else selected.remove(pkg)
@@ -203,37 +203,27 @@ class BankShieldActivity : Activity() {
 
     // ---- small view helpers ----
     private fun title(s: String) = TextView(this).apply {
-        text = s; textSize = 22f; setTextColor(Color.WHITE)
+        text = s; textSize = 28f; setTextColor(FlowUi.ink(this@BankShieldActivity))
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         setPadding(0, 0, 0, dp(6))
     }
     private fun subTitle(s: String) = TextView(this).apply {
-        text = s; textSize = 15f; setTextColor(0xffdfc393.toInt())
+        text = s; textSize = 17f; setTextColor(FlowUi.ink(this@BankShieldActivity))
         typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-        setPadding(0, dp(18), 0, dp(6))
+        setPadding(0, dp(24), 0, dp(6))
     }
     private fun body(s: String) = TextView(this).apply {
-        text = s; textSize = 13f; setTextColor(0xffc5cad2.toInt()); setPadding(0, dp(3), 0, dp(3))
+        text = s; textSize = 13f; setTextColor(FlowUi.muted(this@BankShieldActivity)); setPadding(0, dp(3), 0, dp(3))
     }
     private fun code(s: String) = TextView(this).apply {
-        text = s; textSize = 12.5f; setTextColor(0xffbfe3c0.toInt())
+        text = s; textSize = 12.5f; setTextColor(FlowUi.accent(this@BankShieldActivity))
         typeface = android.graphics.Typeface.MONOSPACE
         setTextIsSelectable(true)
-        setBackgroundColor(0xff1d222b.toInt())
-        setPadding(dp(10), dp(8), dp(10), dp(8))
-    }
-    private fun card(v: View): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        setBackgroundColor(0xff1a1f28.toInt())
-        setPadding(dp(12), dp(10), dp(12), dp(10))
-        addView(v)
+        background = FlowUi.shape(this@BankShieldActivity, FlowUi.surface(this@BankShieldActivity), 16)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
     }
     private fun actionButton(label: String, action: () -> Unit) = Button(this).apply {
-        text = label; isAllCaps = false; textSize = 14f
-        gravity = Gravity.CENTER_VERTICAL or Gravity.START
-        setTextColor(0xfff1efe9.toInt())
-        setBackgroundColor(0xff26303c.toInt())
-        setPadding(dp(12), dp(10), dp(12), dp(10))
+        text = label
         setOnClickListener { action() }
         val lp = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(2) }
         layoutParams = lp

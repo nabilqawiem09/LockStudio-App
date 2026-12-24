@@ -27,5 +27,6 @@ Raise `versionCode` in `app/build.gradle.kts`, then run the Build workflow on `m
 - PP-MobileSeg-Base scene model, PaddlePaddle/PaddleSeg, Apache-2.0
 - ONNX Runtime, MIT
 - Google ML Kit, under Google's terms
+- Material Icons, Google, Apache-2.0
 
 LockStudio is not affiliated with Samsung, Apple, Google or Xiaomi.

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:top="4dp" android:bottom="4dp">
+        <ripple android:color="#33FFFFFF">
+            <item><shape><solid android:color="#00000000"/><stroke android:width="1dp" android:color="@color/flow_outline"/><corners android:radius="16dp"/></shape></item>
+            <item android:id="@android:id/mask"><shape><solid android:color="#FFFFFF"/><corners android:radius="16dp"/></shape></item>
+        </ripple>
+    </item>
+    <item android:width="22dp" android:height="22dp" android:gravity="end|center_vertical" android:end="12dp" android:drawable="@drawable/flow_ic_expand"/>
+</layer-list>

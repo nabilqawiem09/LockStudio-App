@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.Canvas // [BARU]
-import android.graphics.drawable.GradientDrawable // [BARU]
 import android.view.Gravity // [BARU]
 import android.view.View // [BARU]
 import android.view.HapticFeedbackConstants // [BARU]
@@ -85,12 +84,9 @@ internal object HyperFusion {
         fun dp(n:Int)=StudioSettingsUi.dp(a,n)
         fun tr(ms:String,en:String)=IntelligentStudio.t(a,ms,en)
         fun label(value:String,size:Float)=TextView(a).apply{
-            text=value;textSize=size;setTextColor(0xfff5f2eb.toInt())
+            text=value;textSize=size;setTextColor(FlowUi.ink(a))
         }
-        fun surface(selected:Boolean)=GradientDrawable().apply{
-            setColor(0xff191b22.toInt());cornerRadius=dp(14).toFloat()
-            setStroke(dp(if(selected)2 else 1),if(selected)0xffdfc393.toInt() else 0xff33343b.toInt())
-        }
+        fun surface(selected:Boolean)=FlowUi.shape(a,if(selected)FlowUi.container(a) else FlowUi.raised(a),18)
         val root=LinearLayout(a).apply{
             orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(4),dp(16),dp(16))
         }
@@ -117,7 +113,7 @@ internal object HyperFusion {
                 tile.addView(MaterialPreview(a,item,null),LinearLayout.LayoutParams(-1,dp(158)))
                 tile.addView(label(item.name,13f).apply{gravity=Gravity.CENTER;minHeight=dp(42)},LinearLayout.LayoutParams(-1,-2))
                 tile.addView(label(if(active)tr("Sedang digunakan","Applied") else tr("Pratonton ›","Preview ›"),11f).apply{
-                    gravity=Gravity.CENTER;setTextColor(0xffdfc393.toInt())
+                    gravity=Gravity.CENTER;setTextColor(FlowUi.accent(a))
                 })
                 tile.setOnClickListener{
                     it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

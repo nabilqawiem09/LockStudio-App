@@ -81,21 +81,22 @@ internal object StudioV16 {
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(12),dp(20),dp(16))}
         val scroll=ScrollView(a).apply{addView(root)}
         val saves=mutableListOf<(android.content.SharedPreferences.Editor)->Unit>()
+        var card=root
         fun heading(ms:String,en:String,detailMs:String,detailEn:String){
-            root.addView(TextView(a).apply{text=t(a,ms,en);textSize=17f;setTypeface(typeface,android.graphics.Typeface.BOLD);setPadding(0,dp(16),0,dp(4))})
-            root.addView(TextView(a).apply{text=t(a,detailMs,detailEn);textSize=13f;setPadding(0,0,0,dp(5))})
+            card=StudioSettingsUi.section(root,t(a,ms,en))
+            card.addView(FlowUi.bare(TextView(a).apply{text=t(a,detailMs,detailEn);textSize=13f;setTextColor(FlowUi.muted(a));setPadding(0,0,0,dp(10))}))
         }
         fun toggle(ms:String,en:String,key:String,default:Boolean){
             val view=Switch(a).apply{text=t(a,ms,en);isChecked=p.getBoolean(key,default);minimumHeight=dp(48)}
-            root.addView(view)
+            card.addView(view)
             saves.add{it.putBoolean(key,view.isChecked)}
         }
         fun choice(ms:String,en:String,key:String,values:IntArray,labels:Array<String>,default:Int){
-            root.addView(TextView(a).apply{text=t(a,ms,en);textSize=14f;setPadding(0,dp(6),0,dp(3))})
+            card.addView(FlowUi.start(TextView(a).apply{text=t(a,ms,en);textSize=15f;setTextColor(FlowUi.ink(a));setPadding(0,dp(12),0,0)}))
             val spinner=Spinner(a)
             spinner.adapter=ArrayAdapter(a,android.R.layout.simple_spinner_dropdown_item,labels)
             spinner.setSelection(values.indexOf(p.getInt(key,default)).coerceAtLeast(0))
-            root.addView(spinner,LinearLayout.LayoutParams(-1,dp(48)))
+            card.addView(spinner,LinearLayout.LayoutParams(-1,dp(56)).apply{topMargin=dp(4);bottomMargin=dp(8)})
             saves.add{it.putInt(key,values[spinner.selectedItemPosition.coerceIn(0,values.lastIndex)])}
         }
         heading("Jam Meridian","Meridian clock","Jam Meridian baharu tersedia dalam galeri. Ikut format dan zon masa Android tanpa mengubah zon tersimpan.","Meridian is in the gallery. Follow Android time format and timezone without overwriting saved choices.")

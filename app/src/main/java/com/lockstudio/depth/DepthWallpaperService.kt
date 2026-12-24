@@ -1039,50 +1039,40 @@ internal object WallpaperProfiles {
         val all=profiles(a)
         // [BARU] Grouped premium settings sheet; all profile operations remain unchanged.
         fun dp(v:Int)=(v*a.resources.displayMetrics.density+.5f).toInt()
-        val gold=0xFFE0C58B.toInt()
-        val white=0xFFF3F0EA.toInt()
-        val muted=0xFFAAA9AF.toInt()
-        fun rounded(color:Int,r:Int,stroke:Int=0):android.graphics.drawable.GradientDrawable=
-            android.graphics.drawable.GradientDrawable().apply{
-                setColor(color);cornerRadius=dp(r).toFloat()
-                if(stroke!=0)setStroke(dp(1),stroke)
-            }
+        val accent=FlowUi.accent(a)
+        val ink=FlowUi.ink(a)
+        val muted=FlowUi.muted(a)
         fun label(s:String,size:Float,color:Int,bold:Boolean=false)=android.widget.TextView(a).apply{
             text=s;textSize=size;setTextColor(color)
-            if(bold)typeface=Typeface.DEFAULT_BOLD
+            if(bold)typeface=FlowUi.medium
         }
         val root=android.widget.LinearLayout(a).apply{
             orientation=android.widget.LinearLayout.VERTICAL;setPadding(dp(18),dp(8),dp(18),dp(20))
         }
         var group=root
         fun section(ms:String,en:String){
-            root.addView(label(t(a,ms,en),12f,gold,true).apply{setPadding(dp(4),dp(18),0,dp(8))})
-            group=android.widget.LinearLayout(a).apply{
-                orientation=android.widget.LinearLayout.VERTICAL
-                background=rounded(0xFF191B20.toInt(),16,0xFF303137.toInt())
-            }
+            root.addView(label(t(a,ms,en),15f,ink,true).apply{setPadding(dp(6),dp(20),0,dp(10))})
+            group=FlowGroup(a,padded=false)
             root.addView(group)
         }
         fun text(s:String){root.addView(label(s,13f,muted).apply{setPadding(dp(4),dp(4),dp(4),dp(6))})}
         fun button(ms:String,en:String,action:()->Unit){
             val parts=t(a,ms,en).split(" · ",limit=2)
             val destructive=en=="Delete profile"
-            if(group.childCount>0)group.addView(android.view.View(a).apply{setBackgroundColor(0xFF303137.toInt())},
-                android.widget.LinearLayout.LayoutParams(-1,dp(1)).apply{setMargins(dp(14),0,dp(14),0)})
             val row=android.widget.LinearLayout(a).apply{
                 orientation=android.widget.LinearLayout.HORIZONTAL;gravity=android.view.Gravity.CENTER_VERTICAL
                 minimumHeight=dp(58);setPadding(dp(14),dp(12),dp(14),dp(12))
-                background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22E0C58B),null,rounded(Color.WHITE,12))
+                background=FlowUi.touch(a);FlowUi.start(this)
                 isClickable=true;isFocusable=true
                 setOnClickListener{performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);action()}
             }
-            row.addView(label(parts[0],15f,if(destructive)0xFFFF9999.toInt() else white,true),
+            row.addView(label(parts[0],15f,if(destructive)0xFFFFB4AB.toInt() else ink),
                 android.widget.LinearLayout.LayoutParams(0,-2,1f))
-            if(parts.size==2)row.addView(label(parts[1],13f,gold).apply{
+            if(parts.size==2)row.addView(label(parts[1],13f,accent).apply{
                 maxWidth=dp(112);maxLines=2;ellipsize=android.text.TextUtils.TruncateAt.END
                 gravity=android.view.Gravity.END;setPadding(dp(8),0,0,0)
             })
-            row.addView(label("›",22f,if(destructive)0xFFFF9999.toInt() else muted).apply{setPadding(dp(10),0,0,0)})
+            row.addView(label("›",22f,if(destructive)0xFFFFB4AB.toInt() else muted).apply{setPadding(dp(10),0,0,0)})
             group.addView(row)
         }
         fun pick(title:String,action:(File)->Unit){
@@ -1092,12 +1082,12 @@ internal object WallpaperProfiles {
         }
         val frame=android.widget.LinearLayout(a).apply{
             orientation=android.widget.LinearLayout.VERTICAL
-            background=rounded(0xFF101116.toInt(),24,0xFF373334.toInt())
+            background=FlowUi.shape(a,FlowUi.sheet(a),30)
         }
         val header=android.widget.LinearLayout(a).apply{
             orientation=android.widget.LinearLayout.VERTICAL;setPadding(dp(22),dp(22),dp(22),dp(8))
-            addView(label("WALLPAPER STUDIO",12f,gold,true).apply{letterSpacing=.12f})
-            addView(label(t(a,"Profil wallpaper","Wallpaper profiles"),24f,white,true))
+            addView(label("WALLPAPER STUDIO",11f,accent,true).apply{letterSpacing=.14f})
+            addView(label(t(a,"Profil wallpaper","Wallpaper profiles"),26f,ink,true))
         }
         frame.addView(header)
         frame.addView(android.widget.ScrollView(a).apply{
@@ -1105,17 +1095,17 @@ internal object WallpaperProfiles {
         },android.widget.LinearLayout.LayoutParams(-1,0,1f))
         val dialog=android.app.Dialog(a)
         val close=android.widget.Button(a).apply{
-            text=t(a,"Selesai","Done");isAllCaps=false;textSize=15f;setTextColor(0xFF161410.toInt())
-            background=rounded(gold,16);setOnClickListener{dialog.dismiss()}
+            text=t(a,"Selesai","Done");textSize=15f;setTextColor(FlowUi.onAccent(a))
+            background=a.getDrawable(R.drawable.flow_button_accent);setOnClickListener{dialog.dismiss()}
         }
-        frame.addView(close,android.widget.LinearLayout.LayoutParams(-1,dp(48)).apply{setMargins(dp(18),dp(8),dp(18),dp(18))})
+        frame.addView(close,android.widget.LinearLayout.LayoutParams(-1,dp(56)).apply{setMargins(dp(18),dp(8),dp(18),dp(16))})
         dialog.setContentView(frame)
         text(t(a,"Profil: ","Profiles: ")+all.size+"/12")
         text(t(a,"Simpan foto, mask, jam dan rupa widget. Akses Android kekal berasingan.","Save photo, masks, clock and widget appearance. Android access stays separate."))
         section("Profil saya","My profiles")
         button("Simpan profil semasa","Save current profile"){
             val input=android.widget.EditText(a).apply{hint=t(a,"Nama profil","Profile name");filters=arrayOf(android.text.InputFilter.LengthFilter(60))}
-            android.app.AlertDialog.Builder(a).setTitle(t(a,"Profil baharu","New profile")).setView(input).setPositiveButton(android.R.string.ok){_,_->
+            android.app.AlertDialog.Builder(a).setTitle(t(a,"Profil baharu","New profile")).setView(FlowUi.padded(input)).setPositiveButton(android.R.string.ok){_,_->
                 dialog.dismiss();val name=input.text.toString();task(a,{save(a,name)},{configure(a,changed)})
             }.setNegativeButton(android.R.string.cancel,null).show()
         }

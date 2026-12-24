@@ -44,12 +44,17 @@ class NotificationCenterActivity : Activity() {
         super.onCreate(state)
         if (!LockNotificationService.unlocked(this)) { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        FlowUi.apply(this)
+        val light=StudioAppearance.light(this)
+        val page=if(light)0xfff0f0f6.toInt() else FlowUi.background(this)
+        window.statusBarColor=page;window.navigationBarColor=page
+        if(light)window.decorView.systemUiVisibility=android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(20), dp(16), dp(24))
-            setBackgroundColor(if(StudioAppearance.light(this@NotificationCenterActivity)) 0xfff0f2f5.toInt() else 0xff11151d.toInt())
+            setBackgroundColor(page)
         }
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply { setBackgroundColor(page);isFillViewport=true;addView(root) })
         refresh()
     }
 
@@ -58,7 +63,7 @@ class NotificationCenterActivity : Activity() {
             text = value
             textSize = size
             setTextColor(StudioAppearance.ink(this@NotificationCenterActivity))
-            if (bold) typeface = Typeface.DEFAULT_BOLD
+            if (bold) typeface = FlowUi.medium
             setPadding(0, dp(4), 0, dp(4))
         })
     }
@@ -86,7 +91,7 @@ class NotificationCenterActivity : Activity() {
         if (last == entries) return
         last = entries
         root.removeAllViews()
-        label(root, StudioLocale.t(this,"Notifikasi LockStudio"), 25f, true)
+        label(root, StudioLocale.t(this,"Notifikasi LockStudio"), 28f, true)
         label(root, StudioLocale.t(this,"Telefon telah disahkan. Notifikasi aktif daripada aplikasi asal."), 13f)
         if (!LockNotificationService.connected) {
             label(root, StudioLocale.t(this,"Notification Access belum bersambung."), 15f)

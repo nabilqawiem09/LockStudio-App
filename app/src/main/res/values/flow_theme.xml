@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark, rounded dashboard look in the style of Material 3 Expressive music apps. -->
+<resources>
+    <attr name="flowAccent" format="color"/>
+    <attr name="flowOnAccent" format="color"/>
+    <attr name="flowContainer" format="color"/>
+    <attr name="flowTop" format="color"/>
+
+    <item name="flow_part" type="id"/>
+
+    <color name="flow_background">#121217</color>
+    <color name="flow_sheet">#1B1B21</color>
+    <color name="flow_surface">#26262D</color>
+    <color name="flow_raised">#373740</color>
+    <color name="flow_outline">#8C8A97</color>
+    <color name="flow_ink">#EEECF4</color>
+    <color name="flow_muted">#B6B4C0</color>
+
+    <!-- One of these is laid over the theme when a settings screen opens. -->
+    <style name="FlowAccent"/>
+    <style name="FlowAccent.Lavender">
+        <item name="flowAccent">#C3C6FB</item>
+        <item name="flowOnAccent">#1E2148</item>
+        <item name="flowContainer">#3B3E63</item>
+        <item name="flowTop">#2E2F4D</item>
+    </style>
+    <style name="FlowAccent.Pink">
+        <item name="flowAccent">#FFB1C8</item>
+        <item name="flowOnAccent">#4A1027</item>
+        <item name="flowContainer">#5E2F40</item>
+        <item name="flowTop">#452432</item>
+    </style>
+    <style name="FlowAccent.Peach">
+        <item name="flowAccent">#FFB68D</item>
+        <item name="flowOnAccent">#4C2200</item>
+        <item name="flowContainer">#613F2A</item>
+        <item name="flowTop">#452C1E</item>
+    </style>
+    <style name="FlowAccent.Gold">
+        <item name="flowAccent">#EFCB7E</item>
+        <item name="flowOnAccent">#3E2D00</item>
+        <item name="flowContainer">#564620</item>
+        <item name="flowTop">#3C3218</item>
+    </style>
+    <style name="FlowAccent.Mint">
+        <item name="flowAccent">#93DBAD</item>
+        <item name="flowOnAccent">#00391D</item>
+        <item name="flowContainer">#2A5039</item>
+        <item name="flowTop">#1E3A2A</item>
+    </style>
+    <style name="FlowAccent.Cyan">
+        <item name="flowAccent">#8AD5E8</item>
+        <item name="flowOnAccent">#00363F</item>
+        <item name="flowContainer">#264E58</item>
+        <item name="flowTop">#1C3942</item>
+    </style>
+
+    <style name="Widget.Flow.Button" parent="android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/flow_button</item>
+        <item name="android:textColor">@color/flow_button_text</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingBottom">10dp</item>
+    </style>
+    <!-- Dialog actions: quiet text for the others, a filled pill for the main one. -->
+    <style name="Widget.Flow.DialogButton" parent="Widget.Flow.Button">
+        <item name="android:background">@drawable/flow_button_quiet</item>
+        <item name="android:textColor">@color/flow_quiet_text</item>
+        <item name="android:layout_marginStart">4dp</item>
+    </style>
+    <style name="Widget.Flow.DialogButton.Main">
+        <item name="android:background">@drawable/flow_button_accent</item>
+        <item name="android:textColor">@color/flow_accent_text</item>
+        <item name="android:paddingStart">22dp</item>
+        <item name="android:paddingEnd">22dp</item>
+    </style>
+    <style name="Widget.Flow.Switch" parent="android:style/Widget.Material.CompoundButton.Switch">
+        <item name="android:thumb">@drawable/flow_switch_thumb</item>
+        <item name="android:track">@drawable/flow_switch_track</item>
+        <item name="android:showText">false</item>
+        <item name="android:switchPadding">16dp</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:textColor">@color/flow_ink</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="Widget.Flow.SeekBar" parent="android:style/Widget.Material.SeekBar">
+        <item name="android:progressDrawable">@drawable/flow_slider_track</item>
+        <item name="android:thumb">@drawable/flow_slider_handle</item>
+        <item name="android:thumbOffset">2dp</item>
+        <item name="android:splitTrack">false</item>
+        <item name="android:minHeight">16dp</item>
+        <item name="android:maxHeight">16dp</item>
+        <item name="android:paddingStart">4dp</item>
+        <item name="android:paddingEnd">4dp</item>
+        <item name="android:paddingTop">8dp</item>
+        <item name="android:paddingBottom">8dp</item>
+    </style>
+    <style name="Widget.Flow.EditText" parent="android:style/Widget.Material.EditText">
+        <item name="android:background">@drawable/flow_field</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">14dp</item>
+        <item name="android:paddingBottom">14dp</item>
+    </style>
+    <style name="Widget.Flow.Spinner" parent="android:style/Widget.Material.Spinner">
+        <item name="android:background">@drawable/flow_spinner</item>
+        <item name="android:popupBackground">@drawable/flow_menu</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:paddingStart">6dp</item>
+        <item name="android:paddingEnd">40dp</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
+    </style>
+    <style name="TextAppearance.Flow.DialogTitle" parent="android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:textSize">22sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/flow_ink</item>
+    </style>
+    <style name="Widget.Flow.DialogTitle" parent="android:style/Widget.TextView">
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textAppearance">@style/TextAppearance.Flow.DialogTitle</item>
+    </style>
+</resources>
