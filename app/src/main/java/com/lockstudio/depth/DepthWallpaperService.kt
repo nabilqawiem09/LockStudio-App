@@ -193,6 +193,22 @@ internal object DepthStore {
         loadLegacy(context)
     }
 
+    // [BARU] For the backup: the layers cannot be replaced while they are being read.
+    @Synchronized
+    fun withActiveLayers(context: Context, use: (File?) -> Unit) = use(activeDirectory(context))
+
+    // [BARU] A quarter of the memory, for when the full picture does not fit.
+    @Synchronized
+    fun loadReduced(context: Context): Layers? {
+        val directory = activeDirectory(context) ?: return null
+        val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+        val background = BitmapFactory.decodeFile(File(directory, "background.png").path, options) ?: return null
+        val foreground = BitmapFactory.decodeFile(File(directory, "foreground.png").path, options)
+            ?.takeIf { it.width == background.width && it.height == background.height }
+            ?: Bitmap.createBitmap(background.width, background.height, Bitmap.Config.ARGB_8888)
+        return Layers(background, foreground)
+    }
+
     private fun loadLegacy(context: Context): Layers? = try {
         DataInputStream(file(context).openRead()).use { data ->
             check(data.readInt() == 0x44505431)

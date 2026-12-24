@@ -1,5 +1,6 @@
 package com.lockstudio.depth
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,6 +16,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 
 // [BARU] Foreground watcher for Bank Shield. It observes which app is in the
@@ -30,10 +32,15 @@ class BankShieldService : Service() {
     private var screenOn = true
     private var screenReceiver: BroadcastReceiver? = null
 
+    private var unlockedAt = 0L
+    private var shownText: String? = null
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+
     private val poll = object : Runnable {
         override fun run() {
             tick()
-            if (screenOn) handler.postDelayed(this, POLL_MS)
+            if (screenOn) handler.postDelayed(this, BankShieldPolicy.nextCheck(
+                prefs.getBoolean(BankShield.PREF_PAUSED_BY_US, false), SystemClock.elapsedRealtime() - unlockedAt))
         }
     }
 
@@ -46,12 +53,14 @@ class BankShieldService : Service() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
                     Intent.ACTION_SCREEN_ON -> { screenOn = true; schedule() }
                     Intent.ACTION_SCREEN_OFF -> { screenOn = false; onScreenOff() }
+                    Intent.ACTION_USER_PRESENT -> { unlockedAt = SystemClock.elapsedRealtime(); schedule() }
                 }
             }
         }
@@ -83,49 +92,49 @@ class BankShieldService : Service() {
         if (!BankShield.isEnabled(this)) { restoreIfPaused(); stopSelf(); return }
         if (!BankShield.canWriteSecureSettings(this)) { notifyNeedsPermission(); stopSelf(); return }
 
-        val fg = foregroundPackage() ?: lastForeground
-        if (fg != null) lastForeground = fg
-        val isBank = BankShield.isBankPackage(this, fg)
-        val accessOn = BankShield.accessibilityEnabled(this)
-        val pausedByUs = prefs.getBoolean(BankShield.PREF_PAUSED_BY_US, false)
-
-        if (isBank) {
-            if (accessOn) {
-                // [BARU] A bank is open: turn our accessibility service genuinely off.
-                if (BankShield.disableAccessibility(this)) {
-                    prefs.edit().putBoolean(BankShield.PREF_PAUSED_BY_US, true).apply()
-                    updateNotification(pausedText(fg))
-                }
-            }
-        } else {
-            // [BARU] Only ever reverse our OWN pause; never force accessibility on
-            // if the user turned it off themselves for another reason.
-            if (pausedByUs && !accessOn) {
-                if (BankShield.enableAccessibility(this)) {
-                    prefs.edit().putBoolean(BankShield.PREF_PAUSED_BY_US, false).apply()
-                    updateNotification(activeText())
-                }
-            } else if (!pausedByUs) {
-                updateNotification(activeText())
-            }
-        }
+        apply(BankShieldPolicy.act(bankInFront(), keyguard.isKeyguardLocked,
+            BankShield.accessibilityEnabled(this), prefs.getBoolean(BankShield.PREF_PAUSED_BY_US, false),
+            BankShield.pausedForMs()))
     }
 
-    // [BARU] When the screen turns off we stop polling to save battery. If we had
-    // paused accessibility and the user has already left the bank, restore it now
-    // so the lock screen works on the next wake. If a bank is still foreground we
-    // leave it off, so returning to the bank after the screen wakes is not blocked.
+    // Null when Android gives no answer, so that a pause is not ended on a guess.
+    private fun bankInFront(): Boolean? {
+        val fg = foregroundPackage() ?: lastForeground
+        if (fg != null) lastForeground = fg
+        if (fg == null && !BankShield.hasUsageAccess(this)) return null
+        return BankShield.isBankPackage(this, fg)
+    }
+
+    private fun apply(act: BankShieldPolicy.Act) {
+        when (act) {
+            BankShieldPolicy.Act.PAUSE -> {
+                // [BARU] A bank is open: turn our accessibility service genuinely off.
+                BankShield.markPaused(this, true)
+                if (BankShield.disableAccessibility(this)) {
+                    LockDiary.note("bank shield: paused")
+                } else BankShield.markPaused(this, false)
+            }
+            // [BARU] Only ever reverse our OWN pause; never force accessibility on
+            // if the user turned it off themselves for another reason.
+            BankShieldPolicy.Act.RESUME -> if (BankShield.enableAccessibility(this)) {
+                BankShield.markPaused(this, false)
+                LockDiary.note("bank shield: resumed")
+            }
+            BankShieldPolicy.Act.CLEAR -> BankShield.markPaused(this, false)
+            BankShieldPolicy.Act.NONE -> {}
+        }
+        updateNotification(if (prefs.getBoolean(BankShield.PREF_PAUSED_BY_US, false))
+            pausedText(lastForeground) else activeText())
+    }
+
+    // [BARU] Checks stop with the display. A pause always ends here, even with a bank
+    // app still open, because the next wake must show the lock screen. After the
+    // unlock the bank app is noticed again and the pause starts over.
     private fun onScreenOff() {
         handler.removeCallbacks(poll)
         if (!BankShield.canWriteSecureSettings(this)) return
-        val pausedByUs = prefs.getBoolean(BankShield.PREF_PAUSED_BY_US, false)
-        if (!pausedByUs) return
-        val fg = foregroundPackage() ?: lastForeground
-        if (!BankShield.isBankPackage(this, fg) && !BankShield.accessibilityEnabled(this)) {
-            if (BankShield.enableAccessibility(this)) {
-                prefs.edit().putBoolean(BankShield.PREF_PAUSED_BY_US, false).apply()
-            }
-        }
+        apply(BankShieldPolicy.act(null, true, BankShield.accessibilityEnabled(this),
+            prefs.getBoolean(BankShield.PREF_PAUSED_BY_US, false), BankShield.pausedForMs()))
     }
 
     private fun restoreIfPaused() {
@@ -139,14 +148,14 @@ class BankShieldService : Service() {
     private fun foregroundPackage(): String? = runCatching {
         val usm = getSystemService(UsageStatsManager::class.java) ?: return null
         val end = System.currentTimeMillis()
-        val events = usm.queryEvents(end - 10_000L, end)
+        val events = usm.queryEvents(end - if (lastForeground == null) 3_600_000L else 15_000L, end)
         val event = UsageEvents.Event()
         var pkg: String? = null
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND ||
                 event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                pkg = event.packageName
+                if (!BankShieldPolicy.isAbove(event.packageName, event.className)) pkg = event.packageName
             }
         }
         pkg
@@ -197,6 +206,8 @@ class BankShieldService : Service() {
     }.onFailure { Log.w("BankShield", "startForeground failed", it) }
 
     private fun updateNotification(text: String) = runCatching {
+        if (text == shownText) return@runCatching
+        shownText = text
         getSystemService(NotificationManager::class.java)?.notify(NOTE_ID, notification(text))
     }
 
@@ -225,6 +236,5 @@ class BankShieldService : Service() {
     companion object {
         private const val CHANNEL = "bank_shield"
         private const val NOTE_ID = 4711
-        private const val POLL_MS = 500L
     }
 }

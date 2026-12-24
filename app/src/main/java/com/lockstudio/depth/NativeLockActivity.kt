@@ -220,7 +220,13 @@ class NativeLockActivity : Activity() {
 
         setShowWhenLocked(true)
         setTurnScreenOn(false)
-        configureWindow()
+        // [BARU] Android 16 and later need the decor view before the bars can be styled,
+        // and a fault in that styling must never keep the lock screen from opening.
+        window.decorView
+        runCatching { configureWindow() }.onFailure {
+            Log.w("LockStudioNative", "Window styling failed", it)
+            LockDiary.note("window styling failed: " + it.javaClass.simpleName)
+        }
         buildContent()
         try {
             val filter = IntentFilter().apply {
@@ -290,8 +296,9 @@ class NativeLockActivity : Activity() {
         // [BARU] Shared depth-clock view underneath the existing chrome.
         val view = object : MultiStyleDepthClockView(this@NativeLockActivity) {
             override fun onDraw(canvas: Canvas) {
-                super.onDraw(canvas)
-                chrome.draw(canvas, this, !requesting)
+                // [BARU] A fault in the look must not take the lock screen down.
+                SafeFace.drawSafely(canvas, this, "clock", true) { super.onDraw(canvas) }
+                SafeFace.drawSafely(canvas, this, "controls", false) { chrome.draw(canvas, this, !requesting) }
             }
 
             override fun onAttachedToWindow() {

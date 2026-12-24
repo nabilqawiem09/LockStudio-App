@@ -41,7 +41,8 @@
             <category android:name="android.intent.category.HOME" />
         </intent>
     </queries>
-    <application android:label="@string/app_name"
+    <application android:name=".LockStudioApp"
+        android:label="@string/app_name"
         android:icon="@android:drawable/ic_menu_gallery"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false" android:supportsRtl="true">
@@ -130,6 +131,12 @@
                 android:value="Keeps LockStudio's own accessibility service off while the user's banking apps are open, then restores it." />
         </service>
         <activity android:name=".BankShieldActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:configChanges="orientation|screenSize" />
+        <!-- [BARU] One-file backup and restore. -->
+        <activity android:name=".BackupActivity"
             android:exported="false"
             android:label="@string/app_name"
             android:theme="@style/Theme.LockStudio.Premium"
