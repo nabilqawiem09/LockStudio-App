@@ -290,8 +290,9 @@ class NativeLockActivity : Activity() {
         // [BARU] Shared depth-clock view underneath the existing chrome.
         val view = object : MultiStyleDepthClockView(this@NativeLockActivity) {
             override fun onDraw(canvas: Canvas) {
-                super.onDraw(canvas)
-                chrome.draw(canvas, this, !requesting)
+                // [BARU] A fault in the look must not take the lock screen down.
+                SafeFace.drawSafely(canvas, this, "clock", true) { super.onDraw(canvas) }
+                SafeFace.drawSafely(canvas, this, "controls", false) { chrome.draw(canvas, this, !requesting) }
             }
 
             override fun onAttachedToWindow() {

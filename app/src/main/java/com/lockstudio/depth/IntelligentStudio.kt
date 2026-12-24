@@ -49,6 +49,7 @@ internal object IntelligentStudio {
             AlertDialog.Builder(a).setMessage(t(a,"Pulihkan tetapan jam sahaja? Gambar, akses dan PIN Android tidak berubah.","Restore clock settings only? Photos, access and Android PIN stay unchanged."))
                 .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->val ok=restore(a);notify(ok);if(ok)changed()}.show()
         }
+        StudioSettingsUi.row(backup,t(a,"Backup semua dalam satu fail","Back up everything in one file")){a.startActivity(android.content.Intent(a,BackupActivity::class.java))} // [BARU]
         val repair=StudioSettingsUi.section(root,t(a,"Diagnostik & pemulihan","Diagnostics & recovery"))
         StudioSettingsUi.row(repair,t(a,"Semak dan pulihkan servis","Check and recover services")){BootRecovery.show(a)}
         StudioSettingsUi.row(repair,t(a,"Kongsi laporan masalah","Share a problem report")){LockDiary.show(a)} // [BARU]

@@ -55,6 +55,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
 
     private val refresh = object : Runnable {
         override fun run() {
+            if (overlayFallback && NativeLockSession.hasActivity()) overlayFallback = false
             if (!canShow()) {
                 if (!keyguard.isKeyguardLocked && power.isInteractive) {
                     // [BARU] Legacy overlay fallback also uses the same audio guard.
@@ -74,6 +75,8 @@ class LockscreenAccessibilityService : AccessibilityService() {
 
     // [BARU] Native Activity is the default; the old overlay remains selectable.
     private fun nativeMode() = prefs.getBoolean("native_engine", true)
+    // [BARU] Android never opened the Activity in this lock cycle; use the overlay engine once.
+    private var overlayFallback = false
     private var wakeLaunchAttempted = false
     private var sleepLaunchAttempted = false
     // [BARU] Bounded wake recovery; never retry after a session was consumed.
@@ -86,6 +89,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
     private var cachedArtwork: DepthStore.Layers? = null
     private var cachedRevision = Long.MIN_VALUE
     private var cacheGeneration = 0L
+    private var cachedIsFallback = false // [BARU]
 
     // [BARU] One in-flight decode per revision. The latest native session owns
     // its completion callback; a prewarm never replaces that callback.
@@ -120,15 +124,18 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 Log.w("LockStudioNative", "Artwork prewarm failed", error)
                 null
             }
+            // [BARU] The full picture is tried again after the next unlock.
+            val artwork = saved ?: SafeFace.artwork(context)
             handler.post {
                 if (generation == cacheGeneration) {
                     warmingRevision = null
                     val ready = artworkReady
                     artworkReady = null
                     if (connected && prefs.getLong("revision", 0L) == revision) {
-                        cachedArtwork = saved
+                        cachedArtwork = artwork
                         cachedRevision = revision
-                        ready?.invoke(saved)
+                        cachedIsFallback = saved == null
+                        ready?.invoke(artwork)
                     }
                 }
             }
@@ -386,8 +393,21 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 }
             }, delay)
         }
+        handler.postDelayed({ if (generation == wakeGeneration) useOverlayIfNeeded() }, 5000L)
         handler.postDelayed({ if (generation == wakeGeneration) noteWakeResult() }, 5500L)
     }
+    // [BARU] Last resort after every launch failed. Never above a call, a camera or another app.
+    private fun useOverlayIfNeeded() {
+        if (!connected || !nativeMode() || !armedForWake || dismissedForCycle || root != null ||
+            !NativeLockSession.valid(NativeLockSession.token) || NativeLockSession.hasActivity() ||
+            NativeLockSession.waitingForCallEnd || NativeLockSession.callActive(this) ||
+            appWindowAt > 0L || camerasInUse.isNotEmpty() ||
+            !power.isInteractive || !keyguard.isKeyguardLocked) return
+        LockDiary.note("lock screen did not open, using the overlay")
+        overlayFallback = true
+        showIfLocked()
+    }
+
     // [BARU] Says why Android's own lock screen was left showing, for the problem report.
     private fun noteWakeResult() {
         if (!connected || !armedForWake || !power.isInteractive || !keyguard.isKeyguardLocked ||
@@ -450,6 +470,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 // [BARU] Prepare exclusively on a real screen-off broadcast.
                 armedForWake = prefs.getBoolean("overlay_enabled", false)
                 dismissedForCycle = false
+                overlayFallback = false
                 LockDiary.note("screen off")
                 wakeGeneration++
                 handler.removeCallbacks(showAfterWake)
@@ -493,6 +514,12 @@ class LockscreenAccessibilityService : AccessibilityService() {
             onUserPresent = {
                 profileCycle++
                 BootRecovery.recover(this) // [BARU] Bounded retry only after real unlock.
+                if (cachedIsFallback) {
+                    cachedIsFallback = false
+                    cachedArtwork = null
+                    cachedRevision = Long.MIN_VALUE
+                    warmArtwork()
+                }
                 // [BARU] Cover biometric unlock before any expensive overlay cleanup.
                 if(armedForWake&&!dismissedForCycle&&!NativeLockSession.callActive(this))
                     StudioAppearance.unlockSound(this)
@@ -534,7 +561,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
     }
 
     private fun canShow(): Boolean =
-        connected && armedForWake && !dismissedForCycle && !nativeMode() &&
+        connected && armedForWake && !dismissedForCycle && (!nativeMode() || overlayFallback) &&
             prefs.getBoolean("overlay_enabled", false) &&
             power.isInteractive && keyguard.isKeyguardLocked &&
             !NativeLockSession.callActive(this)
@@ -573,8 +600,8 @@ class LockscreenAccessibilityService : AccessibilityService() {
         // [BARU] Shared depth-clock view with the existing interactive chrome.
         val drawing = object : MultiStyleDepthClockView(this@LockscreenAccessibilityService) {
             override fun onDraw(canvas: Canvas) {
-                super.onDraw(canvas)
-                chrome.draw(canvas, this)
+                SafeFace.drawSafely(canvas, this, "clock", true) { super.onDraw(canvas) }
+                SafeFace.drawSafely(canvas, this, "controls", false) { chrome.draw(canvas, this) }
             }
 
             override fun onAttachedToWindow() {

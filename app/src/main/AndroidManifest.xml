@@ -134,5 +134,11 @@
             android:label="@string/app_name"
             android:theme="@style/Theme.LockStudio.Premium"
             android:configChanges="orientation|screenSize" />
+        <!-- [BARU] One-file backup and restore. -->
+        <activity android:name=".BackupActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:configChanges="orientation|screenSize" />
     </application>
 </manifest>
