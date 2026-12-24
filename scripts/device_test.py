@@ -53,6 +53,9 @@ def check(name, ok):
         shot = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True)
         (out / f"{slug}.png").write_bytes(shot.stdout)
         (out / f"{slug}.txt").write_text(sh("dumpsys activity activities") + "\n" + history())
+        # The same facts in the job log, where they can be read without a download.
+        print(f"      front: {front()}, locked: {locked()}, accessibility on: {access()}")
+        print("      " + "\n      ".join(history().splitlines()[-14:]), flush=True)
 
 
 def history():
