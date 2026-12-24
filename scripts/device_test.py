@@ -126,6 +126,16 @@ def enable():
     sh("settings put secure accessibility_enabled 1")
 
 
+def grant():
+    sh(f"pm grant {APP} android.permission.WRITE_SECURE_SETTINGS")
+    sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
+    sh(f"appops set {APP} GET_USAGE_STATS allow")
+
+
+def probe(action):
+    sh(f"am broadcast -W -n {APP}/.BackupProbe -a {action}")
+
+
 def bank_app():
     for name in ("com.android.contacts", "com.google.android.contacts", "com.android.deskclock",
                  "com.google.android.deskclock", "com.android.gallery3d"):
@@ -136,10 +146,10 @@ def bank_app():
 
 adb("install", "-r", apk, check=True)
 bank = bank_app()
-layer = "depth-00000000-0000-4000-8000-000000000001"
-put(f"files/{layer}/background.png", png(360, 800, (20, 60, 90, 255)))
-put(f"files/{layer}/foreground.png", png(360, 800, (0, 0, 0, 0)))
-put("files/active_depth_layers", layer.encode())
+LAYER = "depth-00000000-0000-4000-8000-000000000001"
+put(f"files/{LAYER}/background.png", png(360, 800, (20, 60, 90, 255)))
+put(f"files/{LAYER}/foreground.png", png(360, 800, (0, 0, 0, 0)))
+put("files/active_depth_layers", LAYER.encode())
 put("shared_prefs/depth_settings.xml", f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
 <boolean name="overlay_enabled" value="true" />
@@ -149,9 +159,7 @@ put("shared_prefs/depth_settings.xml", f"""<?xml version='1.0' encoding='utf-8' 
 <long name="revision" value="1" />
 </map>
 """.encode())
-sh(f"pm grant {APP} android.permission.WRITE_SECURE_SETTINGS")
-sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
-sh(f"appops set {APP} GET_USAGE_STATS allow")
+grant()
 sh(f"locksettings set-pin {PIN}")
 sh("settings put system screen_off_timeout 600000")
 sh("settings put secure lock_screen_lock_after_timeout 0")
@@ -228,6 +236,40 @@ time.sleep(3)
 sh("settings delete secure enabled_accessibility_services")
 check("switching it off in settings is respected", stays(lambda: not access(), 12))
 
+# A backup has to bring everything back after an uninstall.
+probe("save")
+backup = subprocess.run(["adb", "exec-out", f"run-as {APP} cat cache/probe.zip"], capture_output=True).stdout
+check("backup file is written", len(backup) > 500 and backup[:2] == b"PK")
 (out / "history.txt").write_text(history())
 print("\nHistory kept by the app:\n" + history())
+home()
+adb("uninstall", APP, check=True)
+adb("install", apk, check=True)
+grant()
+put("cache/probe.zip", backup)
+probe("restore")
+prefs = sh(f"run-as {APP} cat shared_prefs/depth_settings.xml")
+check("restore brings the settings back", bank in prefs and 'name="overlay_enabled" value="true"' in prefs)
+check("restore leaves out the old install's own state", "access_guard_known" not in prefs)
+check("accessibility is not switched on before the user does it", stays(lambda: not access(), 15))
+enable()
+wait(bound, 20)
+time.sleep(3)
+sleep()
+wake()
+check("lock screen appears after restoring a backup", shown())
+unlock()
+
+# A damaged wallpaper must not bring Android's own lock screen back.
+home()
+sh(f"run-as {APP} sh -c 'for f in files/depth-*/*.png; do echo broken > $f; done'")
+sh(f"am crash {APP}")
+time.sleep(12)
+sleep()
+wake()
+check("lock screen appears with a damaged wallpaper", shown())
+check("the plain background is used", "plain background used" in history())
+unlock()
+
+print("\nHistory after the restore:\n" + history())
 sys.exit(f"{len(failures)} failed: " + "; ".join(failures) if failures else 0)

@@ -75,16 +75,14 @@ class MainActivity : Activity() {
     }
     private var selectDashboardTab: ((Int) -> Unit)? = null
     private var lastNotificationRebind = -10000L
-    private val champagne = 0xffdfc393.toInt()
-    private val muted = 0xffb4b8c2.toInt()
-    private val surface = 0xff151922.toInt()
+    // Read after FlowUi.apply, so they follow the chosen accent.
+    private val accent by lazy { FlowUi.accent(this) }
+    private val onAccent by lazy { FlowUi.onAccent(this) }
+    private val ink by lazy { FlowUi.ink(this) }
+    private val muted by lazy { FlowUi.muted(this) }
+    private val surface by lazy { FlowUi.surface(this) }
 
-    private fun panel(radius: Int = 20, color: Int = surface, edge: Int = 0xff2b303a.toInt()) =
-        android.graphics.drawable.GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = dp(radius).toFloat()
-            setStroke(dp(1), edge)
-        }
+    private fun panel(radius: Int = 24, color: Int = surface, edge: Int = 0) = FlowUi.shape(this, color, radius, edge)
 
     private fun refreshGallery() {
         // [BARU] Keep hidden gallery previews quiet; refresh when the tab opens.
@@ -228,6 +226,8 @@ class MainActivity : Activity() {
             defaults.putString("master_material",if(prefs.getBoolean("master_gradient",false))"gradient" else "preset")
         defaults.apply()
         activeTab = (state?.getInt("dashboard_tab") ?: 0).coerceIn(0,5)
+        FlowAccent.follow(prefs, layers?.background)
+        FlowUi.apply(this)
         buildUi()
         prefs.registerOnSharedPreferenceChangeListener(liveSettings)
     }
@@ -251,21 +251,23 @@ class MainActivity : Activity() {
         // Each page retains its controls, scroll position and existing callbacks.
         val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xff0b0d12.toInt())
+            FlowUi.page(this@MainActivity, this)
         }
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(10))
+            setPadding(dp(20), dp(14), dp(16), dp(10))
         }
         val brand = TextView(this).apply {
-            text = "LOCKSTUDIO"; textSize = 13f; letterSpacing = 0.16f
-            typeface = Typeface.DEFAULT_BOLD; setTextColor(champagne)
+            text = "LockStudio"; textSize = 26f; maxLines = 1
+            typeface = FlowUi.medium; setTextColor(ink)
         }
         header.addView(brand, LinearLayout.LayoutParams(0,-2,1f))
         val version = TextView(this).apply {
             // [BARU] Read the actual installed package version, not a stale label.
-            text = "V"+(runCatching{packageManager.getPackageInfo(packageName,0).versionName}.getOrNull()?:"5.6"); textSize = 11f; setTextColor(muted)
+            text = "V"+(runCatching{packageManager.getPackageInfo(packageName,0).versionName}.getOrNull()?:"5.6"); textSize = 11f; setTextColor(muted); typeface = FlowUi.medium
+            background = FlowUi.pill(this@MainActivity, 0, 12, FlowUi.outline(this@MainActivity))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
         header.addView(version)
         // [BARU] Tap the installed version or use the System Access update button.
@@ -273,16 +275,15 @@ class MainActivity : Activity() {
         shell.addView(header)
         // [BARU] Always-visible permission action, outside the scroll and preview.
         val widgetAccessBar=LinearLayout(this).apply{
-            orientation=LinearLayout.VERTICAL;setPadding(dp(14),dp(3),dp(14),dp(5))
+            orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(3),dp(16),dp(5))
             visibility=View.GONE
         }
         widgetAccessBar.addView(Button(this).apply{
             text=WidgetAccess.title(this@MainActivity);isAllCaps=false;textSize=15f
-            typeface=Typeface.DEFAULT_BOLD;setTextColor(0xff17130e.toInt())
-            minHeight=dp(48);minimumHeight=dp(48)
-            background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33403020),panel(14,champagne,champagne),null)
+            typeface=FlowUi.medium;setTextColor(onAccent)
+            background=this@MainActivity.getDrawable(R.drawable.flow_button_accent)
             setOnClickListener{WidgetAccess.start(this@MainActivity)}
-        },LinearLayout.LayoutParams(-1,dp(50)))
+        },LinearLayout.LayoutParams(-1,dp(56)))
         widgetAccessStatus=TextView(this).apply{
             text=WidgetAccess.status(this@MainActivity);textSize=11f;setTextColor(muted)
             setPadding(dp(4),dp(2),dp(4),dp(2))
@@ -290,15 +291,21 @@ class MainActivity : Activity() {
         widgetAccessBar.addView(widgetAccessStatus)
         shell.addView(widgetAccessBar)
         // [BARU] Live clock on every tab, pinned above scrolling controls.
-        val previewPanel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),0,dp(12),dp(4))}
+        val previewPanel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),0,dp(16),dp(4))}
         val previewBar=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
-        val previewTitle=TextView(this).apply{text=StudioLocale.t(this@MainActivity,"Live preview");textSize=12f;setTextColor(champagne)}
+        val previewTitle=TextView(this).apply{text=StudioLocale.t(this@MainActivity,"Live preview");textSize=16f;typeface=FlowUi.medium;setTextColor(ink);setPadding(dp(4),0,0,0)}
         previewBar.addView(previewTitle,LinearLayout.LayoutParams(0,-2,1f))
-        val fold=Button(this).apply{isAllCaps=false;textSize=11f;text=StudioLocale.t(this@MainActivity,"Hide preview");setTextColor(champagne);background=panel(12,0xff222832.toInt());minHeight=dp(48)}
-        val enlarge=Button(this).apply{isAllCaps=false;textSize=11f;text=StudioLocale.t(this@MainActivity,"Expand preview");setTextColor(champagne);background=panel(12,0xff222832.toInt());minHeight=dp(48)}
+        fun small(title:String)=Button(this).apply{
+            textSize=12f;text=title;setTextColor(ink);minWidth=0;minimumWidth=0
+            background=android.graphics.drawable.InsetDrawable(FlowUi.pill(this@MainActivity,0,18,FlowUi.outline(this@MainActivity)),0,dp(7),0,dp(7))
+            setPadding(dp(14),0,dp(14),0);minHeight=dp(48);minimumHeight=dp(48)
+        }
+        fun foldLabel(open:Boolean)=if(StudioLocale.ms(this))if(open)"Sorok" else "Tunjuk" else if(open)"Hide" else "Show"
+        val fold=small(foldLabel(true)).apply{contentDescription=StudioLocale.t(this@MainActivity,"Hide preview")}
+        val enlarge=small(if(StudioLocale.ms(this))"Besarkan" else "Expand").apply{contentDescription=StudioLocale.t(this@MainActivity,"Expand preview")}
         previewBar.addView(fold,LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(6)});previewBar.addView(enlarge);previewPanel.addView(previewBar)
         // [BARU] Full-height, centered preview; no empty side panel.
-        val previewBody=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL;background=panel(18);setPadding(dp(8),dp(8),dp(8),dp(6))}
+        val previewBody=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL;background=panel(28);setPadding(dp(8),dp(12),dp(8),dp(10))}
         val live=StudioScreenPreview(this){layers}.apply{contentDescription=StudioLocale.t(this@MainActivity,"Live preview");background=panel(18,Color.BLACK,Color.BLACK);clipToOutline=true}
         tabPreview=live
         val ph=minOf(dp(330),(resources.displayMetrics.heightPixels*0.37f).toInt()).coerceAtLeast(dp(115))
@@ -307,7 +314,7 @@ class MainActivity : Activity() {
         previewBody.addView(TextView(this).apply{text=StudioLocale.t(this@MainActivity,"Preview with sample data");textSize=11f;gravity=Gravity.CENTER;setTextColor(muted);setPadding(0,dp(5),0,0)},LinearLayout.LayoutParams(-1,-2))
         previewPanel.addView(previewBody)
         previewHolder=previewPanel
-        fold.setOnClickListener{val show=previewBody.visibility!=View.VISIBLE;previewBody.visibility=if(show)View.VISIBLE else View.GONE;fold.text=StudioLocale.t(this,if(show)"Hide preview" else "Show preview")}
+        fold.setOnClickListener{val show=previewBody.visibility!=View.VISIBLE;previewBody.visibility=if(show)View.VISIBLE else View.GONE;fold.text=foldLabel(show);fold.contentDescription=StudioLocale.t(this,if(show)"Hide preview" else "Show preview")}
         enlarge.setOnClickListener{
             val frame=android.widget.FrameLayout(this)
             val large=StudioScreenPreview(this){layers}.apply{mode=activeTab;exampleId=tabPreview?.exampleId;contentDescription=StudioLocale.t(this@MainActivity,"Live preview")}
@@ -330,13 +337,14 @@ class MainActivity : Activity() {
         val roots = pages.map { page ->
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(18),dp(4),dp(18),dp(20))
+                setPadding(dp(16),dp(4),dp(16),dp(28))
                 page.addView(this,android.widget.FrameLayout.LayoutParams(-1,-2))
                 content.addView(page,android.widget.FrameLayout.LayoutParams(-1,-1))
             }
         }
         var root = roots[0]
-        var section = root
+        // FlowGroup for settings; the hero text at the top lies straight on the page.
+        var section:LinearLayout = root
         var sectionBase = root
         val searchGroups=mutableMapOf<View,View>() // [BARU]
         val intelligentTargets=mutableMapOf<String,Pair<Int,TextView>>() // [BARU] References to original controls only.
@@ -344,24 +352,26 @@ class MainActivity : Activity() {
         // and preference keys stay on their original controls.
         fun local(ms:String,en:String)=if(StudioLocale.ms(this))ms else en
         fun group(title:String,detail:String="",collapsed:Boolean=false){
-            if(sectionBase.childCount>0)sectionBase.addView(View(this).apply{setBackgroundColor(0xff343a45.toInt())},
-                LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(12);bottomMargin=dp(6)})
-            val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=if(collapsed)View.GONE else View.VISIBLE}
+            val body=FlowGroup(this,padded=false).apply{visibility=if(collapsed)View.GONE else View.VISIBLE}
             val heading=TextView(this).apply{
-                text=title+if(collapsed)"  +" else "  −";textSize=15f;typeface=Typeface.DEFAULT_BOLD
-                setTextColor(champagne);minHeight=dp(48);gravity=Gravity.CENTER_VERTICAL
-                setPadding(dp(2),dp(8),dp(2),dp(8));isClickable=true;isFocusable=true
-                background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22dfc393),null,null)
-                setOnClickListener{
-                    val open=body.visibility!=View.VISIBLE
-                    body.visibility=if(open)View.VISIBLE else View.GONE
-                    text=title+if(open)"  −" else "  +"
-                    contentDescription=title+", "+if(open)local("dikembangkan","expanded") else local("diringkaskan","collapsed")
-                }
+                text=title;textSize=17f;typeface=FlowUi.medium
+                setTextColor(ink);minHeight=dp(52);gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(6),dp(8),dp(6),dp(8));isClickable=true;isFocusable=true
+                background=FlowUi.touch(this@MainActivity)
             }
-            heading.contentDescription=title+", "+if(collapsed)local("diringkaskan","collapsed") else local("dikembangkan","expanded")
-            sectionBase.addView(heading)
-            if(detail.isNotBlank())body.addView(TextView(this).apply{text=detail;textSize=12f;setTextColor(muted);setPadding(0,0,0,dp(6))})
+            fun mark(open:Boolean){
+                heading.setCompoundDrawablesRelative(null,null,
+                    FlowUi.icon(this,if(open)R.drawable.flow_ic_expand else R.drawable.flow_ic_chevron,muted),null)
+                heading.contentDescription=title+", "+if(open)local("dikembangkan","expanded") else local("diringkaskan","collapsed")
+            }
+            heading.setOnClickListener{
+                val open=body.visibility!=View.VISIBLE
+                body.visibility=if(open)View.VISIBLE else View.GONE
+                mark(open)
+            }
+            mark(!collapsed)
+            sectionBase.addView(heading,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(if(sectionBase.childCount>1)12 else 0)})
+            if(detail.isNotBlank())body.addView(FlowUi.bare(TextView(this).apply{text=detail;textSize=13f;setTextColor(muted);setPadding(dp(6),0,dp(6),dp(10))}))
             sectionBase.addView(body)
             searchGroups[body]=heading // [BARU] Search opens the real collapsed group.
             section=body
@@ -370,49 +380,40 @@ class MainActivity : Activity() {
         fun sectionStart(tab: Int,kicker: String, heading: String, description: String) {
             root = roots[tab]
             root.addView(TextView(this).apply {
-                text = kicker; textSize = 10f; letterSpacing = 0.16f
-                typeface = Typeface.DEFAULT_BOLD; setTextColor(champagne)
-                setPadding(0, dp(24), 0, dp(6))
+                text = kicker.substringAfter("/").trim(); textSize = 11f; letterSpacing = 0.14f
+                typeface = FlowUi.medium; setTextColor(accent)
+                setPadding(dp(6), dp(26), dp(6), dp(6))
             })
             root.addView(TextView(this).apply {
-                text = heading; textSize = 23f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                setTextColor(0xfff5f2eb.toInt())
+                text = heading; textSize = 22f
+                typeface = FlowUi.medium; setPadding(dp(6), 0, dp(6), 0)
+                setTextColor(ink)
             })
             root.addView(TextView(this).apply {
-                text = description; textSize = 12f; setTextColor(muted)
-                setPadding(0, dp(4), 0, dp(12))
+                text = description; textSize = 13f; setTextColor(muted)
+                setPadding(dp(6), dp(4), dp(6), dp(12))
             })
-            section = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                background = panel(); setPadding(dp(14), dp(12), dp(14), dp(14))
-            }
-            root.addView(section, LinearLayout.LayoutParams(-1, -2))
-            sectionBase=section // [BARU] Groups are siblings, never nested by accident.
+            sectionBase=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL} // [BARU] Groups are siblings, never nested by accident.
+            root.addView(sectionBase, LinearLayout.LayoutParams(-1, -2))
+            section=FlowGroup(this,padded=false)
+            sectionBase.addView(section, LinearLayout.LayoutParams(-1, -2))
         }
 
         fun label(value: String, size: Float = 14f): TextView = TextView(this).apply {
             text = value
             textSize = size
-            setTextColor(Color.WHITE)
-            setPadding(0, dp(8), 0, dp(8))
-            section.addView(this)
+            setTextColor(if(size<=12f)muted else ink)
+            section.addView(this, LinearLayout.LayoutParams(-1, -2).apply{topMargin=dp(if(size<=12f)4 else 12);bottomMargin=dp(12)})
         }
 
-        label("L O C K S T U D I O", 12f).apply {
-            setTextColor(champagne); letterSpacing = 0.12f
-            typeface = Typeface.DEFAULT_BOLD
+        label(this@MainActivity.getString(R.string.studio_text_013), 30f).apply {
+            typeface = FlowUi.medium; setPadding(dp(6),0,dp(6),0)
         }
-        label(this@MainActivity.getString(R.string.studio_text_013), 32f).apply {
-            typeface = Typeface.create("serif", Typeface.NORMAL)
-            letterSpacing = -0.025f
-        }
-        label(StudioLocale.t(this,"DEPTH STUDIO")+"  /  V"+(runCatching{packageManager.getPackageInfo(packageName,0).versionName}.getOrNull()?:"5.6"), 11f).setTextColor(champagne)
         sectionStart(0,"01  /  WALLPAPER", this@MainActivity.getString(R.string.studio_text_110), this@MainActivity.getString(R.string.studio_text_014))
         preview = StudioScreenPreview(this){layers}.apply{mode=0;contentDescription=StudioLocale.t(this@MainActivity,"Live preview")}
         val previewWidth = minOf(dp(230), (resources.displayMetrics.widthPixels - dp(72)).coerceAtLeast(dp(120)))
         val phoneFrame = android.widget.FrameLayout(this).apply {
-            background = panel(30, 0xff303640.toInt(), 0xff515761.toInt())
+            background = panel(30, FlowUi.raised(this@MainActivity))
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
         preview.background = panel(26, Color.BLACK, Color.BLACK)
@@ -421,27 +422,17 @@ class MainActivity : Activity() {
         section.addView(phoneFrame, LinearLayout.LayoutParams(previewWidth,
             (previewWidth / screenAspect().coerceIn(0.42f, 0.65f)).roundToInt()).apply {
             gravity = Gravity.CENTER_HORIZONTAL
-            bottomMargin = dp(10)
+            topMargin = dp(18); bottomMargin = dp(10)
         })
 
         status = label(if (layers == null) this@MainActivity.getString(R.string.studio_text_015)
             else this@MainActivity.getString(R.string.studio_text_016))
-        fun button(title: String, action: () -> Unit): Button = Button(this).apply {
-            text = title
-            isAllCaps = false
-            textSize = 14f
-            gravity=Gravity.CENTER_VERTICAL or Gravity.START
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(0xfff1efe9.toInt())
-            minHeight = dp(48)
-            minimumHeight = dp(48)
-            background = android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x33dfc393), panel(14, 0xff232832.toInt()), null)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+        fun button(title: String, icon: Int = 0, action: () -> Unit): Button = Button(this).apply {
+            FlowUi.rowStyle(this, icon)
+            FlowUi.row(this, title)
+            setPadding(dp(16), dp(10), dp(14), dp(10))
             setOnClickListener { action() }
-            section.addView(this, LinearLayout.LayoutParams(-1, -2).apply {
-                topMargin = dp(6); bottomMargin = dp(3)
-            })
+            section.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
         pick = button(this@MainActivity.getString(R.string.studio_text_017)) {
             // [BARU] Open the system photo grid and albums, not the document browser.
@@ -463,44 +454,39 @@ class MainActivity : Activity() {
                 status.text = this@MainActivity.getString(R.string.studio_text_018)
             }
         }
-        pick.background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(0x33000000), panel(14, champagne, champagne), null)
-        pick.setTextColor(0xff151219.toInt())
-        intelligentTargets["editor"]=0 to button(this@MainActivity.getString(R.string.studio_text_019)) { openStudioEditor(this) } // [BARU]
+        // The main action is a filled pill between the preview and the list.
+        FlowUi.bare(pick).apply {
+            background = this@MainActivity.getDrawable(R.drawable.flow_button_accent)
+            setTextColor(onAccent); typeface = FlowUi.medium; gravity = Gravity.CENTER
+            setCompoundDrawablesRelative(null, null, null, null)
+            (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(10); bottomMargin = dp(10) }
+        }
+        intelligentTargets["editor"]=0 to button(this@MainActivity.getString(R.string.studio_text_019),R.drawable.flow_ic_pencil) { openStudioEditor(this) } // [BARU]
         // [BARU] Portrait controls are available from Studio as well as Customize.
-        button(if(StudioLocale.ms(this))"Studio Potret" else "Portrait Studio"){
+        button(if(StudioLocale.ms(this))"Studio Potret" else "Portrait Studio",R.drawable.flow_ic_portrait){
             if(!busy)PortraitStudio.configure(this,layers){updated->
                 layers=updated;loadedRevision=prefs.getLong("revision",0L);syncClockSliders();tabPreview?.invalidate()
             }
         }
         // [BARU] Saved wallpaper profiles and portable backup.
-        intelligentTargets["profiles"]=0 to button(local("Profil wallpaper & backup","Wallpaper profiles & backup")+"  ›"){
+        intelligentTargets["profiles"]=0 to button(local("Profil wallpaper & backup","Wallpaper profiles & backup")+"  ›",R.drawable.flow_ic_profiles){
             if(!busy)WallpaperProfiles.configure(this){refreshProfileArtwork()}
         }
-        intelligentTargets["wallpaper_filters"]=0 to button(local("Studio penapis wallpaper","Wallpaper Filter Studio")+"  ›"){
+        intelligentTargets["wallpaper_filters"]=0 to button(local("Studio penapis wallpaper","Wallpaper Filter Studio")+"  ›",R.drawable.flow_ic_filter){
             if(!busy)WallpaperFilterStudio.show(this,layers){preview.invalidate();tabPreview?.invalidate();refreshGallery()}
         } // [BARU]
-        intelligentTargets["cinematic_video"]=0 to button("Cinematic Video Studio  ›"){
+        intelligentTargets["cinematic_video"]=0 to button("Cinematic Video Studio  ›",R.drawable.flow_ic_movie){
             if(!busy)CinematicStudio.show(this,layers)
         } // [BARU]
         preview.setOnLongClickListener { openStudioEditor(this); true }
-        retry = button(this@MainActivity.getString(R.string.studio_text_020)) { selected?.let { segment(it) } }
+        retry = button(this@MainActivity.getString(R.string.studio_text_020),R.drawable.flow_ic_refresh) { selected?.let { segment(it) } }
         retry.isEnabled = false
 
         fun toggle(title: String, key: String, default: Boolean, activeKey:()->String={key}):Switch { // [BARU]
             val control=Switch(this).apply {
-                minHeight = dp(52);minimumHeight=dp(52)
-                textSize = 14f
+                minHeight = dp(58);minimumHeight=dp(58)
                 text = title
-                setTextColor(Color.WHITE)
-                setPadding(dp(2),dp(8),dp(2),dp(8))
-                switchPadding=dp(16);showText=false
-                thumbTintList=android.content.res.ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),
-                    intArrayOf(Color.WHITE,0xffc1c6cf.toInt()))
-                trackTintList=android.content.res.ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),
-                    intArrayOf(0xffb49a66.toInt(),0xff525964.toInt()))
+                setPadding(dp(16),dp(8),dp(14),dp(8))
                 isChecked = prefs.getBoolean(activeKey(), default) // [BARU] Match the initial mode.
                 setOnCheckedChangeListener { _, checked ->
                     val prefKey=activeKey()
@@ -534,7 +520,7 @@ class MainActivity : Activity() {
                         after();syncSettings();preview.invalidate();tabPreview?.invalidate();refreshGallery();dialog.dismiss() // [BARU] Refresh the selected layout label immediately.
                     }.setNegativeButton(android.R.string.cancel,null).show()
             }
-            val sync:()->Unit={val index=keys.indexOf(prefs.getString(key,default)).coerceAtLeast(0);item.text=title+"  ·  "+labels[index]+"  ›"}
+            val sync:()->Unit={val index=keys.indexOf(prefs.getString(key,default)).coerceAtLeast(0);FlowUi.row(item,title,labels[index])}
             settingSync.add(sync);sync()
             intelligentTargets[key]=roots.indexOf(root) to item // [BARU] Original choice row for hub navigation.
         }
@@ -547,21 +533,22 @@ class MainActivity : Activity() {
                         syncSettings();preview.invalidate();tabPreview?.invalidate();refreshGallery();dialog.dismiss()
                     }.setNegativeButton(android.R.string.cancel,null).show()
             }
-            val sync:()->Unit={item.text=title+"  ·  "+labels[values.indexOf(prefs.getInt(key,default)).coerceAtLeast(0)]+"  ›"}
+            val sync:()->Unit={FlowUi.row(item,title,labels[values.indexOf(prefs.getInt(key,default)).coerceAtLeast(0)])}
             settingSync.add(sync);sync()
             intelligentTargets[key]=roots.indexOf(root) to item
         }
         // [BARU] Depth and date have one dashboard owner (Edit).
-        button(local("Tetapan depth & jam","Depth & clock settings")+"  ›"){selectDashboardTab?.invoke(2)}
+        button(local("Tetapan depth & jam","Depth & clock settings")+"  ›",R.drawable.flow_ic_layers){selectDashboardTab?.invoke(2)}
 
         fun slider(title: String, key: String, min: Int, max: Int, default: Int) {
-            val caption = label(title)
-            fun display(value:Int)=title+": "+value+if(key=="master_weight")"" else "%"
+            val head=FlowUi.start(LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(16),dp(14),dp(16),0)})
+            val name=TextView(this).apply{text=title;textSize=15f;setTextColor(ink)}
+            val caption=TextView(this).apply{textSize=14f;setTextColor(accent);typeface=FlowUi.medium;setPadding(dp(12),0,0,0)}
+            head.addView(name,LinearLayout.LayoutParams(0,-2,1f));head.addView(caption)
+            section.addView(head)
+            fun display(value:Int)=value.toString()+if(key=="master_weight")"" else "%"
             val bar = SeekBar(this).apply {
                 contentDescription=title
-                progressTintList=android.content.res.ColorStateList.valueOf(champagne)
-                thumbTintList=android.content.res.ColorStateList.valueOf(champagne)
-                progressBackgroundTintList=android.content.res.ColorStateList.valueOf(0xff3d4653.toInt())
                 this.max = max - min
                 progress = prefs.getInt(key, default).coerceIn(min, max) - min
             }
@@ -583,14 +570,14 @@ class MainActivity : Activity() {
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
-            section.addView(bar, LinearLayout.LayoutParams(-1, dp(48)))
+            section.addView(bar, LinearLayout.LayoutParams(-1, dp(52)).apply{marginStart=dp(16);marginEnd=dp(16);bottomMargin=dp(6)})
             sliderSync[key] = {
                 val value = prefs.getInt(key, default).coerceIn(min, max)
                 bar.progress = value - min
                 val analog=MultiStyleDepthClockView.style(prefs).collection==MultiStyleDepthClockView.Collection.ANALOG
                 val applicable=key!="clock_curve"||!analog
                 bar.isEnabled=applicable
-                caption.text = if(applicable)display(value) else title + " • " + if(StudioLocale.ms(this))"Jam analog" else "Analog clock"
+                caption.text = if(applicable)display(value) else if(StudioLocale.ms(this))"Jam analog" else "Analog clock"
             }
             sliderSync[key]?.invoke()
         }
@@ -607,27 +594,27 @@ class MainActivity : Activity() {
             "artistic" to (if(StudioLocale.ms(this))"Artistik" else "Artistic"),
             "sculpture" to (if(StudioLocale.ms(this))"Arca Tinggi" else "Tall Sculpture"))+ // [BARU] Original monoline clock filter.
             MultiStyleDepthClockView.ClockStyle.gallery().map{it.collection}.distinct().map{it.name to StudioLocale.t(this,it.title)}) {
-            val option=RadioButton(this).apply { id=View.generateViewId();text=title;textSize=11f;tag=key;setTextColor(Color.WHITE) }
+            val option=RadioButton(this).apply { id=View.generateViewId();text=title;tag=key;FlowUi.chip(this) }
             filters.addView(option,RadioGroup.LayoutParams(-2,-2).apply{rightMargin=dp(8)})
             if(key=="all")filters.check(option.id)
         }
-        categoryScroll.addView(filters);section.addView(categoryScroll)
+        categoryScroll.addView(filters);section.addView(FlowUi.bare(categoryScroll),LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(10)})
         val themes=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
         for((key,title) in listOf("auto" to this@MainActivity.getString(R.string.studio_text_118),"dark" to this@MainActivity.getString(R.string.studio_text_116),"light" to this@MainActivity.getString(R.string.studio_text_117))){
-            val option=RadioButton(this).apply{id=View.generateViewId();text=title;tag=key;setTextColor(Color.WHITE)}
-            themes.addView(option,RadioGroup.LayoutParams(0,-2,1f))
+            val option=RadioButton(this).apply{id=View.generateViewId();text=title;tag=key;FlowUi.chip(this)}
+            themes.addView(option,RadioGroup.LayoutParams(0,-2,1f).apply{marginEnd=if(key=="light")0 else dp(8)})
             if(prefs.getString("clock_theme","auto")==key)themes.check(option.id)
         }
-        section.addView(themes)
-        val favoriteOnly=CheckBox(this).apply{text=this@MainActivity.getString(R.string.studio_text_025);setTextColor(Color.WHITE)}
-        section.addView(favoriteOnly)
-        val collectionHint=label("")
+        section.addView(FlowUi.bare(themes))
+        val favoriteOnly=CheckBox(this).apply{text=this@MainActivity.getString(R.string.studio_text_025);setTextColor(ink);minHeight=dp(48)}
+        section.addView(FlowUi.bare(favoriteOnly))
+        val collectionHint=label("",13f).also{FlowUi.bare(it);it.setTextColor(muted);it.setPadding(dp(6),0,dp(6),0)}
         val gallery=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
-        section.addView(gallery)
+        section.addView(FlowUi.bare(gallery))
         val navigation=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
         val prev=Button(this).apply{text="‹";isAllCaps=false}
         val next=Button(this).apply{text="›";isAllCaps=false}
-        navigation.addView(prev,LinearLayout.LayoutParams(0,-2,1f));navigation.addView(next,LinearLayout.LayoutParams(0,-2,1f));section.addView(navigation)
+        navigation.addView(prev,LinearLayout.LayoutParams(0,-2,1f));navigation.addView(next,LinearLayout.LayoutParams(0,-2,1f));section.addView(FlowUi.bare(navigation),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(6);bottomMargin=dp(6)})
         var page=0
         fun showGallery() {
             galleryViews.clear();galleryRefresh.clear();gallery.removeAllViews()
@@ -645,20 +632,20 @@ class MainActivity : Activity() {
                 val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
                 gallery.addView(row)
                 for(style in pair){
-                    val tile=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(6),dp(6),dp(6),dp(8));isClickable=true;isFocusable=true}
-                    val sample=MultiStyleDepthClockView(this).apply{sampleStyle=style;layerProvider={layers};animateClock=false;background=panel(14,Color.BLACK,Color.BLACK);clipToOutline=true}
+                    val tile=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(10));isClickable=true;isFocusable=true}
+                    val sample=MultiStyleDepthClockView(this).apply{sampleStyle=style;layerProvider={layers};animateClock=false;background=panel(18,Color.BLACK);clipToOutline=true}
                     galleryViews.add(sample)
                     // [BARU] Portrait-shaped thumbnails show the full composition more clearly.
                     tile.addView(sample,LinearLayout.LayoutParams(-1,dp(240)))
-                    tile.addView(TextView(this).apply{text=StudioLocale.t(this@MainActivity,style.title);textSize=12f;setTextColor(Color.WHITE);setPadding(0,dp(6),0,0)})
-                    val selection=TextView(this).apply{textSize=10f;setPadding(0,dp(4),0,0)}
+                    tile.addView(TextView(this).apply{text=StudioLocale.t(this@MainActivity,style.title);textSize=13f;typeface=FlowUi.medium;setTextColor(ink);setPadding(dp(4),dp(8),dp(4),0)})
+                    val selection=TextView(this).apply{textSize=11f;setPadding(dp(4),dp(3),dp(4),dp(2))}
                     tile.addView(selection)
                     galleryRefresh.add{
                         val chosen=MultiStyleDepthClockView.style(prefs)==style
                         val fav=style.name in ClockPresets.favorites(prefs)
-                        tile.background=panel(16,if(chosen)0xff29251e.toInt() else surface,if(chosen)champagne else 0xff353b45.toInt())
+                        tile.background=panel(24,if(chosen)FlowUi.container(this) else surface)
                         selection.text=(if(fav)"★ " else "")+if(chosen)this@MainActivity.getString(R.string.studio_text_026) else StudioLocale.t(this,style.detail)
-                        selection.setTextColor(if(chosen)champagne else muted)
+                        selection.setTextColor(if(chosen)accent else muted)
                     }
                     tile.setOnClickListener{
                         prefs.edit().putString("clock_style",style.name).apply()
@@ -720,7 +707,8 @@ class MainActivity : Activity() {
             settingSync.add(update);update()
         }
         showWhen(depthOn){
-            val modeTitle=label("",15f).apply{setTextColor(champagne);typeface=Typeface.DEFAULT_BOLD}
+            val modeTitle=FlowUi.start(TextView(this).apply{textSize=15f;setTextColor(accent);typeface=FlowUi.medium;setPadding(dp(16),dp(14),dp(16),0)})
+            section.addView(modeTitle)
             val modeDetail=label("",12f)
             val describe={
                 val mode=depthNow()
@@ -817,23 +805,23 @@ class MainActivity : Activity() {
                     prefs.edit().putInt(key,colors[i]).apply();d.dismiss();preview.invalidate();tabPreview?.invalidate();refreshGallery()
                 }.setNegativeButton(android.R.string.cancel,null).show()
             }
-            settingSync.add{val c=prefs.getInt(key,default);item.text=title+" · "+(labels.getOrNull(colors.indexOf(c))?:String.format("#%06X",c and 0xffffff))+"  ›"}
+            settingSync.add{val c=prefs.getInt(key,default);FlowUi.row(item,title,labels.getOrNull(colors.indexOf(c))?:String.format("#%06X",c and 0xffffff))}
             intelligentTargets[key]=2 to item
         }
         toneRow(local("Warna akhir gradien","Gradient end color"),"master_accent",0xffdfc393.toInt()) // [BARU]
         toneRow(local("Warna jam","Hour color"),"master_hour_color",Color.WHITE)
         toneRow(local("Warna minit","Minute color"),"master_minute_color",0xffdfc393.toInt())
         toggle(local("Bayang jam","Clock shadow"),"master_shadow",true)
-        label(this@MainActivity.getString(R.string.studio_text_043))
+        FlowUi.start(label(this@MainActivity.getString(R.string.studio_text_043),15f))
         val formats = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         for ((value, title) in listOf("system" to this@MainActivity.getString(R.string.studio_text_005), "12" to "12H", "24" to "24H")) {
             val option = RadioButton(this).apply {
                 id = View.generateViewId()
                 text = title
                 tag = value
-                setTextColor(Color.WHITE)
+                FlowUi.chip(this)
             }
-            formats.addView(option)
+            formats.addView(option,RadioGroup.LayoutParams(0,-2,1f).apply{marginEnd=if(value=="24")0 else dp(8)})
             if (prefs.getString("format", "system") == value) formats.check(option.id)
         }
         formats.setOnCheckedChangeListener { group, id ->
@@ -842,15 +830,15 @@ class MainActivity : Activity() {
             preview.invalidate()
                     refreshGallery()
         }
-        section.addView(formats)
-        label(this@MainActivity.getString(R.string.studio_text_044))
+        section.addView(formats,LinearLayout.LayoutParams(-1,-2).apply{marginStart=dp(16);marginEnd=dp(16);bottomMargin=dp(14)})
+        FlowUi.start(label(this@MainActivity.getString(R.string.studio_text_044),15f))
         val colors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((name, color) in listOf(this@MainActivity.getString(R.string.studio_text_045) to Color.WHITE, this@MainActivity.getString(R.string.studio_text_046) to Color.BLACK,
             this@MainActivity.getString(R.string.studio_text_047) to 0xffffd17e.toInt(), this@MainActivity.getString(R.string.studio_text_048) to 0xffbce9ff.toInt())) {
             colors.addView(Button(this).apply {
                 text = name
-                textSize = 11f
-                isAllCaps = false
+                textSize = 12f
+                setPadding(0,0,0,0)
                 setOnClickListener {
                     prefs.edit().putInt("color", color).putBoolean("master_auto_color",false).putString("clock_theme","auto").apply()
                     preview.invalidate()
@@ -858,7 +846,7 @@ class MainActivity : Activity() {
                 }
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        section.addView(colors)
+        section.addView(colors,LinearLayout.LayoutParams(-1,-2).apply{marginStart=dp(14);marginEnd=dp(14);bottomMargin=dp(10)})
         intelligentTargets["magazine_pro"]=2 to button(local("Teks editorial  ›","Editorial text  ›")){MasterClockExtras.textDialog(this){syncSettings();syncClockSliders();preview.invalidate();tabPreview?.invalidate();refreshGallery()}} // [BARU]
         // [BARU] One material menu for the shared clock renderer.
         group(local("Gaya angka","Numeral style"))
@@ -884,7 +872,7 @@ class MainActivity : Activity() {
         accessibilityStatus = label("")
         overlayToggle = Switch(this).apply {
             text = this@MainActivity.getString(R.string.studio_text_051)
-            setTextColor(Color.WHITE)
+            minHeight=dp(58);minimumHeight=dp(58);setPadding(dp(16),dp(8),dp(14),dp(8))
             isChecked = prefs.getBoolean("overlay_enabled", false)
             setOnCheckedChangeListener { _, checked ->
                 if(!syncingSettings&&checked!=prefs.getBoolean("overlay_enabled",false))prefs.edit().putBoolean("overlay_enabled", checked).apply()
@@ -900,23 +888,28 @@ class MainActivity : Activity() {
         group(local("Tema lockscreen","Lockscreen theme"))
         // [BARU] Use the same layout for the editor and lock screen.
         // [BARU] Three theme choices and optional animations/widgets.
-        label(this@MainActivity.getString(R.string.studio_text_056), 16f)
+        label(this@MainActivity.getString(R.string.studio_text_056), 15f)
         val themeOptions=RadioGroup(this).apply { orientation=RadioGroup.HORIZONTAL }
         for((key,title) in listOf("system" to this@MainActivity.getString(R.string.studio_text_005),"dark" to this@MainActivity.getString(R.string.studio_text_116),"light" to this@MainActivity.getString(R.string.studio_text_117))) {
             val option=RadioButton(this).apply {
-                id=View.generateViewId(); text=title; tag=key; setTextColor(Color.WHITE)
+                id=View.generateViewId(); text=title; tag=key; FlowUi.chip(this)
             }
-            themeOptions.addView(option,RadioGroup.LayoutParams(0,-2,1f))
+            themeOptions.addView(option,RadioGroup.LayoutParams(0,-2,1f).apply{marginEnd=if(key=="light")0 else dp(8)})
             if(prefs.getString("chrome_theme","system")==key) themeOptions.check(option.id)
         }
         themeOptions.setOnCheckedChangeListener { group,id ->
             val key=group.findViewById<RadioButton>(id)?.tag as? String
             if(key!=null) prefs.edit().putString("chrome_theme",key).apply()
         }
-        section.addView(themeOptions)
+        section.addView(themeOptions,LinearLayout.LayoutParams(-1,-2).apply{marginStart=dp(16);marginEnd=dp(16);bottomMargin=dp(14)})
+        group(local("Warna aplikasi","App color"))
+        choice(local("Warna aksen","Accent color"),FlowAccent.KEY,"auto",FlowAccent.choices,
+            listOf(local("Auto ikut wallpaper","Auto from wallpaper"),local("Lavender","Lavender"),local("Merah jambu","Pink"),local("Pic","Peach"),
+                local("Emas","Gold"),local("Hijau","Mint"),local("Biru","Blue"))){recreate()}
+        label(local("Hanya untuk skrin tetapan ini; jam dan lockscreen tidak berubah. Auto dikemas kini bila app dibuka semula selepas tukar wallpaper.","For these settings screens only; the clock and lock screen stay the same. Auto updates the next time the app opens after a wallpaper change."),12f)
         group(local("Bunyi","Sounds"))
         // [BARU] Sound Studio owns all sound toggles and test actions.
-        button(this@MainActivity.getString(R.string.studio_text_058)+"  ›"){StudioSound.configure(this)}
+        button(this@MainActivity.getString(R.string.studio_text_058)+"  ›",R.drawable.flow_ic_sound){StudioSound.configure(this)}
         label(local("Urus semua bunyi kunci, pengecasan dan notifikasi di sini.","Manage all lock, charging and notification sounds here."),12f)
         group(local("Animasi pengecasan","Charging animation"))
         // [BARU] Media still requires the existing opt-in and system permission.
@@ -926,7 +919,7 @@ class MainActivity : Activity() {
         for(left in listOf(true,false)){
             val title=if(left)local("Shortcut kiri","Left shortcut") else local("Shortcut kanan","Right shortcut")
             val item=button(title){LockShortcutPicker.show(this,left){syncSettings();preview.invalidate();tabPreview?.invalidate()}}
-            val sync:()->Unit={item.text=title+"  ·  "+LockShortcutPicker.label(this,LockShortcutPolicy.read(this,left))+"  ›"}
+            val sync:()->Unit={FlowUi.row(item,title,LockShortcutPicker.label(this,LockShortcutPolicy.read(this,left)))}
             settingSync.add(sync);sync()
             intelligentTargets[LockShortcutPolicy.key(left)]=roots.indexOf(root) to item
         }
@@ -941,23 +934,21 @@ class MainActivity : Activity() {
         widgetRefresh.add{capacity.text=SmartWidgets.capacityLabel(this)}
         for(pair in SmartWidgets.catalog(this).chunked(2)){
             val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-            section.addView(row)
+            section.addView(FlowUi.bare(row))
             for(kind in pair){
-                val tile=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;background=panel(16);setPadding(dp(6),dp(6),dp(6),dp(6))}
+                val tile=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;background=panel(24);setPadding(dp(8),dp(10),dp(8),dp(6))}
                 val image=StudioWidgetExample(this,kind.id){layers?.background}
                 tile.addView(image,LinearLayout.LayoutParams(-1,dp(if(kind.id=="music"||kind.id=="focus")106 else 86)))
-                tile.addView(TextView(this).apply{text=StudioLocale.t(this@MainActivity,kind.title);textSize=12f;setTextColor(Color.WHITE);setPadding(dp(4),dp(5),0,dp(4))})
+                tile.addView(TextView(this).apply{text=StudioLocale.t(this@MainActivity,kind.title);textSize=14f;typeface=FlowUi.medium;setTextColor(ink);setPadding(dp(6),dp(6),0,dp(3))})
                 // [BARU] Source status is separate from whether a card is selected.
-                val sourceStatus=TextView(this).apply{textSize=10f;setTextColor(muted);setPadding(dp(4),0,dp(4),dp(4))}
+                val sourceStatus=TextView(this).apply{textSize=11f;setTextColor(muted);setPadding(dp(6),0,dp(6),dp(4))}
                 tile.addView(sourceStatus)
                 // [BARU] Per-widget photo and crop controls.
-                tile.addView(Button(this).apply{text=local("Gambar / crop","Image / crop");isAllCaps=false;textSize=11f
+                tile.addView(Button(this).apply{text=local("Gambar / crop","Image / crop");textSize=12f
                     setOnClickListener{WidgetPhotoStudio.choose(this@MainActivity,kind.id){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()}}
                 })
                 // [BARU] A real on/off switch rather than an Add/Remove button.
-                val apply=Switch(this).apply{textSize=11f;minHeight=dp(48);minimumHeight=dp(48);showText=false;switchPadding=dp(6)
-                    trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(0xffb49a66.toInt(),0xff525964.toInt()))
-                    thumbTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)
+                val apply=Switch(this).apply{textSize=12f;minHeight=dp(48);minimumHeight=dp(48);switchPadding=dp(6);setPadding(dp(6),0,dp(2),0)
                 }
                 var tileSync=false
                 tile.addView(apply,LinearLayout.LayoutParams(-1,-2))
@@ -970,7 +961,7 @@ class MainActivity : Activity() {
                     apply.isChecked=chosen
                     apply.isEnabled=slotFree
                     apply.text=if(chosen)local("Aktif","Enabled") else local("Tidak aktif","Disabled")
-                    apply.setTextColor(if(chosen)champagne else Color.WHITE)
+                    apply.setTextColor(if(chosen)accent else ink)
                     apply.contentDescription=StudioLocale.t(this,kind.title)
                     tileSync=false
                     image.invalidate()
@@ -1010,7 +1001,7 @@ class MainActivity : Activity() {
         val allMaterial=button(local("Material semua widget","All widget materials")){
             SmartWidgets.chooseAllMaterials(this){refreshWidgetMaterials()}
         }
-        settingSync.add{allMaterial.text=local("Material semua widget","All widget materials")+"  ·  "+SmartWidgets.allMaterialLabel(this)+"  ›"}
+        settingSync.add{FlowUi.row(allMaterial,local("Material semua widget","All widget materials"),SmartWidgets.allMaterialLabel(this))}
         label(local("Pilih latar lembut atau pekat untuk kad widget.","Choose a soft or deep background for widget cards."),12f)
         label(if(StudioLocale.ms(this))"Widget disusun automatik dalam grid kompak, sehingga empat slot." else "Widgets automatically fit a compact grid of up to four slots.",12f)
         label(if(StudioLocale.ms(this))"Cuaca: Open-Meteo. AQI model: CAMS ENSEMBLE / Open-Meteo. Langkah ialah bacaan sensor sebenar." else "Weather: Open-Meteo. Modeled AQI: CAMS ENSEMBLE / Open-Meteo. Steps use real sensor readings.",12f)
@@ -1063,7 +1054,7 @@ class MainActivity : Activity() {
         toggle(local("Kumpulkan notifikasi","Group notifications"),"smart_notification_group",true)
         toggle(local("Ikon notifikasi pada skrin sempit","Notification icons on compact displays"),"v16_adaptive_density",true)
         group(local("Animasi notifikasi","Notification animation"))
-        intelligentTargets["notification_animation_studio"]=3 to button("Notification Animation Studio  ›"){
+        intelligentTargets["notification_animation_studio"]=3 to button("Notification Animation Studio  ›",R.drawable.flow_ic_sparkle){
             NotificationAnimationStudio.show(this){syncSettings();tabPreview?.invalidate();preview.invalidate()}
         } // [BARU] Single owner for arrival effects; existing touch/haptic controls remain.
         group(local("Privasi & tindakan","Privacy & actions"))
@@ -1121,7 +1112,7 @@ class MainActivity : Activity() {
         // [BARU] User-visible health check; never request or grant access silently.
         toggle(if(StudioLocale.ms(this))"Pemulihan automatik selepas restart" else "Auto Boot Recovery","boot_recovery_enabled",true)
         intelligentTargets["recovery"]=4 to button(if(StudioLocale.ms(this))"Pusat diagnostik & pemulihan" else "Diagnostics & recovery center"){IntelligentStudio.recovery(this){syncSettings();preview.invalidate();tabPreview?.invalidate()}} // [BARU]
-        button(if(StudioLocale.ms(this))"Semak kemas kini APK" else "Check for app update"){StudioUpdater.show(this)}
+        button(if(StudioLocale.ms(this))"Semak kemas kini APK" else "Check for app update",R.drawable.flow_ic_update){StudioUpdater.show(this)}
         group(local("Prestasi & bateri","Performance & battery"))
         toggle(local("Hormati Battery Saver","Respect Battery Saver"),"v16_respect_saver",true)
         toggle(local("Prestasi adaptif","Adaptive performance"),"adaptive_performance",true)
@@ -1129,13 +1120,13 @@ class MainActivity : Activity() {
             android.app.AlertDialog.Builder(this).setTitle(local("Prestasi","Performance")).setMessage(LockPerformance.report(this)).setPositiveButton(android.R.string.ok,null).show()
         }
         group(local("Kebenaran Android","Android permissions"))
-        button(this@MainActivity.getString(R.string.studio_text_077)) {
+        button(this@MainActivity.getString(R.string.studio_text_077),R.drawable.flow_ic_camera) {
             if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 240)
             } else android.widget.Toast.makeText(this,this@MainActivity.getString(R.string.studio_text_078),android.widget.Toast.LENGTH_SHORT).show()
         }
         label(this@MainActivity.getString(R.string.studio_text_079), 12f)
-        button(this@MainActivity.getString(R.string.studio_text_080)) {
+        button(this@MainActivity.getString(R.string.studio_text_080),R.drawable.flow_ic_access) {
             try {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             } catch (error: Exception) {
@@ -1148,26 +1139,27 @@ class MainActivity : Activity() {
         group(local("Perisai bank","Bank shield"))
         label(local("Auto matikan accessibility bila app bank dibuka, hidupkan balik bila kau keluar — supaya app bank boleh dibuka tanpa kau off manual.",
             "Auto-off accessibility when a banking app opens, back on when you leave — so banking apps open without turning it off by hand."), 12f)
-        button(local("Tetapan perisai bank","Bank shield settings")){
+        button(local("Tetapan perisai bank","Bank shield settings"),R.drawable.flow_ic_shield){
             startActivity(Intent(this@MainActivity, BankShieldActivity::class.java))
         }
         // [BARU] Retain the previous live wallpaper feature as an optional fallback.
         sectionStart(0,"02  /  WALLPAPER MODE", this@MainActivity.getString(R.string.studio_text_114), this@MainActivity.getString(R.string.studio_text_083))
-        applyWallpaper = button(this@MainActivity.getString(R.string.studio_text_084)) { setAsLockscreen() }
+        applyWallpaper = button(this@MainActivity.getString(R.string.studio_text_084),R.drawable.flow_ic_lock) { setAsLockscreen() }
         applyWallpaper.isEnabled = layers != null
         label(this@MainActivity.getString(R.string.studio_text_085), 12f)
 
         // [BARU] Fixed, accessible bottom tabs, no horizontal scrolling needed.
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(6),dp(7),dp(6),dp(7))
-            setBackgroundColor(0xff151922.toInt())
+            setPadding(dp(6),dp(8),dp(6),dp(8))
+            setBackgroundColor(FlowUi.sheet(this@MainActivity))
         }
         val names = listOf("Studio","Jam","Edit","Noti","Sistem","Widget").map{StudioLocale.t(this,it)}
+        val titles = listOf("LockStudio",local("Jam","Clocks"),"Edit",local("Notifikasi","Notifications"),local("Sistem","System"),local("Widget","Widgets"))
         val descriptions = listOf("Studio wallpaper","Koleksi jam","Edit dan animasi","Notifikasi dan privasi","Sistem dan kebenaran","Widget Collection").map{StudioLocale.t(this,it)}
-        val glyphs = listOf("▣","◷","≋","◉","⚙","▦")
+        val glyphs = listOf(R.drawable.flow_ic_studio,R.drawable.flow_ic_clock,R.drawable.flow_ic_edit_tab,R.drawable.flow_ic_bell,R.drawable.flow_ic_system,R.drawable.flow_ic_widgets)
         val buttons = mutableListOf<LinearLayout>()
-        val icons = mutableListOf<TextView>()
+        val icons = mutableListOf<android.widget.ImageView>()
         val captions = mutableListOf<TextView>()
         for (i in names.indices) {
             val item = LinearLayout(this).apply {
@@ -1176,15 +1168,15 @@ class MainActivity : Activity() {
                 contentDescription=descriptions[i]
                 setPadding(dp(2),dp(4),dp(2),dp(4))
             }
-            val symbol=TextView(this).apply {
-                text=glyphs[i];textSize=22f;gravity=Gravity.CENTER
+            val symbol=android.widget.ImageView(this).apply {
+                setImageResource(glyphs[i]);scaleType=android.widget.ImageView.ScaleType.CENTER
                 importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             val name=TextView(this).apply {
-                text=names[i];textSize=11f;gravity=Gravity.CENTER;maxLines=1
+                text=names[i];textSize=12f;gravity=Gravity.CENTER;maxLines=1;setPadding(0,dp(4),0,0)
                 importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            item.addView(symbol,LinearLayout.LayoutParams(-1,dp(28)))
+            item.addView(symbol,LinearLayout.LayoutParams(dp(54),dp(32)))
             item.addView(name,LinearLayout.LayoutParams(-1,-2))
             item.setOnClickListener { selectDashboardTab?.invoke(i) }
             nav.addView(item,LinearLayout.LayoutParams(0,-2,1f).apply{marginStart=dp(2);marginEnd=dp(2)})
@@ -1192,10 +1184,10 @@ class MainActivity : Activity() {
         }
         val widgetNav=buttons[5]
         nav.removeView(widgetNav);nav.addView(widgetNav,3)
-        val edge=View(this).apply{setBackgroundColor(0xff2b303a.toInt())}
-        shell.addView(edge,LinearLayout.LayoutParams(-1,dp(1)))
+        window.navigationBarColor=FlowUi.sheet(this)
         shell.addView(nav,LinearLayout.LayoutParams(-1,-2))
         selectDashboardTab = { tab ->
+            val from=activeTab
             activeTab=tab.coerceIn(0,pages.lastIndex)
             widgetAccessBar.visibility=if(activeTab==5)View.VISIBLE else View.GONE
             if(activeTab==5)widgetAccessStatus?.text=WidgetAccess.status(this)
@@ -1208,13 +1200,16 @@ class MainActivity : Activity() {
                 val selected=i==activeTab
                 pages[i].visibility=if(selected)View.VISIBLE else View.GONE
                 buttons[i].isSelected=selected
-                buttons[i].background=android.graphics.drawable.RippleDrawable(
-                    android.content.res.ColorStateList.valueOf(0x33dfc393),
-                    panel(15,if(selected)0xff322c23.toInt() else 0xff151922.toInt(),
-                        if(selected)0xff8b7551.toInt() else 0xff151922.toInt()),null)
-                icons[i].setTextColor(if(selected)champagne else muted)
-                captions[i].setTextColor(if(selected)champagne else muted)
-                captions[i].typeface=if(selected)Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                buttons[i].background=FlowUi.touch(this)
+                icons[i].background=if(selected)panel(16,accent) else null
+                icons[i].setColorFilter(if(selected)onAccent else muted)
+                captions[i].setTextColor(if(selected)ink else muted)
+                captions[i].typeface=if(selected)FlowUi.medium else Typeface.DEFAULT
+            }
+            brand.text=if(activeTab==0)"LockStudio" else titles[activeTab]
+            if(from!=activeTab&&IntelligentStudio.motion(this))pages[activeTab].apply{
+                alpha=0f;translationY=dp(18).toFloat()
+                animate().alpha(1f).translationY(0f).setDuration(260L).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
             }
             when(activeTab){
                 0->preview.invalidate()
@@ -1226,27 +1221,26 @@ class MainActivity : Activity() {
             }
         }
         // [BARU] Find real dashboard controls across all six tabs.
-        val search=TextView(this).apply{
-            text="⌕";textSize=27f;setTextColor(champagne);gravity=Gravity.CENTER
+        val search=android.widget.ImageView(this).apply{
+            setImageDrawable(FlowUi.icon(this@MainActivity,R.drawable.flow_ic_search,ink,24));scaleType=android.widget.ImageView.ScaleType.CENTER
+            background=FlowUi.touch(this@MainActivity)
             contentDescription=local("Cari tetapan","Search settings");isClickable=true;isFocusable=true
             setOnClickListener{IntelligentStudio.search(this@MainActivity,roots,pages,searchGroups){selectDashboardTab?.invoke(it)}}
         }
         header.addView(search,header.indexOfChild(version),LinearLayout.LayoutParams(dp(48),dp(48)))
         // [BARU] Visible entry point on every dashboard tab; no extra preference store.
         val intelligentEntry=Button(this).apply{
-            text="✦  Intelligent Experience   ›";isAllCaps=false;textSize=15f
-            gravity=Gravity.START or Gravity.CENTER_VERTICAL
-            setTextColor(champagne);minimumHeight=dp(48);minHeight=dp(48)
-            setPadding(dp(14),0,dp(14),0)
-            background=android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x33dfc393),panel(14,0xff29241e.toInt(),0xff6e5d43.toInt()),null)
+            FlowUi.rowStyle(this,R.drawable.flow_ic_sparkle)
+            text="Intelligent Experience";typeface=FlowUi.medium
+            minHeight=dp(52);minimumHeight=dp(52);setPadding(dp(18),0,dp(16),0)
+            background=FlowUi.pill(this@MainActivity,FlowUi.container(this@MainActivity),26)
             setOnClickListener{
                 IntelligentStudio.hub(this@MainActivity,intelligentTargets,pages,searchGroups,{selectDashboardTab?.invoke(it)}){
                     IntelligentStudio.search(this@MainActivity,roots,pages,searchGroups){selectDashboardTab?.invoke(it)}
                 }
             }
         }
-        shell.addView(intelligentEntry,1,LinearLayout.LayoutParams(-1,dp(48)).apply{setMargins(dp(18),0,dp(18),dp(8))})
+        shell.addView(intelligentEntry,1,LinearLayout.LayoutParams(-1,dp(52)).apply{setMargins(dp(16),0,dp(16),dp(10))})
         setContentView(shell)
         syncSettings()
         selectDashboardTab?.invoke(activeTab)

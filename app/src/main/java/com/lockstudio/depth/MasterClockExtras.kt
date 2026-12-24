@@ -278,15 +278,15 @@ internal object MasterClockExtras {
         AlertDialog.Builder(a).setTitle("Preset manager").setItems(options){_,which->
             when(which){
                 0->{val input=EditText(a).apply{hint=StudioLocale.t(a,"Nama preset");filters=arrayOf(android.text.InputFilter.LengthFilter(40))}
-                    AlertDialog.Builder(a).setTitle(StudioLocale.t(a,"Simpan preset")).setView(input).setNegativeButton(StudioLocale.t(a,"Batal"),null).setPositiveButton(StudioLocale.t(a,"Simpan")){_,_->val name=input.text.toString().trim();if(name.isNotEmpty())ClockPresets.save(p,name)}.show()}
+                    AlertDialog.Builder(a).setTitle(StudioLocale.t(a,"Simpan preset")).setView(FlowUi.padded(input)).setNegativeButton(StudioLocale.t(a,"Batal"),null).setPositiveButton(StudioLocale.t(a,"Simpan")){_,_->val name=input.text.toString().trim();if(name.isNotEmpty())ClockPresets.save(p,name)}.show()}
                 1,2->{val store=ClockPresets.saved(p);val names=store.keys().asSequence().sorted().toList()
                     AlertDialog.Builder(a).setTitle(if(which==1)"Restore" else "Delete").setItems(names.toTypedArray()){_,i->
                         if(which==1){ClockPresets.restore(p,store.getString(names[i]));changed()}else{store.remove(names[i]);p.edit().putString("master_presets",store.toString()).apply()}
                     }.show()}
                 3->{val input=EditText(a).apply{setText(ClockPresets.snapshot(p));setTextIsSelectable(true)}
-                    AlertDialog.Builder(a).setTitle(StudioLocale.t(a,"Export JSON")).setView(input).setPositiveButton(StudioLocale.t(a,"Tutup"),null).show()}
+                    AlertDialog.Builder(a).setTitle(StudioLocale.t(a,"Export JSON")).setView(FlowUi.padded(input)).setPositiveButton(StudioLocale.t(a,"Tutup"),null).show()}
                 4->{val input=EditText(a).apply{hint=StudioLocale.t(a,"Paste JSON")}
-                    AlertDialog.Builder(a).setTitle(StudioLocale.t(a,"Import JSON")).setView(input).setNegativeButton(StudioLocale.t(a,"Batal"),null).setPositiveButton(StudioLocale.t(a,"Import")){_,_->
+                    AlertDialog.Builder(a).setTitle(StudioLocale.t(a,"Import JSON")).setView(FlowUi.padded(input)).setNegativeButton(StudioLocale.t(a,"Batal"),null).setPositiveButton(StudioLocale.t(a,"Import")){_,_->
                         val ok=ClockPresets.restore(p,input.text.toString());Toast.makeText(a,if(ok)"Dipulihkan" else "JSON tidak sah",Toast.LENGTH_SHORT).show();if(ok)changed()
                     }.show()}
                 5->{AlertDialog.Builder(a).setTitle(StudioLocale.t(a,"Reset clock settings?")).setNegativeButton(StudioLocale.t(a,"Batal"),null).setPositiveButton("Reset"){_,_->ClockPresets.restore(p,"{}");changed()}.show()}

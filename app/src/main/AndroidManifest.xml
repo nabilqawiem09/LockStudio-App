@@ -103,6 +103,7 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:taskAffinity="com.lockstudio.depth.notifications"
+            android:theme="@style/Theme.LockStudio.Premium"
             android:showWhenLocked="false" />
         <!-- [BARU] User explicitly grants Notification Access in Android settings. -->
         <service android:name=".LockNotificationService"

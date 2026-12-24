@@ -75,7 +75,7 @@ internal object IntelligentStudio {
         }
         root.addView(TextView(a).apply{
             text=t(a,"Semua fungsi pintar, satu tempat. Tekan untuk pergi ke tetapan asal.","All smart features in one place. Tap to open the original setting.")
-            textSize=13f;setTextColor(0xFFB4B8C2.toInt());setPadding(0,8,0,8)
+            textSize=13f;setTextColor(FlowUi.muted(a));setPadding(0,8,0,8)
         })
         val dialog=AlertDialog.Builder(a).setTitle("Intelligent Experience").setView(ScrollView(a).apply{addView(root)})
             .setPositiveButton(android.R.string.ok,null).create()
@@ -161,7 +161,7 @@ internal object IntelligentStudio {
             if(key.isEmpty())return
             val found=hits.filter{it.control.text.toString().lowercase(Locale.ROOT).contains(key)}.take(60)
             if(found.isEmpty())results.addView(TextView(a).apply{text=t(a,"Tiada hasil","No results")})
-            for(hit in found)StudioSettingsUi.row(results,names[hit.tab]+" · "+hit.control.text.toString()){
+            for(hit in found)StudioSettingsUi.row(results,hit.control.text.toString().replace("\n"," · ")+"\n"+names[hit.tab]){
                 dialog.dismiss();reveal(pages,groups,navigate,hit.tab,hit.control)
             }
         }
