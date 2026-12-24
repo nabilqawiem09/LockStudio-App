@@ -24,6 +24,11 @@ class StabilityPolicyTest {
         assertEquals(NONE, BankShieldPolicy.act(false, false, false, false, 60_000L))
         assertEquals(NONE, BankShieldPolicy.act(false, true, false, false, 60_000L))
     }
+    @Test fun aPermissionRequestIsNotLeavingTheBank() {
+        assertTrue(BankShieldPolicy.isSystemDialog("com.google.android.permissioncontroller"))
+        assertFalse(BankShieldPolicy.isSystemDialog("com.example.bank"))
+        assertFalse(BankShieldPolicy.isSystemDialog(null))
+    }
     @Test fun idleChecksAreSlow() {
         assertEquals(BankShieldPolicy.IDLE_MS, BankShieldPolicy.nextCheck(false, 60_000L))
         assertEquals(BankShieldPolicy.FAST_MS, BankShieldPolicy.nextCheck(true, 60_000L))

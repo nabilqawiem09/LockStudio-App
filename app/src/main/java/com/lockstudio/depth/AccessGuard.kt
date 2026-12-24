@@ -49,6 +49,7 @@ internal object AccessGuard {
     private val token = Any()
     private var observer: ContentObserver? = null
     private var lastOn: Boolean? = null
+    private var notRunning = false
 
     fun enabled(c: Context) = DepthStore.prefs(c).getBoolean(PREF_ENABLED, true)
 
@@ -102,6 +103,13 @@ internal object AccessGuard {
             p.getBoolean("overlay_enabled", false), p.getBoolean(PREF_KNOWN, false),
             p.getBoolean(PREF_USER_OFF, false), false, on,
             LockscreenAccessibilityService.recoveryConnected, recent.size)
+        // Android may still be binding a service that was switched on a moment ago.
+        if (act == AccessGuardPolicy.Act.REBIND && !notRunning) {
+            notRunning = true
+            later(c, 8000L)
+            return
+        }
+        notRunning = false
         if (act == AccessGuardPolicy.Act.NONE) return
         remember(p, recent + now)
         if (act == AccessGuardPolicy.Act.RESTORE) {

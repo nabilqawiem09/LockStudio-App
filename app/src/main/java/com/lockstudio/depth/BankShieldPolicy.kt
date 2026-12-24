@@ -20,6 +20,10 @@ internal object BankShieldPolicy {
         else -> resume(accessOn, paused)
     }
 
+    // Android's own dialogs, such as a permission request, open above the bank app.
+    fun isSystemDialog(pkg: String?) = pkg == "android" || pkg == "com.android.systemui" ||
+        pkg?.endsWith(".permissioncontroller") == true
+
     private fun resume(accessOn: Boolean, paused: Boolean) =
         if (!paused) Act.NONE else if (accessOn) Act.CLEAR else Act.RESUME
 

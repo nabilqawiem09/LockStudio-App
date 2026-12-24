@@ -155,7 +155,7 @@ class BankShieldService : Service() {
             events.getNextEvent(event)
             if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND ||
                 event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
-                pkg = event.packageName
+                if (!BankShieldPolicy.isSystemDialog(event.packageName)) pkg = event.packageName
             }
         }
         pkg
