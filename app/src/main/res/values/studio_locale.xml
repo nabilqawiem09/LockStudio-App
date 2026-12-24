@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- [BARU] System locale; English fallback and Malay translation. -->
+    <string name="studio_text_001" formatted="false">Studio</string>
+    <string name="studio_text_002" formatted="false">Clocks</string>
+    <string name="studio_text_003" formatted="false">Edit</string>
+    <string name="studio_text_004" formatted="false">Noti</string>
+    <string name="studio_text_005" formatted="false">System</string>
+    <string name="studio_text_006" formatted="false">Widgets</string>
+    <string name="studio_text_007" formatted="false">Notifications</string>
+    <string name="studio_text_008" formatted="false">Wallpaper studio</string>
+    <string name="studio_text_009" formatted="false">Clock collection</string>
+    <string name="studio_text_010" formatted="false">Edit and animations</string>
+    <string name="studio_text_011" formatted="false">Notifications and privacy</string>
+    <string name="studio_text_012" formatted="false">System and permissions</string>
+    <string name="studio_text_013" formatted="false">Your lockscreen,\nyour signature.</string>
+    <string name="studio_text_014" formatted="false">Live preview of your wallpaper and selected clock.</string>
+    <string name="studio_text_015" formatted="false">Choose an image with a clear subject.</string>
+    <string name="studio_text_016" formatted="false">AI wallpaper saved. Adjust the clock or choose another image.</string>
+    <string name="studio_text_017" formatted="false">Choose wallpaper from Photos</string>
+    <string name="studio_text_018" formatted="false">Gallery unavailable.</string>
+    <string name="studio_text_019" formatted="false">Customize lockscreen • live editor</string>
+    <string name="studio_text_020" formatted="false">Retry AI</string>
+    <string name="studio_text_021" formatted="false">Depth Effect</string>
+    <string name="studio_text_022" formatted="false">Show date</string>
+    <string name="studio_text_023" formatted="false">Adaptive Contour uses the available space around the detected subject. If the contour is unclear, the original layout is preserved.</string>
+    <string name="studio_text_024" formatted="false">34 designs • 20 adaptive faces</string>
+    <string name="studio_text_025" formatted="false">Favorites only</string>
+    <string name="studio_text_026" formatted="false">SELECTED</string>
+    <string name="studio_text_027" formatted="false">Tap to apply • long press to favorite</string>
+    <string name="studio_text_028" formatted="false">Create custom clock</string>
+    <string name="studio_text_029" formatted="false">Clock settings</string>
+    <string name="studio_text_030" formatted="false">Magazine, signature &amp; time zones</string>
+    <string name="studio_text_031" formatted="false">Import GIF clock artwork</string>
+    <string name="studio_text_032" formatted="false">Weather settings</string>
+    <string name="studio_text_033" formatted="false">Saved clock presets</string>
+    <string name="studio_text_034" formatted="false">Adjust shape, position, size and color live.</string>
+    <string name="studio_text_035" formatted="false">Auto-fit new images</string>
+    <string name="studio_text_036" formatted="false">Auto-fit wallpaper now</string>
+    <string name="studio_text_037" formatted="false">Stretch and curve depend on clock style. Analog dials stay round; compact clocks are not stretched.</string>
+    <string name="studio_text_038" formatted="false">Clock height</string>
+    <string name="studio_text_039" formatted="false">Clock curve • Adaptive Contour</string>
+    <string name="studio_text_040" formatted="false">Clock size</string>
+    <string name="studio_text_041" formatted="false">Clock position Y</string>
+    <string name="studio_text_042" formatted="false">Clock position X</string>
+    <string name="studio_text_043" formatted="false">Clock format</string>
+    <string name="studio_text_044" formatted="false">Clock color</string>
+    <string name="studio_text_045" formatted="false">White</string>
+    <string name="studio_text_046" formatted="false">Black</string>
+    <string name="studio_text_047" formatted="false">Gold</string>
+    <string name="studio_text_048" formatted="false">Blue</string>
+    <string name="studio_text_049" formatted="false">Android security and native authentication.</string>
+    <string name="studio_text_050" formatted="false">Decorative lockscreen. Android controls PIN, pattern and biometrics. Swipe up at least half the screen or tap Android authentication to request system unlock. Pixel determines the authentication interface.</string>
+    <string name="studio_text_051" formatted="false">Enable LockStudio while locked</string>
+    <string name="studio_text_052" formatted="false">Themes, animations and shortcuts.</string>
+    <string name="studio_text_055" formatted="false">Transparent glass clock</string>
+    <string name="studio_text_056" formatted="false">Widget and shortcut theme</string>
+    <string name="studio_text_057" formatted="false">Sound after unlock</string>
+    <string name="studio_text_058" formatted="false">Sound Studio</string>
+    <string name="studio_text_059" formatted="false">Charging animation</string>
+    <string name="studio_text_063" formatted="false">Widget Studio • Collection &amp; customization</string>
+    <string name="studio_text_064" formatted="false">Choose compact widgets and swipe to see more. Music appears only while playing.</string>
+    <string name="studio_text_065" formatted="false">Automatic player while music is playing</string>
+    <string name="studio_text_066" formatted="false">Manage lockscreen notifications and privacy in one tab.</string>
+    <string name="studio_text_067" formatted="false">Notification theme • One UI</string>
+    <string name="studio_text_068" formatted="false">Interactive notification cards</string>
+    <string name="studio_text_069" formatted="false">Show content &amp; images on lockscreen</string>
+    <string name="studio_text_070" formatted="false">If enabled, anyone looking at your screen may read notifications Android permits. Secret or system-restricted content stays hidden.</string>
+    <string name="studio_text_071" formatted="false">Android settings • Notification privacy</string>
+    <string name="studio_text_072" formatted="false">Notification settings unavailable.</string>
+    <string name="studio_text_073" formatted="false">Allow notification access</string>
+    <string name="studio_text_074" formatted="false">Tap a stack to expand, tap a card to read, and swipe to browse. Native Engine allows drafting replies on the lockscreen; sending and opening apps require Android authentication. Overlay opens the composer after authentication.</string>
+    <string name="studio_text_075" formatted="false">Android permissions</string>
+    <string name="studio_text_076" formatted="false">Enable required services and shortcuts.</string>
+    <string name="studio_text_077" formatted="false">Allow camera for flashlight</string>
+    <string name="studio_text_078" formatted="false">Camera permission is active.</string>
+    <string name="studio_text_079" formatted="false">ON: fullscreen Activity with Keyguard authentication. OFF: original Accessibility Overlay. Changes take effect after locking again.</string>
+    <string name="studio_text_080" formatted="false">Enable / open Accessibility settings</string>
+    <string name="studio_text_081" formatted="false">Accessibility settings unavailable.</string>
+    <string name="studio_text_082" formatted="false">Enable LockStudio Depth service, return here, enable the overlay switch and lock your phone. Use a normal system wallpaper to avoid duplicate clocks after dismissal.</string>
+    <string name="studio_text_083" formatted="false">Live Wallpaper remains optional.</string>
+    <string name="studio_text_084" formatted="false">Apply Live Wallpaper (optional)</string>
+    <string name="studio_text_085" formatted="false">Choose Set Wallpaper, then Lock screen if available. Otherwise choose Home and lock screens. Android\'s system clock may still appear above the wallpaper.</string>
+    <string name="studio_text_086" formatted="false">Accessibility active • Lockscreen enabled</string>
+    <string name="studio_text_087" formatted="false">Accessibility active • Overlay disabled</string>
+    <string name="studio_text_088" formatted="false">Accessibility not enabled</string>
+    <string name="studio_text_089" formatted="false">Access granted • reconnecting</string>
+    <string name="studio_text_090" formatted="false">Notification access not granted</string>
+    <string name="studio_text_091" formatted="false">AI Auto-Fit is reading the subject contour…</string>
+    <string name="studio_text_092" formatted="false">Auto-Fit complete. Adjust position, stretch and curve.</string>
+    <string name="studio_text_093" formatted="false">Subject contour unclear. Manual settings retained.</string>
+    <string name="studio_text_094" formatted="false">Saving lockscreen settings…</string>
+    <string name="studio_text_095" formatted="false">Settings could not be saved</string>
+    <string name="studio_text_096" formatted="false">Confirm wallpaper in the Android picker.</string>
+    <string name="studio_text_097" formatted="false">Live wallpaper picker unavailable on this device.</string>
+    <string name="studio_text_098" formatted="false">Failed to save settings: </string>
+    <string name="studio_text_099" formatted="false">Reading image…</string>
+    <string name="studio_text_100" formatted="false">Failed to read image: </string>
+    <string name="studio_text_101" formatted="false">error</string>
+    <string name="studio_text_102" formatted="false">AI is detecting the subject. A model download may be needed the first time…</string>
+    <string name="studio_text_103" formatted="false">Subject unavailable. Check internet and Google Play Services, then retry.</string>
+    <string name="studio_text_104" formatted="false">AI failed. Check Google Play Services and internet, then retry. </string>
+    <string name="studio_text_105" formatted="false">AI unavailable: </string>
+    <string name="studio_text_106" formatted="false">Saving wallpaper…</string>
+    <string name="studio_text_107" formatted="false">Depth Effect and Auto-Fit complete. Adjust clock if needed.</string>
+    <string name="studio_text_108" formatted="false">Depth Effect complete. Manual settings retained.</string>
+    <string name="studio_text_109" formatted="false">Failed to save: </string>
+    <string name="studio_text_110" formatted="false">Studio preview</string>
+    <string name="studio_text_111" formatted="false">Clock Collection</string>
+    <string name="studio_text_112" formatted="false">Fine tuning</string>
+    <string name="studio_text_113" formatted="false">Effects &amp; shortcuts</string>
+    <string name="studio_text_114" formatted="false">Apply to system</string>
+    <string name="studio_text_115" formatted="false">All</string>
+    <string name="studio_text_116" formatted="false">Dark</string>
+    <string name="studio_text_117" formatted="false">Light</string>
+    <string name="studio_text_118" formatted="false">Auto</string>
+    <string name="studio_text_119" formatted="false">System</string>
+    <string name="studio_text_120" formatted="false">Widget Collection</string>
+    <string name="studio_text_121" formatted="false">Preview with sample data</string>
+    <string name="studio_text_122" formatted="false">Live preview</string>
+    <string name="studio_text_123" formatted="false">Expand preview</string>
+    <string name="studio_text_124" formatted="false">Hide preview</string>
+    <string name="studio_text_125" formatted="false">Show preview</string>
+    <string name="studio_text_126" formatted="false">Sample notification</string>
+    <string name="studio_text_127" formatted="false">Example message • not a real notification</string>
+    <string name="studio_text_128" formatted="false">Sample • now playing</string>
+    <string name="studio_text_129" formatted="false">Add widget</string>
+    <string name="studio_text_130" formatted="false">Remove widget</string>
+    <string name="studio_text_131" formatted="false">Selected</string>
+    <string name="studio_text_132" formatted="false">Tap a sample to add or remove it. Music only appears during actual playback after permission.</string>
+    <string name="studio_text_133" formatted="false">Widget gallery and appearance</string>
+    <string name="studio_text_134" formatted="false">Widget Studio</string>
+    <string name="studio_text_135" formatted="false">Choose widget</string>
+    <string name="studio_text_136" formatted="false">Select / hide widgets</string>
+    <string name="studio_text_137" formatted="false">Reorder widgets</string>
+    <string name="studio_text_138" formatted="false">Move widget to first</string>
+    <string name="studio_text_139" formatted="false">Shape / material / color</string>
+    <string name="studio_text_140" formatted="false">Shape</string>
+    <string name="studio_text_141" formatted="false">Material</string>
+    <string name="studio_text_142" formatted="false">Transparency</string>
+    <string name="studio_text_143" formatted="false">Accent</string>
+    <string name="studio_text_144" formatted="false">Corner radius</string>
+    <string name="studio_text_145" formatted="false">Apply</string>
+    <string name="studio_text_146" formatted="false">Done</string>
+    <string name="studio_text_147" formatted="false">Done</string>
+    <string name="studio_text_148" formatted="false">Automatically show player while music is playing</string>
+    <string name="studio_text_149" formatted="false">Weather settings / refresh</string>
+    <string name="studio_text_150" formatted="false">Calendar permission</string>
+    <string name="studio_text_151" formatted="false">Step sensor permission</string>
+    <string name="studio_text_152" formatted="false">Import local photo</string>
+    <string name="studio_text_153" formatted="false">Reminders</string>
+    <string name="studio_text_154" formatted="false">Open system alarms</string>
+    <string name="studio_text_155" formatted="false">Focus duration</string>
+    <string name="studio_text_156" formatted="false">Minutes</string>
+    <string name="studio_text_157" formatted="false">World Clock timezone</string>
+    <string name="studio_text_158" formatted="false">Prayer • verified manual timetable</string>
+    <string name="studio_text_159" formatted="false">Signature</string>
+    <string name="studio_text_160" formatted="false">Countdown</string>
+    <string name="studio_text_161" formatted="false">Start countdown</string>
+    <string name="studio_text_162" formatted="false">Start</string>
+    <string name="studio_text_163" formatted="false">Save</string>
+    <string name="studio_text_164" formatted="false">Cancel</string>
+    <string name="studio_text_165" formatted="false">Notification theme</string>
+    <string name="studio_text_166" formatted="false">Group by app</string>
+    <string name="studio_text_167" formatted="false">Notification appearance</string>
+    <string name="studio_text_168" formatted="false">CUSTOMISE LOCKSCREEN</string>
+    <string name="studio_text_169" formatted="false">Clock collection</string>
+    <string name="studio_text_170" formatted="false">Theme</string>
+    <string name="studio_text_171" formatted="false">Lockscreen theme</string>
+    <string name="studio_text_172" formatted="false">Size</string>
+    <string name="studio_text_173" formatted="false">Drag clock to reposition • changes save immediately</string>
+    <string name="studio_text_174" formatted="false">Advanced</string>
+    <string name="studio_text_175" formatted="false">Presets</string>
+    <string name="studio_text_176" formatted="false">Weather</string>
+    <string name="studio_text_177" formatted="false">Undo</string>
+    <string name="studio_text_178" formatted="false">Redo</string>
+    <string name="studio_text_179" formatted="false">Sound</string>
+    <string name="studio_text_180" formatted="false">Layers</string>
+    <string name="studio_text_181" formatted="false">Add layer</string>
+    <string name="studio_text_182" formatted="false">Weather</string>
+    <string name="studio_text_183" formatted="false">Battery Energy Ring</string>
+    <string name="studio_text_184" formatted="false">Activity Rings</string>
+    <string name="studio_text_185" formatted="false">Smart Calendar</string>
+    <string name="studio_text_186" formatted="false">Premium Music</string>
+    <string name="studio_text_187" formatted="false">Focus &amp; Productivity</string>
+    <string name="studio_text_188" formatted="false">Health Snapshot</string>
+    <string name="studio_text_189" formatted="false">Photo Memories</string>
+    <string name="studio_text_190" formatted="false">Smart Reminder</string>
+    <string name="studio_text_191" formatted="false">Smart Alarm</string>
+    <string name="studio_text_192" formatted="false">World Clock</string>
+    <string name="studio_text_193" formatted="false">Device Information</string>
+    <string name="studio_text_194" formatted="false">Prayer Time</string>
+    <string name="studio_text_195" formatted="false">Forecast</string>
+    <string name="studio_text_196" formatted="false">Connectivity</string>
+    <string name="studio_text_197" formatted="false">Smart Stack</string>
+    <string name="studio_text_198" formatted="false">Date (legacy)</string>
+    <string name="studio_text_199" formatted="false">Reply</string>
+    <string name="studio_text_200" formatted="false">Open</string>
+    <string name="studio_text_201" formatted="false">View all</string>
+    <string name="studio_text_202" formatted="false">Protected notification</string>
+    <string name="studio_text_203" formatted="false">Tap to read</string>
+    <string name="studio_text_204" formatted="false">Tap Open to view in the app.</string>
+    <string name="studio_text_205" formatted="false">NOTIFICATIONS</string>
+    <string name="studio_text_206" formatted="false">Show less</string>
+    <string name="studio_text_207" formatted="false">Now</string>
+    <string name="studio_text_208" formatted="false">Android authentication</string>
+    <string name="studio_text_209" formatted="false">Circle</string>
+    <string name="studio_text_210" formatted="false">Square</string>
+    <string name="studio_text_211" formatted="false">Capsule</string>
+    <string name="studio_text_212" formatted="false">Medium</string>
+    <string name="studio_text_213" formatted="false">Wide</string>
+    <string name="studio_text_214" formatted="false">Feature</string>
+    <string name="studio_text_215" formatted="false">Editorial</string>
+    <string name="studio_text_216" formatted="false">Stack</string>
+    <string name="studio_text_217" formatted="false">Sample</string>
+    <string name="studio_text_218" formatted="false">Playing</string>
+    <string name="studio_text_219" formatted="false">Charging</string>
+    <string name="studio_text_220" formatted="false">No shared media</string>
+    <string name="studio_text_221" formatted="false">Unavailable</string>
+    <string name="studio_text_222" formatted="false">Weather unavailable</string>
+    <string name="studio_text_223" formatted="false">Health Connect not connected</string>
+    <string name="studio_text_224" formatted="false">Import photo</string>
+    <string name="studio_text_225" formatted="false">No alarm</string>
+    <string name="studio_text_226" formatted="false">Reset</string>
+    <string name="studio_text_227" formatted="false">Pause</string>
+</resources>

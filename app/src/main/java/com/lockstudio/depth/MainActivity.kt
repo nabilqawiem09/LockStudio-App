@@ -1,0 +1,1530 @@
+package com.lockstudio.depth
+
+import android.app.Activity
+import android.app.WallpaperManager
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.accessibility.AccessibilityManager
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.CheckBox
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmentation
+import com.google.mlkit.vision.segmentation.subject.SubjectSegmenterOptions
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+class MainActivity : Activity() {
+    private val prefs by lazy { DepthStore.prefs(this) }
+    private val segmenter by lazy {
+        SubjectSegmentation.getClient(
+            SubjectSegmenterOptions.Builder().enableForegroundBitmap().build()
+        )
+    }
+    private val renderer = DepthRenderer()
+    private val handler = Handler(Looper.getMainLooper())
+    private var layers: DepthStore.Layers? = null
+    private var loadedRevision=-1L
+    private var selected: Bitmap? = null
+    private var segmenterUsed = false
+    private var busy = false
+    private lateinit var preview: View
+    // [BARU] Synchronize displayed slider values after automatic fitting.
+    private val sliderSync = mutableMapOf<String, () -> Unit>()
+    // [BARU] Premium dashboard design system and live gallery.
+    private val galleryViews = mutableListOf<MultiStyleDepthClockView>()
+    private val galleryRefresh = mutableListOf<() -> Unit>()
+    // [BARU] Dashboard navigation only; independent of the lockscreen renderer.
+    private var activeTab = 0
+    // [BARU] Single pinned live preview shared by non-Studio tabs.
+    private var tabPreview: StudioScreenPreview? = null
+    private var previewHolder: LinearLayout? = null
+    private var updateWidgetTiles: (() -> Unit)? = null
+    private var widgetAccessStatus: TextView?=null
+    // [BARU] Keep duplicate controls and popup changes synchronized without writing
+    // preferences a second time from programmatic switch updates.
+    private val settingSync=mutableListOf<()->Unit>()
+    private var syncingSettings=false
+    private fun syncSettings(){
+        if(syncingSettings)return
+        syncingSettings=true
+        try{settingSync.forEach{it()}}finally{syncingSettings=false}
+    }
+    private val liveSettings=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,_ ->
+        if(!isDestroyed) runOnUiThread { if(!isDestroyed){syncSettings();tabPreview?.invalidate();if(::preview.isInitialized)preview.invalidate();if(activeTab==5)updateWidgetTiles?.invoke()} }
+    }
+    private var selectDashboardTab: ((Int) -> Unit)? = null
+    private var lastNotificationRebind = -10000L
+    private val champagne = 0xffdfc393.toInt()
+    private val muted = 0xffb4b8c2.toInt()
+    private val surface = 0xff151922.toInt()
+
+    private fun panel(radius: Int = 20, color: Int = surface, edge: Int = 0xff2b303a.toInt()) =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1), edge)
+        }
+
+    private fun refreshGallery() {
+        // [BARU] Keep hidden gallery previews quiet; refresh when the tab opens.
+        if (activeTab != 1) return
+        galleryViews.forEach { it.invalidate() }
+        galleryRefresh.forEach { it() }
+    }
+
+    private fun syncClockSliders() {
+        sliderSync.values.forEach { it() }
+        preview.invalidate()
+        refreshGallery()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun screenAspect(): Float {
+        val size = android.graphics.Point()
+        windowManager.defaultDisplay.getRealSize(size)
+        return if (size.x > 0 && size.y > 0) size.x.toFloat() / size.y else 0.45f
+    }
+
+    private fun fitSavedWallpaper() {
+        val current = layers ?: return
+        if (busy) return
+        // [BARU] Creative modes use the renderer's real alpha-edge fit, not the
+        // legacy import scan that deliberately avoids the foreground.
+        val mode=MultiStyleDepthClockView.depthMode(prefs)
+        if(ClockFitPolicy.extended(mode)){
+            if(!ClockFitPolicy.needsSceneAnalysis(mode,current.scene!=null)){
+                prefs.edit().putBoolean(ClockFitPolicy.key(mode),true).apply()
+                syncSettings();syncClockSliders();tabPreview?.invalidate();preview.invalidate()
+                return
+            }
+            // [BARU] “Fit current wallpaper” must prepare the actual scene matte
+            // used by Adaptive Tall instead of only toggling its preference.
+            val revision=prefs.getLong("revision",0L)
+            val app=applicationContext
+            val ms=StudioLocale.ms(this)
+            setBusy(true,if(ms)"Menganalisis ruang Adaptive Tall…" else "Analyzing Adaptive Tall space…")
+            Thread{
+                val result=runCatching{AutoSceneDepth.analyze(app,current.background,current.foreground)}.getOrNull()
+                var prepared:DepthStore.Layers?=null
+                if(result!=null&&prefs.getLong("revision",0L)==revision){
+                    val base=current.copy(scene=result.foreground,focus=result.focused,human=result.human)
+                    prepared=PortraitStudio.prepare(base,PortraitStudio.settings(prefs))
+                    if(prefs.getLong("revision",0L)==revision)runCatching{DepthStore.save(app,prepared!!)}
+                        .onFailure{prepared=null}
+                    else prepared=null
+                }
+                runOnUiThread{
+                    if(isDestroyed)return@runOnUiThread
+                    val edit=prefs.edit().putBoolean(ClockFitPolicy.key(mode),true)
+                    if(prepared!=null&&prefs.getLong("revision",0L)==revision){
+                        val now=System.currentTimeMillis()
+                        edit.putLong("revision",now).putInt("scene_mask_schema",3)
+                            .putString("scene_depth_labels",result!!.labels.joinToString(", "))
+                        if(prefs.getLong("scenic_depth_revision",-1L)==revision)edit.putLong("scenic_depth_revision",now)
+                        layers=prepared;loadedRevision=now
+                    }
+                    edit.apply()
+                    syncSettings();syncClockSliders();tabPreview?.invalidate();preview.invalidate()
+                    setBusy(false,if(prepared!=null){
+                        if(ms)"Adaptive Tall dipadankan dengan ruang gambar" else "Adaptive Tall fitted to image space"
+                    }else{
+                        if(ms)"Scene tidak jelas; Auto Fit menggunakan mask subjek sedia ada" else "Scene unclear; Auto Fit is using the existing subject mask"
+                    })
+                }
+            }.start()
+            return
+        }
+        val aspect = screenAspect()
+        val revision=prefs.getLong("revision",0L) // [BARU] Bind this result to the exact wallpaper and mode.
+        setBusy(true, this@MainActivity.getString(R.string.studio_text_091))
+        Thread {
+            val fit = MultiStyleDepthClockView.autoFitToWallpaperSubject(current.foreground, aspect)
+            runOnUiThread {
+                if (!isDestroyed) {
+                    val currentMode=MultiStyleDepthClockView.depthMode(prefs)
+                    if (fit != null&&ClockFitPolicy.acceptResult(revision,prefs.getLong("revision",0L),mode,currentMode)) {
+                        // [BARU] A successful explicit fit also enables Standard Auto Fit; failed/stale work changes nothing.
+                        fit.applyTo(prefs.edit().putBoolean(ClockFitPolicy.key(mode),true)).apply()
+                        syncSettings();syncClockSliders()
+                        setBusy(false, this@MainActivity.getString(R.string.studio_text_092))
+                    } else setBusy(false, this@MainActivity.getString(R.string.studio_text_093))
+                }
+            }
+        }.start()
+    }
+    private lateinit var status: TextView
+    private lateinit var pick: Button
+    private lateinit var retry: Button
+    private lateinit var applyWallpaper: Button
+    // [BARU] Overlay permission and explicit opt-in controls.
+    private lateinit var overlayToggle: Switch
+    private lateinit var accessibilityStatus: TextView
+    private var notificationStatusView: TextView? = null
+
+    private fun refreshNotificationStatus() {
+        val component = ComponentName(this, LockNotificationService::class.java)
+        val manager = getSystemService(android.app.NotificationManager::class.java)
+        val granted = manager.isNotificationListenerAccessGranted(component)
+        notificationStatusView?.text = when {
+            LockNotificationService.connected -> if(StudioLocale.ms(this))"Akses aktif • ${LockNotificationService.cards.sumOf { it.count }} notifikasi" else "Access active • ${LockNotificationService.cards.sumOf { it.count }} notifications"
+            granted -> this@MainActivity.getString(R.string.studio_text_089)
+            else -> this@MainActivity.getString(R.string.studio_text_090)
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (granted && !LockNotificationService.connected && now-lastNotificationRebind >= 10000L) {
+            lastNotificationRebind = now
+            try { android.service.notification.NotificationListenerService.requestRebind(component) }
+            catch (_: Exception) {}
+        }
+    }
+    private val tick = object : Runnable {
+        override fun run() {
+            if (activeTab == 0) preview.invalidate() else tabPreview?.invalidate()
+            if (activeTab == 1) refreshGallery()
+            if (activeTab == 3) refreshNotificationStatus()
+            handler.postDelayed(this, 1000L)
+        }
+    }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        // [BARU] Retire only LockStudio's removed ambient settings; never change native AOD.
+        if(prefs.all.keys.any{it.startsWith("ambient_")}){
+            val clean=prefs.edit()
+            prefs.all.keys.filter{it.startsWith("ambient_")}.forEach{clean.remove(it)}
+            clean.apply()
+        }
+        layers = DepthStore.load(this)
+        loadedRevision=prefs.getLong("revision",0L)
+        // [BARU] Keep the defaults explicit even if the sliders have never been moved.
+        val defaults = prefs.edit()
+        if (!prefs.contains("position_x")) defaults.putInt("position_x", 50)
+        if (!prefs.contains("position")) defaults.putInt("position", 27)
+        if (!prefs.contains("size")) defaults.putInt("size", 100)
+        defaults.putString("clock_style", MultiStyleDepthClockView.style(prefs).name)
+        // [BARU] Migrate old lens choices without resetting saved positions or colors.
+        if(prefs.getString("master_material","preset") in listOf("glass","optical","frosted","diffusion"))
+            defaults.putString("master_material",if(prefs.getBoolean("master_gradient",false))"gradient" else "preset")
+        defaults.apply()
+        activeTab = (state?.getInt("dashboard_tab") ?: 0).coerceIn(0,5)
+        buildUi()
+        prefs.registerOnSharedPreferenceChangeListener(liveSettings)
+    }
+
+    // [BARU] Restore the selected tab across Activity recreation.
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("dashboard_tab", activeTab)
+        super.onSaveInstanceState(outState)
+    }
+
+    @Deprecated("Back returns to Studio before leaving the dashboard")
+    override fun onBackPressed() {
+        if (activeTab != 0) selectDashboardTab?.invoke(0) else super.onBackPressed()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
+
+    // [BARU] Gallery, live preview and persistent clock controls.
+    private fun buildUi() {
+        // [BARU] Five independent pages with a fixed bottom navigation.
+        // Each page retains its controls, scroll position and existing callbacks.
+        val shell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xff0b0d12.toInt())
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(10))
+        }
+        val brand = TextView(this).apply {
+            text = "LOCKSTUDIO"; textSize = 13f; letterSpacing = 0.16f
+            typeface = Typeface.DEFAULT_BOLD; setTextColor(champagne)
+        }
+        header.addView(brand, LinearLayout.LayoutParams(0,-2,1f))
+        val version = TextView(this).apply {
+            // [BARU] Read the actual installed package version, not a stale label.
+            text = "V"+(runCatching{packageManager.getPackageInfo(packageName,0).versionName}.getOrNull()?:"5.6"); textSize = 11f; setTextColor(muted)
+        }
+        header.addView(version)
+        // [BARU] Tap the installed version or use the System Access update button.
+        version.setOnClickListener{StudioUpdater.show(this)}
+        shell.addView(header)
+        // [BARU] Always-visible permission action, outside the scroll and preview.
+        val widgetAccessBar=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL;setPadding(dp(14),dp(3),dp(14),dp(5))
+            visibility=View.GONE
+        }
+        widgetAccessBar.addView(Button(this).apply{
+            text=WidgetAccess.title(this@MainActivity);isAllCaps=false;textSize=15f
+            typeface=Typeface.DEFAULT_BOLD;setTextColor(0xff17130e.toInt())
+            minHeight=dp(48);minimumHeight=dp(48)
+            background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33403020),panel(14,champagne,champagne),null)
+            setOnClickListener{WidgetAccess.start(this@MainActivity)}
+        },LinearLayout.LayoutParams(-1,dp(50)))
+        widgetAccessStatus=TextView(this).apply{
+            text=WidgetAccess.status(this@MainActivity);textSize=11f;setTextColor(muted)
+            setPadding(dp(4),dp(2),dp(4),dp(2))
+        }
+        widgetAccessBar.addView(widgetAccessStatus)
+        shell.addView(widgetAccessBar)
+        // [BARU] Live clock on every tab, pinned above scrolling controls.
+        val previewPanel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(12),0,dp(12),dp(4))}
+        val previewBar=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+        val previewTitle=TextView(this).apply{text=StudioLocale.t(this@MainActivity,"Live preview");textSize=12f;setTextColor(champagne)}
+        previewBar.addView(previewTitle,LinearLayout.LayoutParams(0,-2,1f))
+        val fold=Button(this).apply{isAllCaps=false;textSize=11f;text=StudioLocale.t(this@MainActivity,"Hide preview");setTextColor(champagne);background=panel(12,0xff222832.toInt());minHeight=dp(48)}
+        val enlarge=Button(this).apply{isAllCaps=false;textSize=11f;text=StudioLocale.t(this@MainActivity,"Expand preview");setTextColor(champagne);background=panel(12,0xff222832.toInt());minHeight=dp(48)}
+        previewBar.addView(fold,LinearLayout.LayoutParams(-2,-2).apply{marginEnd=dp(6)});previewBar.addView(enlarge);previewPanel.addView(previewBar)
+        // [BARU] Full-height, centered preview; no empty side panel.
+        val previewBody=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER_HORIZONTAL;background=panel(18);setPadding(dp(8),dp(8),dp(8),dp(6))}
+        val live=StudioScreenPreview(this){layers}.apply{contentDescription=StudioLocale.t(this@MainActivity,"Live preview");background=panel(18,Color.BLACK,Color.BLACK);clipToOutline=true}
+        tabPreview=live
+        val ph=minOf(dp(330),(resources.displayMetrics.heightPixels*0.37f).toInt()).coerceAtLeast(dp(115))
+        val compactWidgetPreviewHeight=minOf(ph,dp(195))
+        previewBody.addView(live,LinearLayout.LayoutParams((ph*screenAspect().coerceIn(0.42f,0.65f)).roundToInt(),ph))
+        previewBody.addView(TextView(this).apply{text=StudioLocale.t(this@MainActivity,"Preview with sample data");textSize=11f;gravity=Gravity.CENTER;setTextColor(muted);setPadding(0,dp(5),0,0)},LinearLayout.LayoutParams(-1,-2))
+        previewPanel.addView(previewBody)
+        previewHolder=previewPanel
+        fold.setOnClickListener{val show=previewBody.visibility!=View.VISIBLE;previewBody.visibility=if(show)View.VISIBLE else View.GONE;fold.text=StudioLocale.t(this,if(show)"Hide preview" else "Show preview")}
+        enlarge.setOnClickListener{
+            val frame=android.widget.FrameLayout(this)
+            val large=StudioScreenPreview(this){layers}.apply{mode=activeTab;exampleId=tabPreview?.exampleId;contentDescription=StudioLocale.t(this@MainActivity,"Live preview")}
+            val aspect=screenAspect().coerceIn(0.42f,0.65f)
+            val height=minOf((resources.displayMetrics.heightPixels*0.78f).toInt(),((resources.displayMetrics.widthPixels-dp(40))/aspect).roundToInt()).coerceAtLeast(dp(100))
+            val width=(height*aspect).roundToInt()
+            frame.addView(large,android.widget.FrameLayout.LayoutParams(width,height,Gravity.CENTER))
+            android.app.AlertDialog.Builder(this).setTitle(StudioLocale.t(this,"Live preview")).setView(frame).setPositiveButton(android.R.string.ok,null).show()
+        }
+        live.setOnClickListener{enlarge.performClick()}
+        shell.addView(previewPanel)
+        val content = android.widget.FrameLayout(this)
+        shell.addView(content, LinearLayout.LayoutParams(-1,0,1f))
+        val pages = List(6) {
+            ScrollView(this).apply {
+                isFillViewport = true; isVerticalScrollBarEnabled = false
+                visibility = View.GONE
+            }
+        }
+        val roots = pages.map { page ->
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18),dp(4),dp(18),dp(20))
+                page.addView(this,android.widget.FrameLayout.LayoutParams(-1,-2))
+                content.addView(page,android.widget.FrameLayout.LayoutParams(-1,-1))
+            }
+        }
+        var root = roots[0]
+        var section = root
+        var sectionBase = root
+        val searchGroups=mutableMapOf<View,View>() // [BARU]
+        val intelligentTargets=mutableMapOf<String,Pair<Int,TextView>>() // [BARU] References to original controls only.
+        // [BARU] Consistent grouped, optionally collapsible settings. All callbacks
+        // and preference keys stay on their original controls.
+        fun local(ms:String,en:String)=if(StudioLocale.ms(this))ms else en
+        fun group(title:String,detail:String="",collapsed:Boolean=false){
+            if(sectionBase.childCount>0)sectionBase.addView(View(this).apply{setBackgroundColor(0xff343a45.toInt())},
+                LinearLayout.LayoutParams(-1,dp(1)).apply{topMargin=dp(12);bottomMargin=dp(6)})
+            val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;visibility=if(collapsed)View.GONE else View.VISIBLE}
+            val heading=TextView(this).apply{
+                text=title+if(collapsed)"  +" else "  −";textSize=15f;typeface=Typeface.DEFAULT_BOLD
+                setTextColor(champagne);minHeight=dp(48);gravity=Gravity.CENTER_VERTICAL
+                setPadding(dp(2),dp(8),dp(2),dp(8));isClickable=true;isFocusable=true
+                background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22dfc393),null,null)
+                setOnClickListener{
+                    val open=body.visibility!=View.VISIBLE
+                    body.visibility=if(open)View.VISIBLE else View.GONE
+                    text=title+if(open)"  −" else "  +"
+                    contentDescription=title+", "+if(open)local("dikembangkan","expanded") else local("diringkaskan","collapsed")
+                }
+            }
+            heading.contentDescription=title+", "+if(collapsed)local("diringkaskan","collapsed") else local("dikembangkan","expanded")
+            sectionBase.addView(heading)
+            if(detail.isNotBlank())body.addView(TextView(this).apply{text=detail;textSize=12f;setTextColor(muted);setPadding(0,0,0,dp(6))})
+            sectionBase.addView(body)
+            searchGroups[body]=heading // [BARU] Search opens the real collapsed group.
+            section=body
+        }
+        // [BARU] Section routing keeps all the original settings in their own tab.
+        fun sectionStart(tab: Int,kicker: String, heading: String, description: String) {
+            root = roots[tab]
+            root.addView(TextView(this).apply {
+                text = kicker; textSize = 10f; letterSpacing = 0.16f
+                typeface = Typeface.DEFAULT_BOLD; setTextColor(champagne)
+                setPadding(0, dp(24), 0, dp(6))
+            })
+            root.addView(TextView(this).apply {
+                text = heading; textSize = 23f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                setTextColor(0xfff5f2eb.toInt())
+            })
+            root.addView(TextView(this).apply {
+                text = description; textSize = 12f; setTextColor(muted)
+                setPadding(0, dp(4), 0, dp(12))
+            })
+            section = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = panel(); setPadding(dp(14), dp(12), dp(14), dp(14))
+            }
+            root.addView(section, LinearLayout.LayoutParams(-1, -2))
+            sectionBase=section // [BARU] Groups are siblings, never nested by accident.
+        }
+
+        fun label(value: String, size: Float = 14f): TextView = TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, dp(8))
+            section.addView(this)
+        }
+
+        label("L O C K S T U D I O", 12f).apply {
+            setTextColor(champagne); letterSpacing = 0.12f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        label(this@MainActivity.getString(R.string.studio_text_013), 32f).apply {
+            typeface = Typeface.create("serif", Typeface.NORMAL)
+            letterSpacing = -0.025f
+        }
+        label(StudioLocale.t(this,"DEPTH STUDIO")+"  /  V"+(runCatching{packageManager.getPackageInfo(packageName,0).versionName}.getOrNull()?:"5.6"), 11f).setTextColor(champagne)
+        sectionStart(0,"01  /  WALLPAPER", this@MainActivity.getString(R.string.studio_text_110), this@MainActivity.getString(R.string.studio_text_014))
+        preview = StudioScreenPreview(this){layers}.apply{mode=0;contentDescription=StudioLocale.t(this@MainActivity,"Live preview")}
+        val previewWidth = minOf(dp(230), (resources.displayMetrics.widthPixels - dp(72)).coerceAtLeast(dp(120)))
+        val phoneFrame = android.widget.FrameLayout(this).apply {
+            background = panel(30, 0xff303640.toInt(), 0xff515761.toInt())
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        preview.background = panel(26, Color.BLACK, Color.BLACK)
+        preview.clipToOutline = true
+        phoneFrame.addView(preview, android.widget.FrameLayout.LayoutParams(-1, -1))
+        section.addView(phoneFrame, LinearLayout.LayoutParams(previewWidth,
+            (previewWidth / screenAspect().coerceIn(0.42f, 0.65f)).roundToInt()).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            bottomMargin = dp(10)
+        })
+
+        status = label(if (layers == null) this@MainActivity.getString(R.string.studio_text_015)
+            else this@MainActivity.getString(R.string.studio_text_016))
+        fun button(title: String, action: () -> Unit): Button = Button(this).apply {
+            text = title
+            isAllCaps = false
+            textSize = 14f
+            gravity=Gravity.CENTER_VERTICAL or Gravity.START
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(0xfff1efe9.toInt())
+            minHeight = dp(48)
+            minimumHeight = dp(48)
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33dfc393), panel(14, 0xff232832.toInt()), null)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setOnClickListener { action() }
+            section.addView(this, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(6); bottomMargin = dp(3)
+            })
+        }
+        pick = button(this@MainActivity.getString(R.string.studio_text_017)) {
+            // [BARU] Open the system photo grid and albums, not the document browser.
+            // Single image selection; the returned URI is read immediately by the existing
+            // decoder and saved to app-private storage by the existing depth pipeline.
+            val photoPicker = if (android.os.Build.VERSION.SDK_INT >= 33)
+                Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).apply { type = "image/*" }
+            else null
+            val galleryPicker = Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
+                setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            try {
+                if (photoPicker != null) {
+                    try { startActivityForResult(photoPicker, 100) }
+                    catch (_: android.content.ActivityNotFoundException) { startActivityForResult(galleryPicker, 100) }
+                } else startActivityForResult(galleryPicker, 100)
+            } catch (_: Exception) {
+                status.text = this@MainActivity.getString(R.string.studio_text_018)
+            }
+        }
+        pick.background = android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x33000000), panel(14, champagne, champagne), null)
+        pick.setTextColor(0xff151219.toInt())
+        intelligentTargets["editor"]=0 to button(this@MainActivity.getString(R.string.studio_text_019)) { openStudioEditor(this) } // [BARU]
+        // [BARU] Portrait controls are available from Studio as well as Customize.
+        button(if(StudioLocale.ms(this))"Studio Potret" else "Portrait Studio"){
+            if(!busy)PortraitStudio.configure(this,layers){updated->
+                layers=updated;loadedRevision=prefs.getLong("revision",0L);syncClockSliders();tabPreview?.invalidate()
+            }
+        }
+        // [BARU] Saved wallpaper profiles and portable backup.
+        intelligentTargets["profiles"]=0 to button(local("Profil wallpaper & backup","Wallpaper profiles & backup")+"  ›"){
+            if(!busy)WallpaperProfiles.configure(this){refreshProfileArtwork()}
+        }
+        intelligentTargets["wallpaper_filters"]=0 to button(local("Studio penapis wallpaper","Wallpaper Filter Studio")+"  ›"){
+            if(!busy)WallpaperFilterStudio.show(this,layers){preview.invalidate();tabPreview?.invalidate();refreshGallery()}
+        } // [BARU]
+        intelligentTargets["cinematic_video"]=0 to button("Cinematic Video Studio  ›"){
+            if(!busy)CinematicStudio.show(this,layers)
+        } // [BARU]
+        preview.setOnLongClickListener { openStudioEditor(this); true }
+        retry = button(this@MainActivity.getString(R.string.studio_text_020)) { selected?.let { segment(it) } }
+        retry.isEnabled = false
+
+        fun toggle(title: String, key: String, default: Boolean, activeKey:()->String={key}):Switch { // [BARU]
+            val control=Switch(this).apply {
+                minHeight = dp(52);minimumHeight=dp(52)
+                textSize = 14f
+                text = title
+                setTextColor(Color.WHITE)
+                setPadding(dp(2),dp(8),dp(2),dp(8))
+                switchPadding=dp(16);showText=false
+                thumbTintList=android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),
+                    intArrayOf(Color.WHITE,0xffc1c6cf.toInt()))
+                trackTintList=android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),
+                    intArrayOf(0xffb49a66.toInt(),0xff525964.toInt()))
+                isChecked = prefs.getBoolean(activeKey(), default) // [BARU] Match the initial mode.
+                setOnCheckedChangeListener { _, checked ->
+                    val prefKey=activeKey()
+                    if(!syncingSettings&&checked!=prefs.getBoolean(prefKey,default)){
+                        // [BARU] Resolve mutually exclusive ink modes atomically.
+                        val change=prefs.edit().putBoolean(prefKey,checked)
+                        if(prefKey=="master_gradient"){
+                            change.putString("master_material",if(checked)"gradient" else "solid")
+                            if(checked)change.putBoolean("master_dual_tone",false)
+                        }
+                        if(prefKey=="master_dual_tone"&&checked)
+                            change.putBoolean("master_gradient",false).putString("master_material","solid")
+                        change.apply()
+                        preview.invalidate();refreshGallery();tabPreview?.invalidate()
+                        if(key=="widgets_transparent")updateWidgetTiles?.invoke()
+                    }
+                }
+            }
+            section.addView(control,LinearLayout.LayoutParams(-1,-2))
+            settingSync.add{control.isChecked=prefs.getBoolean(activeKey(),default)}
+            intelligentTargets[key]=roots.indexOf(root) to control // [BARU]
+            return control
+        }
+        // [BARU] Display the saved selection directly on each navigation row.
+        fun choice(title:String,key:String,default:String,keys:List<String>,labels:List<String>,after:()->Unit={}){
+            val item=button(title){
+                android.app.AlertDialog.Builder(this).setTitle(title)
+                    .setSingleChoiceItems(labels.toTypedArray(),keys.indexOf(prefs.getString(key,default))){dialog,index->
+                        // [BARU] Keep the material selector and optical switch reversible.
+                        if(key=="master_material")OpticalGlassControl.select(prefs,keys[index]) else prefs.edit().putString(key,keys[index]).apply()
+                        after();syncSettings();preview.invalidate();tabPreview?.invalidate();refreshGallery();dialog.dismiss() // [BARU] Refresh the selected layout label immediately.
+                    }.setNegativeButton(android.R.string.cancel,null).show()
+            }
+            val sync:()->Unit={val index=keys.indexOf(prefs.getString(key,default)).coerceAtLeast(0);item.text=title+"  ·  "+labels[index]+"  ›"}
+            settingSync.add(sync);sync()
+            intelligentTargets[key]=roots.indexOf(root) to item // [BARU] Original choice row for hub navigation.
+        }
+        // [BARU] Integer choices retain existing stored types and values.
+        fun intChoice(title:String,key:String,default:Int,values:List<Int>,labels:List<String>){
+            val item=button(title){
+                android.app.AlertDialog.Builder(this).setTitle(title)
+                    .setSingleChoiceItems(labels.toTypedArray(),values.indexOf(prefs.getInt(key,default))){dialog,index->
+                        prefs.edit().putInt(key,values[index]).apply()
+                        syncSettings();preview.invalidate();tabPreview?.invalidate();refreshGallery();dialog.dismiss()
+                    }.setNegativeButton(android.R.string.cancel,null).show()
+            }
+            val sync:()->Unit={item.text=title+"  ·  "+labels[values.indexOf(prefs.getInt(key,default)).coerceAtLeast(0)]+"  ›"}
+            settingSync.add(sync);sync()
+            intelligentTargets[key]=roots.indexOf(root) to item
+        }
+        // [BARU] Depth and date have one dashboard owner (Edit).
+        button(local("Tetapan depth & jam","Depth & clock settings")+"  ›"){selectDashboardTab?.invoke(2)}
+
+        fun slider(title: String, key: String, min: Int, max: Int, default: Int) {
+            val caption = label(title)
+            fun display(value:Int)=title+": "+value+if(key=="master_weight")"" else "%"
+            val bar = SeekBar(this).apply {
+                contentDescription=title
+                progressTintList=android.content.res.ColorStateList.valueOf(champagne)
+                thumbTintList=android.content.res.ColorStateList.valueOf(champagne)
+                progressBackgroundTintList=android.content.res.ColorStateList.valueOf(0xff3d4653.toInt())
+                this.max = max - min
+                progress = prefs.getInt(key, default).coerceIn(min, max) - min
+            }
+            caption.text = display(bar.progress+min)
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val value = progress + min
+                    caption.text = display(value)
+                    if (fromUser) {
+                        // [BARU] Commit manual height and its mode together.
+                        val edit=prefs.edit().putInt(key,value)
+                        ClockFitPolicy.disableForManual(prefs,edit,key) // [BARU] All direct geometry edits override active Auto Fit.
+                        edit.apply()
+                        tabPreview?.invalidate()
+                        preview.invalidate()
+                        refreshGallery()
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+            section.addView(bar, LinearLayout.LayoutParams(-1, dp(48)))
+            sliderSync[key] = {
+                val value = prefs.getInt(key, default).coerceIn(min, max)
+                bar.progress = value - min
+                val analog=MultiStyleDepthClockView.style(prefs).collection==MultiStyleDepthClockView.Collection.ANALOG
+                val applicable=key!="clock_curve"||!analog
+                bar.isEnabled=applicable
+                caption.text = if(applicable)display(value) else title + " • " + if(StudioLocale.ms(this))"Jam analog" else "Analog clock"
+            }
+            sliderSync[key]?.invoke()
+        }
+
+        // [BARU] 38 real renderer presets, paged two-column gallery, theme and favorites.
+        sectionStart(1,"02  /  MASTER COLLECTION", this@MainActivity.getString(R.string.studio_text_111), this@MainActivity.getString(R.string.studio_text_024))
+        val filters=RadioGroup(this).apply { orientation=RadioGroup.HORIZONTAL }
+        var selectedFilter="all"
+        // [BARU] Scrollable category strip for the nine replacement collections.
+        val categoryScroll=HorizontalScrollView(this).apply{isHorizontalScrollBarEnabled=false}
+        // [BARU] A dedicated filter lists only faces supporting all three depth modes.
+        for((key,title) in listOf("all" to this@MainActivity.getString(R.string.studio_text_115),
+            "adaptive" to (if(StudioLocale.ms(this))"Adaptif" else "Adaptive"),
+            "artistic" to (if(StudioLocale.ms(this))"Artistik" else "Artistic"),
+            "sculpture" to (if(StudioLocale.ms(this))"Arca Tinggi" else "Tall Sculpture"))+ // [BARU] Original monoline clock filter.
+            MultiStyleDepthClockView.ClockStyle.gallery().map{it.collection}.distinct().map{it.name to StudioLocale.t(this,it.title)}) {
+            val option=RadioButton(this).apply { id=View.generateViewId();text=title;textSize=11f;tag=key;setTextColor(Color.WHITE) }
+            filters.addView(option,RadioGroup.LayoutParams(-2,-2).apply{rightMargin=dp(8)})
+            if(key=="all")filters.check(option.id)
+        }
+        categoryScroll.addView(filters);section.addView(categoryScroll)
+        val themes=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
+        for((key,title) in listOf("auto" to this@MainActivity.getString(R.string.studio_text_118),"dark" to this@MainActivity.getString(R.string.studio_text_116),"light" to this@MainActivity.getString(R.string.studio_text_117))){
+            val option=RadioButton(this).apply{id=View.generateViewId();text=title;tag=key;setTextColor(Color.WHITE)}
+            themes.addView(option,RadioGroup.LayoutParams(0,-2,1f))
+            if(prefs.getString("clock_theme","auto")==key)themes.check(option.id)
+        }
+        section.addView(themes)
+        val favoriteOnly=CheckBox(this).apply{text=this@MainActivity.getString(R.string.studio_text_025);setTextColor(Color.WHITE)}
+        section.addView(favoriteOnly)
+        val collectionHint=label("")
+        val gallery=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+        section.addView(gallery)
+        val navigation=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+        val prev=Button(this).apply{text="‹";isAllCaps=false}
+        val next=Button(this).apply{text="›";isAllCaps=false}
+        navigation.addView(prev,LinearLayout.LayoutParams(0,-2,1f));navigation.addView(next,LinearLayout.LayoutParams(0,-2,1f));section.addView(navigation)
+        var page=0
+        fun showGallery() {
+            galleryViews.clear();galleryRefresh.clear();gallery.removeAllViews()
+            val favorites=ClockPresets.favorites(prefs)
+            val all=MultiStyleDepthClockView.ClockStyle.gallery().filter{
+                (selectedFilter=="all"||it.collection.name==selectedFilter||(selectedFilter=="adaptive"&&it.adjustable)||
+                    (selectedFilter=="artistic"&&it.artisticEdition)||(selectedFilter=="sculpture"&&it.sculptureEdition))&& // [BARU] Artistic is a filter, not another global theme.
+                    (!favoriteOnly.isChecked||it.name in favorites) // [BARU] Filter without changing selected mode.
+            }
+            val pages=((all.size+5)/6).coerceAtLeast(1)
+            page=page.coerceIn(0,pages-1)
+            collectionHint.text=if(StudioLocale.ms(this))"${all.size} rekaan · Halaman ${page+1}/$pages" else "${all.size} designs · Page ${page+1}/$pages"
+            prev.isEnabled=page>0;next.isEnabled=page<pages-1
+            for(pair in all.drop(page*6).take(6).chunked(2)){
+                val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+                gallery.addView(row)
+                for(style in pair){
+                    val tile=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(6),dp(6),dp(6),dp(8));isClickable=true;isFocusable=true}
+                    val sample=MultiStyleDepthClockView(this).apply{sampleStyle=style;layerProvider={layers};animateClock=false;background=panel(14,Color.BLACK,Color.BLACK);clipToOutline=true}
+                    galleryViews.add(sample)
+                    // [BARU] Portrait-shaped thumbnails show the full composition more clearly.
+                    tile.addView(sample,LinearLayout.LayoutParams(-1,dp(240)))
+                    tile.addView(TextView(this).apply{text=StudioLocale.t(this@MainActivity,style.title);textSize=12f;setTextColor(Color.WHITE);setPadding(0,dp(6),0,0)})
+                    val selection=TextView(this).apply{textSize=10f;setPadding(0,dp(4),0,0)}
+                    tile.addView(selection)
+                    galleryRefresh.add{
+                        val chosen=MultiStyleDepthClockView.style(prefs)==style
+                        val fav=style.name in ClockPresets.favorites(prefs)
+                        tile.background=panel(16,if(chosen)0xff29251e.toInt() else surface,if(chosen)champagne else 0xff353b45.toInt())
+                        selection.text=(if(fav)"★ " else "")+if(chosen)this@MainActivity.getString(R.string.studio_text_026) else StudioLocale.t(this,style.detail)
+                        selection.setTextColor(if(chosen)champagne else muted)
+                    }
+                    tile.setOnClickListener{
+                        prefs.edit().putString("clock_style",style.name).apply()
+                        sliderSync.values.forEach{it()}
+                        preview.invalidate();refreshGallery()
+                    }
+                    tile.setOnLongClickListener{
+                        ClockPresets.favorite(prefs,style.name);showGallery();true
+                    }
+                    row.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})
+                }
+                if(pair.size==1)row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+            }
+            refreshGallery()
+        }
+        showGallery()
+        filters.setOnCheckedChangeListener{g,id->selectedFilter=g.findViewById<RadioButton>(id)?.tag as? String?:"all";page=0;showGallery()}
+        themes.setOnCheckedChangeListener{g,id->val key=g.findViewById<RadioButton>(id)?.tag as? String
+            if(key!=null){prefs.edit().putString("clock_theme",key).putString("chrome_theme",if(key=="auto")"system" else key).apply();preview.invalidate();refreshGallery()}}
+        favoriteOnly.setOnCheckedChangeListener{_,_->page=0;showGallery()}
+        prev.setOnClickListener{page--;showGallery()};next.setOnClickListener{page++;showGallery()}
+        label(this@MainActivity.getString(R.string.studio_text_027),12f)
+        // [BARU] Clocks tab ends here. The five extra buttons were removed at user request.
+        // Other settings entry points (including weather widget setup) remain intact.
+        sectionStart(2,"03  /  CUSTOMISE", this@MainActivity.getString(R.string.studio_text_112), this@MainActivity.getString(R.string.studio_text_034))
+        group(local("Depth & AI","Depth & AI"))
+        toggle(local("Kesan depth","Depth effect"),"depth",true)
+        // [BARU] One primary mode picker; detailed tuning stays available below.
+        choice(local("Mod depth","Depth mode"),"depth_mode",MultiStyleDepthClockView.depthMode(prefs).name,
+            MultiStyleDepthClockView.DepthMode.entries.map{it.name},
+            // [BARU] Use canonical mode titles; keep stored enum names unchanged.
+            MultiStyleDepthClockView.DepthMode.entries.map { mode ->
+                val detail=when(mode){
+                    MultiStyleDepthClockView.DepthMode.STANDARD->local("jam di belakang objek","clock behind subject")
+                    MultiStyleDepthClockView.DepthMode.FOLLOW_SHAPE->local("angka ikut kontur subjek","digits follow subject contour")
+                    MultiStyleDepthClockView.DepthMode.ADAPTIVE_TALL->local("jam tinggi ikut ruang","tall clock fits available space")
+                    MultiStyleDepthClockView.DepthMode.AQUATIC->local("jam merentasi air","clock crosses water surface")
+                }
+                "${mode.title} · $detail"
+            }){
+            // [BARU] Switching modes must preserve manual sizing and advanced settings.
+            prefs.edit().putBoolean("depth",true).apply()
+            syncSettings();syncClockSliders();tabPreview?.invalidate()
+        }
+        // [BARU] Glass numerals work in every depth mode, over any clock face.
+        choice(local("Jam kaca","Glass clock"),GlassNumerals.KEY,"auto",GlassNumerals.choices,
+            listOf(local("Auto · kaca jernih dalam Aquatic sahaja","Auto · clear glass in Aquatic only"),local("Kaca jernih","Clear glass"),
+                local("Kaca frost","Frosted glass"),local("Tutup · ikut gaya jam","Off · use the clock face"))){syncClockSliders()}
+        // [BARU] Only the settings of the active depth mode stay on screen.
+        val depthOn={prefs.getBoolean("depth",true)}
+        val depthNow={MultiStyleDepthClockView.depthMode(prefs)}
+        val inAquatic={depthOn()&&depthNow()==MultiStyleDepthClockView.DepthMode.AQUATIC}
+        val behindSubject={depthOn()&&depthNow()!=MultiStyleDepthClockView.DepthMode.AQUATIC}
+        fun showWhen(visible:()->Boolean,build:()->Unit){
+            val from=section.childCount
+            build()
+            val rows=(from until section.childCount).map{section.getChildAt(it)}
+            val update={val state=if(visible())View.VISIBLE else View.GONE;rows.forEach{if(it.visibility!=state)it.visibility=state}}
+            settingSync.add(update);update()
+        }
+        showWhen(depthOn){
+            val modeTitle=label("",15f).apply{setTextColor(champagne);typeface=Typeface.DEFAULT_BOLD}
+            val modeDetail=label("",12f)
+            val describe={
+                val mode=depthNow()
+                modeTitle.text=local("Tetapan ","Settings · ")+mode.title
+                modeDetail.text=when(mode){
+                    MultiStyleDepthClockView.DepthMode.STANDARD->local("Jam kekal bentuk asal dan duduk di belakang subjek.","The clock keeps its shape and sits behind the subject.")
+                    MultiStyleDepthClockView.DepthMode.FOLLOW_SHAPE->local("Angka digital ikut kontur subjek. Jam analog kekal bulat. Laras saiz, tinggi atau kedudukan untuk beralih ke manual.","Digital digits follow the subject contour. Analog clocks stay round. Adjust size, height or position to switch to manual.")
+                    MultiStyleDepthClockView.DepthMode.ADAPTIVE_TALL->local("Angka digital memanjang mengikut ruang. Jam analog kekal bulat. Laras saiz, tinggi atau kedudukan untuk beralih ke manual.","Digital digits extend into the available space. Analog clocks stay round. Adjust size, height or position to switch to manual.")
+                    MultiStyleDepthClockView.DepthMode.AQUATIC->local("Jam berdiri di dalam air. Garisan air dikesan sendiri; gerakkan kedudukan air untuk tetapkan sendiri.","The clock stands in the water. The waterline is detected automatically; move the position slider to set it yourself.")
+                }
+            }
+            settingSync.add(describe);describe()
+            // [BARU] One switch follows the active depth mode.
+            val fitSwitch=toggle("Auto Fit","clock_autofit",true){ClockFitPolicy.key(MultiStyleDepthClockView.depthMode(prefs))}
+            settingSync.add {
+                val mode=MultiStyleDepthClockView.depthMode(prefs)
+                fitSwitch.text=ClockFitPolicy.label(mode,StudioLocale.ms(this@MainActivity))
+            }
+            // [BARU] The hub and search always reveal the one switch for the active mode.
+            intelligentTargets["active_clock_fit"]=roots.indexOf(root) to fitSwitch
+            for(mode in MultiStyleDepthClockView.DepthMode.entries)
+                intelligentTargets[ClockFitPolicy.key(mode)]=roots.indexOf(root) to fitSwitch
+        }
+        showWhen(inAquatic){
+            toggle(local("Kesan permukaan air automatik","Automatic waterline"),AquaticPolicy.AUTO_LINE,true)
+            slider(local("Kedudukan permukaan air","Waterline position"),AquaticPolicy.LINE,15,80,40)
+            slider(local("Ketebalan permukaan air","Water surface thickness"),AquaticPolicy.BAND,1,12,AquaticPolicy.BAND_DEFAULT)
+            slider(local("Ketelusan jam bawah air","Underwater transparency"),AquaticPolicy.TRANSPARENCY,0,80,35)
+            toggle(local("Pembiasan kaca","Glass refraction"),AquaticPolicy.REFRACTION,true)
+            toggle(local("Animasi riak air","Animated water ripples"),AquaticPolicy.RIPPLE,true)
+            toggle(local("Orang atau haiwan di hadapan jam","People or animals in front of the clock"),AquaticPolicy.SUBJECT,false)
+            label(local("Hidupkan hanya jika ada orang atau haiwan dalam gambar. Jika angka terpotong, matikan.","Turn on only when a person or animal is in the picture. If the digits look cut, turn it off."),12f)
+        }
+        showWhen(behindSubject){
+            // [BARU] On by default, with a manual override for intentional occlusion.
+            toggle(if(StudioLocale.ms(this))"Perlindungan depth pintar" else "Smart depth protection","smart_depth_protection",true)
+            label(if(StudioLocale.ms(this))"Bersihkan mask AI dan laras jam sebelum depth. Subjek yang dikesan kekal di hadapan jam." else "Clean AI masks and fit the clock before depth. The detected foreground stays in front of the clock.",12f)
+            button(local("Laras ikut gambar","Fit current wallpaper")) { fitSavedWallpaper() }
+            // [BARU] Inspect and correct the exact foreground used by the clock.
+            button(if(StudioLocale.ms(this))"Studio Mask Depth" else "Depth Mask Studio"){
+                if(!busy)DepthMaskStudio.configure(this,layers){updated->
+                    layers=updated;loadedRevision=prefs.getLong("revision",0L);syncClockSliders();tabPreview?.invalidate()
+                }
+            }
+            slider(local("Kekuatan depth","Depth strength"),"master_depth",0,100,100)
+        }
+        showWhen({depthOn()&&depthNow()==MultiStyleDepthClockView.DepthMode.STANDARD}){
+            // [BARU] Replace the binary fallback switch with one policy selector. Old value is the migration default.
+            choice(local("Polisi depth pintar","Smart depth policy"),"hyper_depth_policy",
+                if(prefs.getBoolean("depth_readable_fallback",true))"hybrid" else "strict",
+                listOf("hybrid","auto","strict"),listOf("Smart Hybrid Depth","Auto Depth","Strict Depth"))
+            label(local("Hybrid: cari kedudukan dan lebar dahulu. Auto: utamakan susunan yang mudah dibaca. Strict: kekalkan lapisan subjek. Semua polisi mengekalkan mask depth.","Hybrid: try position and width first. Auto: prioritize readable placement. Strict: keep subject occlusion. Every policy preserves the foreground mask."),12f)
+        }
+        showWhen(depthOn){
+            toggle(local("Susunan pintar","Smart layout"),"smart_layout",true) // [BARU]
+            intChoice(local("Gerakan lapisan","Layer motion"),"v16_depth_motion",100,listOf(0,25,50,75,100),listOf("0%","25%","50%","75%","100%"))
+        }
+        group(local("Bentuk & kedudukan jam","Clock shape & position"))
+        // [BARU] Explain that position spans the safe clock area, not the full physical screen.
+        label(if(StudioLocale.ms(this))"Saiz, tinggi dan kedudukan berubah secara langsung. Kedudukan dihadkan dalam ruang jam supaya tidak menutup widget atau notifikasi. Lengkung untuk jam digital; dial analog kekal bulat." else "Size, height and position update live within the safe clock area, avoiding widgets and notifications. Curve applies to digital clocks; analog dials stay round.",12f)
+        slider(this@MainActivity.getString(R.string.studio_text_038), "clock_stretch", 60, 600, 125)
+        // [BARU] Independent width, font weight and glass opacity.
+        slider(if(StudioLocale.ms(this))"Lebar jam" else "Clock width","master_width",50,150,100)
+        showWhen({GlassNumerals.active(prefs)==null}){
+            slider(if(StudioLocale.ms(this))"Ketebalan font (0 = asal)" else "Font weight (0 = preset)","master_weight",0,900,0)
+        }
+        // [BARU] Glass controls are grouped separately below geometry.
+        showWhen({GlassNumerals.active(prefs)==null}){
+            slider(if(StudioLocale.ms(this))"Lengkung jam" else "Clock curve", "clock_curve", -20, 20, 0)
+        }
+        slider(this@MainActivity.getString(R.string.studio_text_040), "size", 50, 150, 100)
+        slider(this@MainActivity.getString(R.string.studio_text_041), "position", 12, 80, 27)
+        // [BARU] Horizontal clock position, stored in the same SharedPreferences.
+        slider(this@MainActivity.getString(R.string.studio_text_042), "position_x", 10, 90, 50)
+        // [BARU] Reset only geometry; preserve wallpaper, style, colors and permissions.
+        button(if(StudioLocale.ms(this))"Set semula kedudukan & saiz" else "Reset position & size"){
+            // [BARU] Reset restores neutral geometry without changing the active mode's Auto Fit choice.
+            prefs.edit().putInt("clock_stretch",125).putInt("master_width",100).putInt("clock_curve",0).putInt("size",100).putInt("position",27).putInt("position_x",50).apply()
+            syncClockSliders();tabPreview?.invalidate()
+        }
+        group(local("Masa & warna","Time & color"))
+        toggle(local("Ikut masa sistem","Follow system clock"),"v16_system_clock",false)
+        toggle(local("Papar tarikh","Show date"),"date",true)
+        toggle(local("Papar saat","Show seconds"),"master_seconds",false)
+        toggle(local("Warna automatik","Automatic color"),"master_auto_color",true)
+        toggle(local("Gradien warna jam","Clock color gradient"),"master_gradient",false)
+        toggle(local("Dua warna jam dan minit","Dual-tone hours & minutes"),"master_dual_tone",false) // [BARU]
+        label(local("Untuk angka digital yang disokong, dua warna menggunakan isian pejal. Matikan untuk kembali kepada material asal.","Supported digital numerals use solid dual colors. Switch off to restore the selected material."),12f)
+        fun toneRow(title:String,key:String,default:Int){
+            val colors=listOf(Color.WHITE,Color.BLACK,0xffdfc393.toInt(),0xffbce9ff.toInt(),0xffeb85ba.toInt(),0xffb9ec37.toInt())
+            val labels=listOf(local("Putih","White"),local("Hitam","Black"),local("Emas","Gold"),local("Biru ais","Ice blue"),local("Merah jambu","Pink"),local("Limau","Lime"))
+            val item=button(title){
+                android.app.AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels.toTypedArray(),colors.indexOf(prefs.getInt(key,default))){d,i->
+                    prefs.edit().putInt(key,colors[i]).apply();d.dismiss();preview.invalidate();tabPreview?.invalidate();refreshGallery()
+                }.setNegativeButton(android.R.string.cancel,null).show()
+            }
+            settingSync.add{val c=prefs.getInt(key,default);item.text=title+" · "+(labels.getOrNull(colors.indexOf(c))?:String.format("#%06X",c and 0xffffff))+"  ›"}
+            intelligentTargets[key]=2 to item
+        }
+        toneRow(local("Warna akhir gradien","Gradient end color"),"master_accent",0xffdfc393.toInt()) // [BARU]
+        toneRow(local("Warna jam","Hour color"),"master_hour_color",Color.WHITE)
+        toneRow(local("Warna minit","Minute color"),"master_minute_color",0xffdfc393.toInt())
+        toggle(local("Bayang jam","Clock shadow"),"master_shadow",true)
+        label(this@MainActivity.getString(R.string.studio_text_043))
+        val formats = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        for ((value, title) in listOf("system" to this@MainActivity.getString(R.string.studio_text_005), "12" to "12H", "24" to "24H")) {
+            val option = RadioButton(this).apply {
+                id = View.generateViewId()
+                text = title
+                tag = value
+                setTextColor(Color.WHITE)
+            }
+            formats.addView(option)
+            if (prefs.getString("format", "system") == value) formats.check(option.id)
+        }
+        formats.setOnCheckedChangeListener { group, id ->
+            val value = group.findViewById<RadioButton>(id)?.tag as? String
+            if (value != null) prefs.edit().putString("format", value).apply()
+            preview.invalidate()
+                    refreshGallery()
+        }
+        section.addView(formats)
+        label(this@MainActivity.getString(R.string.studio_text_044))
+        val colors = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((name, color) in listOf(this@MainActivity.getString(R.string.studio_text_045) to Color.WHITE, this@MainActivity.getString(R.string.studio_text_046) to Color.BLACK,
+            this@MainActivity.getString(R.string.studio_text_047) to 0xffffd17e.toInt(), this@MainActivity.getString(R.string.studio_text_048) to 0xffbce9ff.toInt())) {
+            colors.addView(Button(this).apply {
+                text = name
+                textSize = 11f
+                isAllCaps = false
+                setOnClickListener {
+                    prefs.edit().putInt("color", color).putBoolean("master_auto_color",false).putString("clock_theme","auto").apply()
+                    preview.invalidate()
+                    refreshGallery()
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        section.addView(colors)
+        intelligentTargets["magazine_pro"]=2 to button(local("Teks editorial  ›","Editorial text  ›")){MasterClockExtras.textDialog(this){syncSettings();syncClockSliders();preview.invalidate();tabPreview?.invalidate();refreshGallery()}} // [BARU]
+        // [BARU] One material menu for the shared clock renderer.
+        group(local("Gaya angka","Numeral style"))
+        choice(local("Material jam","Clock material"),"master_material","preset",
+            listOf("preset","solid","outline","gradient","metallic","ribbon"),
+            listOf(local("Asal","Preset"),local("Pejal","Solid"),local("Garisan","Outline"),local("Gradien","Gradient"),local("Logam","Metallic"),local("Reben","Ribbon")))
+        intelligentTargets["fusion_templates"]=2 to button(local("Koleksi material jam","Studio clock materials")+"  ›"){HyperFusion.show(this,layers){syncSettings();syncClockSliders();preview.invalidate();tabPreview?.invalidate();refreshGallery()}} // [BARU] Real preset bundles, existing renderer. 
+        group(local("Animasi jam","Clock animation"),collapsed=true)
+        toggle(local("Animasi jam","Clock animations"),"master_animate",true)
+        toggle(local("Gerakan jam 3D","Clock parallax"),"master_parallax",false) // [BARU]
+        slider(local("Kekuatan gerakan 3D","3D movement strength"),"master_parallax_strength",0,100,55)
+        toggle(local("Kurangkan gerakan","Reduce motion"),"studio_reduce_motion",false) // [BARU]
+        toggle(local("Animasi jam ketika bangun","Clock wake animation"),"clock_wake_animation",true)
+        toggle(local("Zoom wallpaper ketika bangun","Wallpaper wake zoom"),"wallpaper_wake_zoom",false) // [BARU]
+        choice(local("Jenis animasi","Animation type"),"master_motion","none",ClockConfig.motions,ClockConfig.motions.map{it.replaceFirstChar{ch->ch.uppercase()}})
+        slider(local("Kelajuan animasi","Animation speed"),"master_speed",50,200,100)
+        toggle(local("Mod jimat kuasa jam","Clock low-power mode"),"master_low_power",false)
+
+        // [BARU] Overlay is the primary mode. Enabling the service is a user action.
+        sectionStart(4,"04  /  LOCK ENGINE", "Lockscreen", this@MainActivity.getString(R.string.studio_text_049))
+        group(local("Enjin lockscreen","Lockscreen engine"))
+        label(this@MainActivity.getString(R.string.studio_text_050), 13f)
+        accessibilityStatus = label("")
+        overlayToggle = Switch(this).apply {
+            text = this@MainActivity.getString(R.string.studio_text_051)
+            setTextColor(Color.WHITE)
+            isChecked = prefs.getBoolean("overlay_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                if(!syncingSettings&&checked!=prefs.getBoolean("overlay_enabled",false))prefs.edit().putBoolean("overlay_enabled", checked).apply()
+                refreshAccessibilityStatus()
+            }
+        }
+        section.addView(overlayToggle)
+        settingSync.add{overlayToggle.isChecked=prefs.getBoolean("overlay_enabled",false)}
+        // [BARU] Native engine by default, with original overlay mode available.
+        toggle(local("Skrin kunci","Lock screen"), "native_engine", true)
+        // [BARU] Opt-in media data and permission shortcuts; no automatic grants.
+        sectionStart(2,"04  /  APPEARANCE", this@MainActivity.getString(R.string.studio_text_113), this@MainActivity.getString(R.string.studio_text_052))
+        group(local("Tema lockscreen","Lockscreen theme"))
+        // [BARU] Use the same layout for the editor and lock screen.
+        // [BARU] Three theme choices and optional animations/widgets.
+        label(this@MainActivity.getString(R.string.studio_text_056), 16f)
+        val themeOptions=RadioGroup(this).apply { orientation=RadioGroup.HORIZONTAL }
+        for((key,title) in listOf("system" to this@MainActivity.getString(R.string.studio_text_005),"dark" to this@MainActivity.getString(R.string.studio_text_116),"light" to this@MainActivity.getString(R.string.studio_text_117))) {
+            val option=RadioButton(this).apply {
+                id=View.generateViewId(); text=title; tag=key; setTextColor(Color.WHITE)
+            }
+            themeOptions.addView(option,RadioGroup.LayoutParams(0,-2,1f))
+            if(prefs.getString("chrome_theme","system")==key) themeOptions.check(option.id)
+        }
+        themeOptions.setOnCheckedChangeListener { group,id ->
+            val key=group.findViewById<RadioButton>(id)?.tag as? String
+            if(key!=null) prefs.edit().putString("chrome_theme",key).apply()
+        }
+        section.addView(themeOptions)
+        group(local("Bunyi","Sounds"))
+        // [BARU] Sound Studio owns all sound toggles and test actions.
+        button(this@MainActivity.getString(R.string.studio_text_058)+"  ›"){StudioSound.configure(this)}
+        label(local("Urus semua bunyi kunci, pengecasan dan notifikasi di sini.","Manage all lock, charging and notification sounds here."),12f)
+        group(local("Animasi pengecasan","Charging animation"))
+        // [BARU] Media still requires the existing opt-in and system permission.
+        toggle(this@MainActivity.getString(R.string.studio_text_059), "charge_animation", true)
+        group(local("Shortcut lockscreen","Lockscreen shortcuts"))
+        // [BARU] Same real choices for both sides, including a selected installed app or None.
+        for(left in listOf(true,false)){
+            val title=if(left)local("Shortcut kiri","Left shortcut") else local("Shortcut kanan","Right shortcut")
+            val item=button(title){LockShortcutPicker.show(this,left){syncSettings();preview.invalidate();tabPreview?.invalidate()}}
+            val sync:()->Unit={item.text=title+"  ·  "+LockShortcutPicker.label(this,LockShortcutPolicy.read(this,left))+"  ›"}
+            settingSync.add(sync);sync()
+            intelligentTargets[LockShortcutPolicy.key(left)]=roots.indexOf(root) to item
+        }
+        toggle(local("Tekan lama untuk shortcut","Long press shortcuts"),"shortcut_long_press",false)
+        toggle(local("Getaran shortcut","Shortcut haptics"),"shortcut_haptic",true)
+        label(local("Shortcut aplikasi memerlukan pengesahan Android; lampu suluh kekal tersedia tanpa unlock.","App shortcuts require Android authentication; flashlight remains available without unlock."),12f)
+        sectionStart(5,"ONE UI WIDGETS",local("Widget skrin kunci","Lock screen widgets"),StudioLocale.t(this,"Widget gallery and appearance"))
+        // [BARU] Global surface-free layout, with the classic widget style retained.
+        group(local("Pilih widget","Choose widgets"),local("Maksimum 4 widget serentak. Matikan satu jika slot penuh. Now Bar berasingan.","Maximum 4 simultaneous widgets. Disable one when slots are full. Now Bar is separate.")) // [BARU] One media toggle on its own tile.
+        val capacity=label(SmartWidgets.capacityLabel(this),14f)
+        val widgetRefresh=mutableListOf<()->Unit>()
+        widgetRefresh.add{capacity.text=SmartWidgets.capacityLabel(this)}
+        for(pair in SmartWidgets.catalog(this).chunked(2)){
+            val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+            section.addView(row)
+            for(kind in pair){
+                val tile=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;background=panel(16);setPadding(dp(6),dp(6),dp(6),dp(6))}
+                val image=StudioWidgetExample(this,kind.id){layers?.background}
+                tile.addView(image,LinearLayout.LayoutParams(-1,dp(if(kind.id=="music"||kind.id=="focus")106 else 86)))
+                tile.addView(TextView(this).apply{text=StudioLocale.t(this@MainActivity,kind.title);textSize=12f;setTextColor(Color.WHITE);setPadding(dp(4),dp(5),0,dp(4))})
+                // [BARU] Source status is separate from whether a card is selected.
+                val sourceStatus=TextView(this).apply{textSize=10f;setTextColor(muted);setPadding(dp(4),0,dp(4),dp(4))}
+                tile.addView(sourceStatus)
+                // [BARU] Per-widget photo and crop controls.
+                tile.addView(Button(this).apply{text=local("Gambar / crop","Image / crop");isAllCaps=false;textSize=11f
+                    setOnClickListener{WidgetPhotoStudio.choose(this@MainActivity,kind.id){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()}}
+                })
+                // [BARU] A real on/off switch rather than an Add/Remove button.
+                val apply=Switch(this).apply{textSize=11f;minHeight=dp(48);minimumHeight=dp(48);showText=false;switchPadding=dp(6)
+                    trackTintList=android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf()),intArrayOf(0xffb49a66.toInt(),0xff525964.toInt()))
+                    thumbTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)
+                }
+                var tileSync=false
+                tile.addView(apply,LinearLayout.LayoutParams(-1,-2))
+                widgetRefresh.add{
+                    val chosen=kind.id in SmartWidgets.selected(this)
+                    val slotFree=SmartWidgets.hasSpace(this,kind.id)
+                    val missing=SmartWidgets.readiness(this,kind.id)
+                    sourceStatus.text=if(!slotFree)local("Slot penuh • matikan satu","Slots full • disable one") else if(chosen&&StudioV16.maskWidget(this,kind.id))local("Aktif • kandungan disembunyikan","Enabled • content hidden") else missing?:if(StudioLocale.ms(this))"Sumber tersedia" else "Source available"
+                    tileSync=true
+                    apply.isChecked=chosen
+                    apply.isEnabled=slotFree
+                    apply.text=if(chosen)local("Aktif","Enabled") else local("Tidak aktif","Disabled")
+                    apply.setTextColor(if(chosen)champagne else Color.WHITE)
+                    apply.contentDescription=StudioLocale.t(this,kind.title)
+                    tileSync=false
+                    image.invalidate()
+                }
+                apply.setOnCheckedChangeListener{_,on->
+                    if(!tileSync){
+                        SmartWidgets.setEnabled(this,kind.id,on)
+                        tabPreview?.exampleId=null;tabPreview?.invalidate();preview.invalidate()
+                        widgetRefresh.forEach{it()}
+                    }
+                }
+                image.setOnClickListener{tabPreview?.exampleId=kind.id;tabPreview?.invalidate()}
+                row.addView(tile,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})
+            }
+            if(pair.size==1)row.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+        }
+        updateWidgetTiles={widgetRefresh.forEach{it()}}
+        updateWidgetTiles?.invoke()
+        label(this@MainActivity.getString(R.string.studio_text_064),12f)
+        group(local("Material & paparan","Material & appearance"),collapsed=true)
+        val allWidgetsTransparent=toggle(local("Semua widget lutsinar","All widgets transparent"),"widgets_transparent",false)
+        // [BARU] One visible button changes all widget materials, no per-widget picker.
+        fun refreshWidgetMaterials(){
+            allWidgetsTransparent.isChecked=prefs.getBoolean("widgets_transparent",false)
+            tabPreview?.exampleId=null;tabPreview?.invalidate();preview.invalidate()
+            updateWidgetTiles?.invoke()
+        }
+        // [BARU] Global widget color works in the live renderer and gallery.
+        choice(local("Warna widget","Widget color"),"widget_color_mode","auto",
+            listOf("auto","manual","classic"),
+            listOf(local("Auto ikut wallpaper","Auto wallpaper"),local("Manual","Manual"),local("Warna asal setiap widget","Original per-widget colors"))){refreshWidgetMaterials()}
+        choice(local("Pilih warna manual","Manual color"),"widget_manual_color","FFFFFF",
+            listOf("FFFFFF","F7C970","78D9FF","83E9B0","C6A9FF","FFA7CF","FF896D","A8BBCD"),
+            listOf(local("Putih","White"),local("Emas","Gold"),local("Biru ais","Ice blue"),local("Hijau","Green"),local("Ungu","Violet"),local("Merah jambu","Pink"),local("Jingga","Orange"),local("Perak","Silver"))){
+            prefs.edit().putString("widget_color_mode","manual").apply();syncSettings();refreshWidgetMaterials()
+        }
+        val allMaterial=button(local("Material semua widget","All widget materials")){
+            SmartWidgets.chooseAllMaterials(this){refreshWidgetMaterials()}
+        }
+        settingSync.add{allMaterial.text=local("Material semua widget","All widget materials")+"  ·  "+SmartWidgets.allMaterialLabel(this)+"  ›"}
+        label(local("Pilih latar lembut atau pekat untuk kad widget.","Choose a soft or deep background for widget cards."),12f)
+        label(if(StudioLocale.ms(this))"Widget disusun automatik dalam grid kompak, sehingga empat slot." else "Widgets automatically fit a compact grid of up to four slots.",12f)
+        label(if(StudioLocale.ms(this))"Cuaca: Open-Meteo. AQI model: CAMS ENSEMBLE / Open-Meteo. Langkah ialah bacaan sensor sebenar." else "Weather: Open-Meteo. Modeled AQI: CAMS ENSEMBLE / Open-Meteo. Steps use real sensor readings.",12f)
+        group(local("Pengurusan widget","Manage widgets"),collapsed=true)
+        button(local("Tetapan widget terperinci","Detailed widget settings")+"  ›"){SmartWidgets.configure(this,advancedOnly=true){refreshWidgetMaterials();refreshGallery()}} // [BARU] Do not repeat main widget controls in this dialog.
+        toggle(local("Keutamaan widget pintar","Smart widget priority"),"smart_context_priority",false)
+        group(local("Kalendar & privasi widget","Calendar & widget privacy"),collapsed=true)
+        toggle(local("Sembunyikan kandungan widget peribadi","Hide personal widget content"),"v16_private_widgets",false)
+        toggle(local("Papar tajuk acara pada lockscreen","Show event titles on lockscreen"),"calendar_lock_titles",false)
+        label(local("Jika diaktifkan, nama acara peribadi boleh dilihat sebelum telefon dibuka. Pilihan ini mengawal tajuk kalendar secara berasingan.","When enabled, event names may be visible before unlocking. This setting controls calendar titles independently."),12f) // [BARU]
+        label(local("Utamakan widget yang sudah dipilih ketika bateri rendah, dicas, hujan dijangka atau acara hampir bermula.","Prioritize already selected widgets when battery is low, charging, rain is forecast or an event is approaching."),12f)
+        // [BARU] Gallery explains actual source readiness; previews contain no fake measurements.
+        label(if(StudioLocale.ms(this))"Pilih widget. Jika data belum tersedia, ruang widget tetap dipaparkan." else "Choose widgets. Selected slots stay visible while waiting for real data.",12f)
+        // [BARU] Add all cards without opening their individual configuration screens.
+        button(if(StudioLocale.ms(this))"Isi slot widget kosong" else "Fill empty widget slots"){
+            SmartWidgets.addAll(this)
+            tabPreview?.exampleId=null
+            tabPreview?.invalidate()
+            preview.invalidate()
+            updateWidgetTiles?.invoke()
+            WidgetAccess.start(this)
+        }
+        // [BARU] Edit the actual transparent widget message.
+        button(if(StudioLocale.ms(this))"Teks widget lutsinar" else "Transparent widget text"){SmartWidgets.editGlassText(this){tabPreview?.invalidate();updateWidgetTiles?.invoke()}}
+        group(local("Muzik & privasi media","Music & media privacy"),collapsed=true)
+        toggle(local("Sembunyikan tajuk media","Hide media title"),"v16_private_media",false)
+        label(local("Matikan untuk memaparkan tajuk, artis dan gambar album pada widget muzik dan Now Bar.","Turn off to show track title, artist and cover art in both Music Widget and Now Bar."),12f)
+        toggle(local("Warna media ikut album","Album-based media tint"),"media_album_tint",true)
+        toggle(local("Album sebagai wallpaper penuh","Full-screen album artwork"),"media_full_art",false)
+        label(local("Hanya semasa media aktif. Wallpaper asal dan mask dipulihkan apabila muzik berhenti.","Only during active media. Original wallpaper and mask return when music stops."),12f) // [BARU]
+        group(local("Now Bar","Now Bar"),local("Aktiviti langsung berasingan daripada slot widget.","Live activities are separate from widget slots."),collapsed=true)
+        toggle(local("Now Bar · aktiviti langsung","Now Bar · live activities"),"now_bar",true)
+        toggle(local("Now Bar sentiasa kelihatan","Always show Now Bar"),"now_bar_always",false) // [BARU]
+        label(local("Aktifkan Muzik dalam Widget. Arahan navigasi hanya muncul jika aplikasi peta berkongsi notifikasi arah. Leret Now Bar untuk aktiviti lain.","Enable Music in Widgets. Navigation directions appear when the map app shares them in notifications. Swipe the Now Bar for other activities."),12f)
+        toggle(local("Utamakan pengecasan","Prioritize charging"),"v16_charge_priority",false)
+        intChoice(local("Simpan kawalan selepas jeda","Keep controls after pause"),"v16_pause_seconds",30,listOf(0,15,30,60),listOf("0 s","15 s","30 s","60 s"))
+        group(local("Aktiviti Now Bar","Now Bar activities"),collapsed=true)
+        for((id,names) in listOf("media" to ("Muzik" to "Music"),"charging" to ("Pengecasan" to "Charging"),"focus" to ("Fokus" to "Focus"),"countdown" to ("Kira detik" to "Countdown"),"external_timer" to ("Pemasa aplikasi" to "App timer"),"navigation" to ("Navigasi" to "Navigation"),"call" to ("Panggilan" to "Call"),"recording" to ("Rakaman" to "Recording"),"alarm" to ("Penggera" to "Alarm"),"dnd" to ("Jangan ganggu" to "Do not disturb"))){
+            toggle(local(names.first,names.second),"now_activity_"+id,true)
+        }
+        sectionStart(3,"NOTIFICATION STUDIO",this@MainActivity.getString(R.string.studio_text_007),this@MainActivity.getString(R.string.studio_text_066))
+        group(local("Mod & paparan","Mode & appearance"))
+        toggle(this@MainActivity.getString(R.string.studio_text_068), "glass_notifications", true)
+        // [BARU] Keep classic cards available. Dot mode applies only to the custom lockscreen.
+        toggle(if(StudioLocale.ms(this))"Ikon aplikasi sahaja" else "App icons only","notification_dot_mode",false)
+        label(if(StudioLocale.ms(this))"Ikon kecil tanpa bingkai. Tekan untuk buka atau tutup kad; leret ikon untuk aplikasi lain. Privasi Android kekal." else "Small frameless icons. Tap to expand or collapse a card; swipe icons for more apps. Android privacy still applies.",12f)
+        toggle(local("Kad lutsinar","Transparent cards"),"notifications_transparent",false) // [BARU]
+        // [BARU] Cards follow the shared matte surface and transparency switch.
+        choice(local("Tema notifikasi","Notification theme"),"smart_notification_theme","dark",listOf("dark","light","system"),listOf(local("Gelap","Dark"),local("Cerah","Light"),local("Sistem","System")))
+        toggle(local("Kumpulkan notifikasi","Group notifications"),"smart_notification_group",true)
+        toggle(local("Ikon notifikasi pada skrin sempit","Notification icons on compact displays"),"v16_adaptive_density",true)
+        group(local("Animasi notifikasi","Notification animation"))
+        intelligentTargets["notification_animation_studio"]=3 to button("Notification Animation Studio  ›"){
+            NotificationAnimationStudio.show(this){syncSettings();tabPreview?.invalidate();preview.invalidate()}
+        } // [BARU] Single owner for arrival effects; existing touch/haptic controls remain.
+        group(local("Privasi & tindakan","Privacy & actions"))
+        // [BARU] Explicit opt-in for private previews; Android privacy still wins.
+        toggle(this@MainActivity.getString(R.string.studio_text_069), "lock_notification_previews", LockPreviewPrivacy.DEFAULT_OPT_IN) // [BARU] Follow Android lockscreen visibility by default.
+        // [BARU] Explain why privacy is hiding actual content, without changing Android settings.
+        toggle(local("Identiti aplikasi sahaja","App identity only"),"v16_private_notifications",false)
+        val privacyStatus=label(LockPreviewPrivacy.status(this),13f)
+        settingSync.add{privacyStatus.text=LockPreviewPrivacy.status(this)}
+        button(local("Buka tetapan notifikasi Android","Open Android notification settings")+"  ›"){
+            val page=Intent("android.settings.NOTIFICATION_SETTINGS")
+            try{startActivity(page)}catch(_:Exception){startActivity(Intent(Settings.ACTION_SETTINGS))}
+        }
+        label(local("Pada Pixel: Notifications → Notifications on lock screen → Show sensitive content. Jika kandungan masih dilindungi, tekan kad dan sahkan fingerprint/PIN untuk baca.","On Pixel: Notifications → Notifications on lock screen → Show sensitive content. If content remains protected, tap the card and authenticate to read."),12f)
+        toggle(local("Getaran notifikasi baharu","New notification haptics"),"smart_notification_haptic",true)
+        toggle(if(StudioLocale.ms(this))"Getaran sentuhan notifikasi" else "Notification touch haptics", "smart_notification_touch_haptic", true)
+        toggle(if(StudioLocale.ms(this))"Auto clear selepas buka notifikasi" else "Auto-clear after opening notification", "smart_notification_auto_clear", true)
+        label(if(StudioLocale.ms(this))"Leret kad ke kiri atau kanan untuk clear. Notifikasi sistem yang tidak boleh dibuang akan kembali ke tempat asal." else "Swipe a card left or right to clear. Non-clearable system notifications spring back.",12f)
+        label(if(StudioLocale.ms(this))"Tekan mesej untuk buka chat asal. Tekan Baca lanjut untuk membaca, melihat gambar atau membalas. Gambar hanya tersedia jika aplikasi berkongsi kandungannya." else "Tap the message to open the original chat. Tap Read more to read, view pictures or reply. Images are available only if shared by the source app.",12f)
+        // [BARU] Per-app privacy can only hide, never expose blocked content.
+        button(local("Privasi setiap aplikasi","Per-app notification privacy")){
+            val apps=LockNotificationService.notificationApps(this)
+            if(apps.isEmpty())android.widget.Toast.makeText(this,local("Tiada aplikasi notifikasi aktif.","No active notification apps."),android.widget.Toast.LENGTH_LONG).show()
+            else{
+                val hidden=prefs.getStringSet("hidden_notification_apps",emptySet()).orEmpty().toMutableSet()
+                android.app.AlertDialog.Builder(this).setTitle(local("Sembunyikan notifikasi, bunyi LockStudio dan media","Hide notifications, LockStudio sounds and media")) // [BARU]
+                    .setMultiChoiceItems(apps.map{it.second}.toTypedArray(),BooleanArray(apps.size){apps[it].first in hidden}){_,i,on->
+                        if(on)hidden.add(apps[i].first) else hidden.remove(apps[i].first)
+                    }.setPositiveButton(android.R.string.ok){_,_->prefs.edit().putStringSet("hidden_notification_apps",hidden).apply()}
+                    .setNegativeButton(android.R.string.cancel,null).show()
+            }
+        }
+        group(local("Akses Android","Android access"))
+        label(this@MainActivity.getString(R.string.studio_text_070), 12f)
+        button(this@MainActivity.getString(R.string.studio_text_071)) {
+            try { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+            catch (_: Exception) { android.widget.Toast.makeText(this,this@MainActivity.getString(R.string.studio_text_072),android.widget.Toast.LENGTH_SHORT).show() }
+        }
+        // [BARU] Show actual service connection, not just permission state.
+        val notificationStatus = label("")
+        notificationStatusView = notificationStatus
+        refreshNotificationStatus()
+        button(this@MainActivity.getString(R.string.studio_text_073)) {
+            try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            catch (_: Exception) { android.widget.Toast.makeText(this,this@MainActivity.getString(R.string.studio_text_072),android.widget.Toast.LENGTH_SHORT).show() }
+        }
+        label(this@MainActivity.getString(R.string.studio_text_074), 12f)
+        sectionStart(4,"SYSTEM ACCESS",this@MainActivity.getString(R.string.studio_text_075),this@MainActivity.getString(R.string.studio_text_076))
+        group(local("Susun atur sistem","System layout"))
+        intChoice(local("Ruang tambahan sebelum pengesahan","Extra clearance above authentication"),"v16_accessory_clearance",0,listOf(0,12,24),listOf("0 dp","12 dp","24 dp"))
+        group(local("Privasi & pemulihan","Privacy & recovery"))
+        // [BARU] Allow screenshots only of LockStudio-owned decorative screens.
+        toggle(if(StudioLocale.ms(this))"Benarkan tangkapan skrin" else "Allow screenshots","allow_screenshots",true)
+        label(if(StudioLocale.ms(this))"Boleh ambil screenshot lockscreen LockStudio untuk laporan masalah. Kandungan notifikasi yang kelihatan mungkin turut dirakam. Skrin pengesahan Android dan dialog balasan kekal dilindungi." else "Capture LockStudio for bug reports. Visible notifications may also be captured. Android authentication and reply dialogs remain protected.",12f)
+        // [BARU] User-visible health check; never request or grant access silently.
+        toggle(if(StudioLocale.ms(this))"Pemulihan automatik selepas restart" else "Auto Boot Recovery","boot_recovery_enabled",true)
+        intelligentTargets["recovery"]=4 to button(if(StudioLocale.ms(this))"Pusat diagnostik & pemulihan" else "Diagnostics & recovery center"){IntelligentStudio.recovery(this){syncSettings();preview.invalidate();tabPreview?.invalidate()}} // [BARU]
+        button(if(StudioLocale.ms(this))"Semak kemas kini APK" else "Check for app update"){StudioUpdater.show(this)}
+        group(local("Prestasi & bateri","Performance & battery"))
+        toggle(local("Hormati Battery Saver","Respect Battery Saver"),"v16_respect_saver",true)
+        toggle(local("Prestasi adaptif","Adaptive performance"),"adaptive_performance",true)
+        button(local("Diagnostik prestasi","Performance diagnostics")){
+            android.app.AlertDialog.Builder(this).setTitle(local("Prestasi","Performance")).setMessage(LockPerformance.report(this)).setPositiveButton(android.R.string.ok,null).show()
+        }
+        group(local("Kebenaran Android","Android permissions"))
+        button(this@MainActivity.getString(R.string.studio_text_077)) {
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 240)
+            } else android.widget.Toast.makeText(this,this@MainActivity.getString(R.string.studio_text_078),android.widget.Toast.LENGTH_SHORT).show()
+        }
+        label(this@MainActivity.getString(R.string.studio_text_079), 12f)
+        button(this@MainActivity.getString(R.string.studio_text_080)) {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (error: Exception) {
+                android.widget.Toast.makeText(this,this@MainActivity.getString(R.string.studio_text_081),android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        refreshAccessibilityStatus()
+        label(this@MainActivity.getString(R.string.studio_text_082), 12f)
+        // [BARU] Bank Shield entry point.
+        group(local("Perisai bank","Bank shield"))
+        label(local("Auto matikan accessibility bila app bank dibuka, hidupkan balik bila kau keluar — supaya app bank boleh dibuka tanpa kau off manual.",
+            "Auto-off accessibility when a banking app opens, back on when you leave — so banking apps open without turning it off by hand."), 12f)
+        button(local("Tetapan perisai bank","Bank shield settings")){
+            startActivity(Intent(this@MainActivity, BankShieldActivity::class.java))
+        }
+        // [BARU] Retain the previous live wallpaper feature as an optional fallback.
+        sectionStart(0,"02  /  WALLPAPER MODE", this@MainActivity.getString(R.string.studio_text_114), this@MainActivity.getString(R.string.studio_text_083))
+        applyWallpaper = button(this@MainActivity.getString(R.string.studio_text_084)) { setAsLockscreen() }
+        applyWallpaper.isEnabled = layers != null
+        label(this@MainActivity.getString(R.string.studio_text_085), 12f)
+
+        // [BARU] Fixed, accessible bottom tabs, no horizontal scrolling needed.
+        val nav = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(6),dp(7),dp(6),dp(7))
+            setBackgroundColor(0xff151922.toInt())
+        }
+        val names = listOf("Studio","Jam","Edit","Noti","Sistem","Widget").map{StudioLocale.t(this,it)}
+        val descriptions = listOf("Studio wallpaper","Koleksi jam","Edit dan animasi","Notifikasi dan privasi","Sistem dan kebenaran","Widget Collection").map{StudioLocale.t(this,it)}
+        val glyphs = listOf("▣","◷","≋","◉","⚙","▦")
+        val buttons = mutableListOf<LinearLayout>()
+        val icons = mutableListOf<TextView>()
+        val captions = mutableListOf<TextView>()
+        for (i in names.indices) {
+            val item = LinearLayout(this).apply {
+                orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+                minimumHeight=dp(60); isClickable=true; isFocusable=true
+                contentDescription=descriptions[i]
+                setPadding(dp(2),dp(4),dp(2),dp(4))
+            }
+            val symbol=TextView(this).apply {
+                text=glyphs[i];textSize=22f;gravity=Gravity.CENTER
+                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            val name=TextView(this).apply {
+                text=names[i];textSize=11f;gravity=Gravity.CENTER;maxLines=1
+                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            item.addView(symbol,LinearLayout.LayoutParams(-1,dp(28)))
+            item.addView(name,LinearLayout.LayoutParams(-1,-2))
+            item.setOnClickListener { selectDashboardTab?.invoke(i) }
+            nav.addView(item,LinearLayout.LayoutParams(0,-2,1f).apply{marginStart=dp(2);marginEnd=dp(2)})
+            buttons.add(item);icons.add(symbol);captions.add(name)
+        }
+        val widgetNav=buttons[5]
+        nav.removeView(widgetNav);nav.addView(widgetNav,3)
+        val edge=View(this).apply{setBackgroundColor(0xff2b303a.toInt())}
+        shell.addView(edge,LinearLayout.LayoutParams(-1,dp(1)))
+        shell.addView(nav,LinearLayout.LayoutParams(-1,-2))
+        selectDashboardTab = { tab ->
+            activeTab=tab.coerceIn(0,pages.lastIndex)
+            widgetAccessBar.visibility=if(activeTab==5)View.VISIBLE else View.GONE
+            if(activeTab==5)widgetAccessStatus?.text=WidgetAccess.status(this)
+            previewHolder?.visibility=if(activeTab==0)View.GONE else View.VISIBLE
+            // [BARU] Settings receive more scroll space; full preview is still one tap away.
+            val previewHeight=when(activeTab){5->compactWidgetPreviewHeight;2,3,4->minOf(ph,dp(155));else->ph}
+            live.layoutParams=LinearLayout.LayoutParams((previewHeight*screenAspect().coerceIn(0.42f,0.65f)).roundToInt(),previewHeight)
+            tabPreview?.mode=activeTab;tabPreview?.invalidate()
+            for(i in pages.indices) {
+                val selected=i==activeTab
+                pages[i].visibility=if(selected)View.VISIBLE else View.GONE
+                buttons[i].isSelected=selected
+                buttons[i].background=android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x33dfc393),
+                    panel(15,if(selected)0xff322c23.toInt() else 0xff151922.toInt(),
+                        if(selected)0xff8b7551.toInt() else 0xff151922.toInt()),null)
+                icons[i].setTextColor(if(selected)champagne else muted)
+                captions[i].setTextColor(if(selected)champagne else muted)
+                captions[i].typeface=if(selected)Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            }
+            when(activeTab){
+                0->preview.invalidate()
+                1->refreshGallery()
+                2->syncClockSliders()
+                3->refreshNotificationStatus()
+                4->refreshAccessibilityStatus()
+                5->updateWidgetTiles?.invoke()
+            }
+        }
+        // [BARU] Find real dashboard controls across all six tabs.
+        val search=TextView(this).apply{
+            text="⌕";textSize=27f;setTextColor(champagne);gravity=Gravity.CENTER
+            contentDescription=local("Cari tetapan","Search settings");isClickable=true;isFocusable=true
+            setOnClickListener{IntelligentStudio.search(this@MainActivity,roots,pages,searchGroups){selectDashboardTab?.invoke(it)}}
+        }
+        header.addView(search,header.indexOfChild(version),LinearLayout.LayoutParams(dp(48),dp(48)))
+        // [BARU] Visible entry point on every dashboard tab; no extra preference store.
+        val intelligentEntry=Button(this).apply{
+            text="✦  Intelligent Experience   ›";isAllCaps=false;textSize=15f
+            gravity=Gravity.START or Gravity.CENTER_VERTICAL
+            setTextColor(champagne);minimumHeight=dp(48);minHeight=dp(48)
+            setPadding(dp(14),0,dp(14),0)
+            background=android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33dfc393),panel(14,0xff29241e.toInt(),0xff6e5d43.toInt()),null)
+            setOnClickListener{
+                IntelligentStudio.hub(this@MainActivity,intelligentTargets,pages,searchGroups,{selectDashboardTab?.invoke(it)}){
+                    IntelligentStudio.search(this@MainActivity,roots,pages,searchGroups){selectDashboardTab?.invoke(it)}
+                }
+            }
+        }
+        shell.addView(intelligentEntry,1,LinearLayout.LayoutParams(-1,dp(48)).apply{setMargins(dp(18),0,dp(18),dp(8))})
+        setContentView(shell)
+        syncSettings()
+        selectDashboardTab?.invoke(activeTab)
+    }
+
+    // [BARU] Query only enabled service metadata, never screen content.
+    private fun refreshAccessibilityStatus() {
+        val manager = getSystemService(AccessibilityManager::class.java)
+        val enabled = manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .any {
+                val info = it.resolveInfo.serviceInfo
+                info.packageName == packageName &&
+                    info.name == LockscreenAccessibilityService::class.java.name
+            }
+        val optedIn = prefs.getBoolean("overlay_enabled", false)
+        accessibilityStatus.text = when {
+            enabled && optedIn -> this@MainActivity.getString(R.string.studio_text_086)
+            enabled -> this@MainActivity.getString(R.string.studio_text_087)
+            else -> this@MainActivity.getString(R.string.studio_text_088)
+        }
+    }
+
+    // [BARU] Launch the system picker only after the stored PNGs and settings are ready.
+    private fun setAsLockscreen() {
+        val current = layers ?: return
+        if (busy) return
+        val context = applicationContext
+        setBusy(true, this@MainActivity.getString(R.string.studio_text_094))
+        Thread {
+            try {
+                DepthStore.ensurePngLayers(context, current)
+                check(DepthStore.prefs(context).edit()
+                    .putLong("settings_saved_at", System.currentTimeMillis())
+                    .commit()) { this@MainActivity.getString(R.string.studio_text_095) }
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        setBusy(false, this@MainActivity.getString(R.string.studio_text_096))
+                        try {
+                            startActivity(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
+                                putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+                                    ComponentName(this@MainActivity, DepthWallpaperService::class.java))
+                            })
+                        } catch (error: Exception) {
+                            status.text = this@MainActivity.getString(R.string.studio_text_097)
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isDestroyed) setBusy(false, this@MainActivity.getString(R.string.studio_text_098) +
+                        (error.localizedMessage ?: this@MainActivity.getString(R.string.studio_text_101)))
+                }
+            }
+        }.start()
+    }
+
+    override fun onRequestPermissionsResult(requestCode:Int, permissions:Array<out String>, grantResults:IntArray){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if(WidgetAccess.onPermissions(this,requestCode)){updateWidgetTiles?.invoke();preview.invalidate()}
+        widgetAccessStatus?.text=WidgetAccess.status(this)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if(CinematicStudio.result(this,requestCode,resultCode,data){if(!isDestroyed){preview.invalidate();tabPreview?.invalidate();CinematicStudio.show(this,layers)}})return // [BARU]
+        if(WallpaperProfiles.result(this,requestCode,resultCode,data){refreshProfileArtwork()})return // [BARU]
+        if(WidgetAccess.onResult(this,requestCode)){widgetAccessStatus?.text=WidgetAccess.status(this);updateWidgetTiles?.invoke();return}
+        if(WidgetPhotoStudio.result(this,requestCode,resultCode,data){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()})return // [BARU]
+        if(requestCode==SmartWidgets.PHOTO_REQUEST){if(resultCode==RESULT_OK)SmartWidgets.importPhoto(this,data){preview.invalidate()};return}
+        if (requestCode == MasterClockExtras.GIF_REQUEST) {
+            if (resultCode == RESULT_OK) MasterClockExtras.importGif(this,data) { preview.invalidate();refreshGallery() }
+            return
+        }
+        if (requestCode != 100 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        setBusy(true, this@MainActivity.getString(R.string.studio_text_099))
+        selected = null
+        Thread {
+            try {
+                val image = readBitmap(uri)
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        selected = image
+                        segment(image)
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isDestroyed) setBusy(false, this@MainActivity.getString(R.string.studio_text_100) + (error.localizedMessage ?: this@MainActivity.getString(R.string.studio_text_101)))
+                }
+            }
+        }.start()
+    }
+
+    private fun readBitmap(uri: Uri): Bitmap {
+        return ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val width = info.size.width
+            val height = info.size.height
+            val scale = minOf(1f, 1600f / max(width, height))
+            decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
+        }
+    }
+
+    // [BARU] ML Kit generates the full-size transparent foreground bitmap.
+    private fun segment(bitmap: Bitmap) {
+        setBusy(true, this@MainActivity.getString(R.string.studio_text_102))
+        try {
+            segmenterUsed = true
+            segmenter.process(InputImage.fromBitmap(bitmap, 0))
+                .addOnSuccessListener { result ->
+                    if (!isDestroyed) {
+                        val foreground = result.foregroundBitmap
+                        if (foreground == null || foreground.width != bitmap.width ||
+                            foreground.height != bitmap.height) {
+                            persist(DepthStore.Layers(bitmap,Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888)),missingSubject=true)
+                        } else {
+                            persist(DepthStore.Layers(bitmap, foreground))
+                        }
+                    }
+                }
+                .addOnFailureListener { error ->
+                    if (!isDestroyed) persist(DepthStore.Layers(bitmap,Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888)),missingSubject=true)
+                }
+        } catch (error: Exception) {
+            persist(DepthStore.Layers(bitmap,Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888)),missingSubject=true)
+        }
+    }
+
+    // [BARU] A failed AI segmentation must not prevent a landscape wallpaper
+    // from being saved for manual Depth contour editing.
+    private fun offerManualDepth(bitmap:Bitmap,message:String){
+        setBusy(false,message)
+        val ms=StudioLocale.ms(this)
+        android.app.AlertDialog.Builder(this).setTitle(if(ms)"Foreground tidak dikesan" else "Foreground not detected")
+            .setMessage(if(ms)"Simpan wallpaper dan lukis sempadan Depth secara manual dalam editor?" else "Save this wallpaper and trace its foreground in Customize > Depth contour?")
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(if(ms)"Simpan wallpaper" else "Save wallpaper"){_,_->
+                prefs.edit().putString("depth_mode","ADAPTIVE_TALL").putBoolean("depth",true).apply()
+                persist(DepthStore.Layers(bitmap,Bitmap.createBitmap(bitmap.width,bitmap.height,Bitmap.Config.ARGB_8888)),runScene=false)
+            }.show()
+    }
+
+    private fun persist(newLayers: DepthStore.Layers,missingSubject:Boolean=false,runScene:Boolean=true) {
+        setBusy(true, this@MainActivity.getString(R.string.studio_text_106))
+        val context = applicationContext
+        val aspect = screenAspect()
+        Thread {
+            try {
+                // [BARU] Run after successful ML Kit segmentation, off the UI thread.
+                val settings = DepthStore.prefs(context)
+                // [BARU] Semantic layer supplements the original AI subject layer.
+                val scene=if(runScene)AutoSceneDepth.analyze(context,newLayers.background,newLayers.foreground) else null
+                if(missingSubject&&scene==null){runOnUiThread{if(!isDestroyed)offerManualDepth(newLayers.background,getString(R.string.studio_text_103))};return@Thread}
+                val segmented=newLayers.copy(foreground=if(missingSubject)scene?.foreground?:newLayers.foreground else newLayers.foreground,scene=scene?.foreground,focus=scene?.focused,human=scene?.human)
+                // [BARU] Apply saved portrait preferences to each newly selected photo off the UI thread.
+                val info=SmartPortrait.detect(segmented.background,segmented.foreground,scene?.labels?.joinToString(", ").orEmpty())
+                val currentPortrait=PortraitStudio.settings(settings)
+                val portraitConfig=if(currentPortrait.smartPreset&&currentPortrait.enabled)PortraitStudio.suggested(currentPortrait,info.kind) else currentPortrait
+                val prepared=PortraitStudio.prepare(segmented,portraitConfig)
+                DepthStore.save(context, prepared)
+                val editor = settings.edit().putString("scene_depth_labels",scene?.labels?.joinToString(", ").orEmpty()).putInt("scene_mask_schema",3).putString("depth_mask_source","auto")
+                SmartPortrait.write(editor,info)
+                editor.putInt("portrait_protection_schema",3) // [BARU]
+                PortraitStudio.write(editor,portraitConfig)
+                // [BARU] Scan only the final prepared mask and only if the result will be saved.
+                val portraitTall=PortraitStudio.applyDepth(editor,portraitConfig,prepared,info.kind)
+                val fit=if(ClockFitPolicy.fitOnImport(settings.getBoolean("clock_autofit",true),
+                    MultiStyleDepthClockView.depthMode(settings),GlassNumerals.adjustable(settings),portraitTall))
+                    MultiStyleDepthClockView.autoFitToWallpaperSubject(prepared.foreground,aspect) else null
+                fit?.applyTo(editor)
+                editor.remove("active_wallpaper_profile").putBoolean("cinematic_enabled",false).putLong("revision", System.currentTimeMillis()).apply() // [BARU] Imported photos are not an old profile.
+                runOnUiThread {
+                    if (!isDestroyed) {
+                        layers = prepared
+                        loadedRevision=prefs.getLong("revision",0L)
+                        selected = null
+                        syncClockSliders()
+                        setBusy(false, if (fit != null) // [BARU] Report only applied fits.
+                            this@MainActivity.getString(R.string.studio_text_107)
+                            else this@MainActivity.getString(R.string.studio_text_108))
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isDestroyed) setBusy(false, this@MainActivity.getString(R.string.studio_text_109) + (error.localizedMessage ?: this@MainActivity.getString(R.string.studio_text_101)))
+                }
+            }
+        }.start()
+    }
+
+    // [BARU] Refresh after restoring a profile.
+    private fun refreshProfileArtwork(){
+        val revision=prefs.getLong("revision",0L)
+        Thread{
+            val next=DepthStore.load(this)
+            runOnUiThread{if(!isDestroyed&&revision==prefs.getLong("revision",0L)&&next!=null){
+                layers=next;loadedRevision=revision;selected=null;applyWallpaper.isEnabled=!busy
+                syncSettings();syncClockSliders();tabPreview?.invalidate();updateWidgetTiles?.invoke()
+            }}
+        }.start()
+    }
+    private fun setBusy(value: Boolean, message: String) {
+        busy = value
+        WallpaperProfiles.editingPhoto=value // [BARU] Do not switch while an image is being processed.
+        status.text = message
+        if(activeTab!=0)android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_SHORT).show()
+        pick.isEnabled = !busy
+        retry.isEnabled = !busy && selected != null
+        applyWallpaper.isEnabled = !busy && layers != null
+    }
+
+    // [BARU] Rebuild old saved masks once using the new dedicated subject layer.
+    private var maskUpgradeAttempted=false
+    private fun upgradeSavedMask(){
+        val current=layers?:return
+        // [BARU] Rebuild an existing portrait from saved original and masks
+        // once after upgrade, even when the scene schema is already current.
+        val refreshScene=prefs.getInt("scene_mask_schema",0)<3
+        val refreshPortrait=prefs.getBoolean("portrait_enabled",false)&&prefs.getInt("portrait_protection_schema",0)<3
+        if(busy||maskUpgradeAttempted||(!refreshScene&&!refreshPortrait))return
+        maskUpgradeAttempted=true
+        val revision=prefs.getLong("revision",0L)
+        val app=applicationContext
+        val ms=StudioLocale.ms(this)
+        setBusy(true,if(ms)"Mengesan semula subjek…" else "Refreshing subject detection…")
+        Thread{
+            val next=runCatching{
+                val result=if(refreshScene)AutoSceneDepth.analyze(app,current.background,current.foreground) else null
+                if(result==null&&!refreshPortrait)return@runCatching null
+                if(prefs.getLong("revision",0L)!=revision)return@runCatching null
+                val base=if(result!=null)current.copy(scene=result.foreground,focus=result.focused,human=result.human) else current
+                val prepared=PortraitStudio.prepare(base,PortraitStudio.settings(prefs))
+                if(prefs.getLong("revision",0L)!=revision)return@runCatching null
+                DepthStore.save(app,prepared)
+                val now=System.currentTimeMillis()
+                val edit=prefs.edit().putInt("portrait_protection_schema",3).putLong("revision",now)
+                if(result!=null)edit.putInt("scene_mask_schema",3).putString("scene_depth_labels",result.labels.joinToString(", "))
+                if(prefs.getLong("scenic_depth_revision",-1L)==revision)edit.putLong("scenic_depth_revision",now)
+                edit.apply();prepared
+            }.getOrNull()
+            runOnUiThread{
+                if(isDestroyed)return@runOnUiThread
+                if(next!=null){layers=next;loadedRevision=prefs.getLong("revision",0L);syncClockSliders();tabPreview?.invalidate()}
+                setBusy(false,if(next!=null){if(ms)"Subjek dikemas kini" else "Subject mask refreshed"}else{if(ms)"Mask asal dikekalkan" else "Original mask retained"})
+            }
+        }.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        BootRecovery.recover(this) // [BARU]
+        // [BARU] Refresh after a saved-wallpaper scene scan in the editor.
+        val latestRevision=prefs.getLong("revision",0L)
+        if(loadedRevision!=latestRevision){layers=DepthStore.load(this)?:layers;loadedRevision=latestRevision}
+        widgetAccessStatus?.text=WidgetAccess.status(this)
+        // [BARU] Refresh opted-in widget data and selection tiles when Studio becomes active.
+        WidgetAutoData.refreshFromStudio(this)
+        updateWidgetTiles?.invoke()
+        // [BARU] Update status after returning from Android Accessibility settings.
+        refreshAccessibilityStatus()
+        refreshNotificationStatus()
+        syncSettings();sliderSync.values.forEach{it()} // [BARU] Refresh after returning from editors.
+        selectDashboardTab?.invoke(activeTab)
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+        upgradeSavedMask() // [BARU]
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(tick)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        WallpaperProfiles.editingPhoto=false
+        handler.removeCallbacks(tick)
+        prefs.unregisterOnSharedPreferenceChangeListener(liveSettings)
+        if (segmenterUsed) segmenter.close()
+        super.onDestroy()
+    }
+}

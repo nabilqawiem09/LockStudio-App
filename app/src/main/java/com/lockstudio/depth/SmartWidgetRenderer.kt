@@ -1,0 +1,1003 @@
+package com.lockstudio.depth
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.*
+import android.media.session.PlaybackState
+import android.os.SystemClock
+import android.text.TextPaint
+import android.text.TextUtils
+import android.widget.*
+import kotlin.math.*
+
+// [BARU] Shared premium card surface. Wallpaper sampling is confined to the
+// rounded card before drawing crisp content. Software frosted proxy is fallback.
+internal class PremiumCardMaterial(private val context:Context) {
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val hardware=PremiumGlass()
+    private val optics=OpticalBackdrop() // [BARU] Shape-aware standard glass.
+    private var source:Bitmap?=null
+    private var proxy:Bitmap?=null
+    private val density=context.resources.displayMetrics.density
+    fun draw(c:Canvas,r:RectF,style:String,radius:Float,opacity:Int=92,bg:Bitmap?=null,w:Float=c.width.toFloat(),h:Float=c.height.toFloat(),notification:Boolean=false,lightOverride:Boolean?=null){
+        if(r.width()<=0f||r.height()<=0f)return
+        val light=lightOverride?:StudioAppearance.light(context)
+        // [BARU] One draw call with no wallpaper sampling on the widget frame path.
+        if(LockLayout.current(context)==LockLayout.ORBIT){
+            p.reset();p.isAntiAlias=true
+            if(style=="Frost"&&bg!=null&&!bg.isRecycled)optics.draw(c,bg,w,h,r,radius,18f*density,0f,1.0f,0f,reduced=true) // [BARU]
+            p.color=if(light)0xfff0f3f8.toInt() else 0xff171c24.toInt()
+            p.alpha=((opacity.coerceIn(40,100)*(if(style=="Deep")2.55f else if(style=="Frost")1.45f else 1.98f)).roundToInt()).coerceIn(0,255)
+            c.drawRoundRect(r,radius,radius,p)
+            return
+        }
+        val shape=Path().apply{addRoundRect(r,radius,radius,Path.Direction.CW)}
+        p.reset();p.isAntiAlias=true;p.isFilterBitmap=true
+        c.save();c.clipPath(shape)
+        if(style in listOf("Liquid Glass","Crystal Glass","Soft Frost","Frost","Magazine Editorial")&&bg!=null&&!bg.isRecycled){
+            val liquid=style=="Liquid Glass"
+            val frost=style in listOf("Soft Frost","Frost")
+            val rendered=if(liquid||frost)optics.draw(c,bg,w,h,r,radius,(if(liquid)8f else 18f)*density,
+                if(liquid)11f*density else 0f,if(liquid)1.35f else 1.18f,if(liquid).35f else .10f,reduced=LockPerformance.constrained(context))
+                else hardware.draw(c,bg,w,h,(if(style=="Crystal Glass")16f else 28f)*density,if(style=="Crystal Glass")0.12f else 0.08f)
+            if(!rendered){ // [BARU] Existing other widget materials remain unchanged.
+                if(source!==bg){source=bg;proxy=runCatching{Bitmap.createScaledBitmap(bg,36,(36f*bg.height/bg.width).toInt().coerceIn(16,100),true)}.getOrNull()}
+                proxy?.let{b->val scale=max(w/b.width,h/b.height);val bw=b.width*scale;val bh=b.height*scale;c.drawBitmap(b,null,RectF((w-bw)/2,(h-bh)/2,(w+bw)/2,(h+bh)/2),p)}
+            }
+        }
+        // [BARU] Dark optical glass, with a readable tint over bright wallpapers.
+        val alpha=if(style=="Liquid Glass")(opacity*.78f).roundToInt().coerceIn(42,78) else if(notification)max(74,opacity) else max(72,opacity) // [BARU] Reveal optical detail while keeping text contrast.
+        val tint=if(light)0xfff4f5f8.toInt() else if(style=="Liquid Glass")0xff0c0d11.toInt() else 0xff18202c.toInt()
+        fun col(v:Int,a:Int)=(v and 0xffffff) or ((a.coerceIn(0,255)) shl 24)
+        val top=when(style){
+            "Luxury Graphite"->if(light)0xffe3e6ec.toInt() else 0xff414956.toInt()
+            "Magazine Editorial"->if(light)0xfff5eee1.toInt() else 0xff343129.toInt()
+            "Crystal Glass"->if(light)0xffe7f4fb.toInt() else 0xff26364b.toInt()
+            "Soft Frost","Frost"->if(light)0xfff5f2fb.toInt() else 0xff303045.toInt()
+            else->if(light)0xffeff9fc.toInt() else 0xff25272e.toInt()
+        }
+        p.shader=LinearGradient(r.left,r.top,r.right,r.bottom,col(top,alpha*255/100),col(tint,alpha*255/100),Shader.TileMode.CLAMP)
+        c.drawRect(r,p);p.shader=null
+        p.shader=LinearGradient(r.left,r.top,r.left,r.top+r.height()*0.38f,0x30ffffff,Color.TRANSPARENT,Shader.TileMode.CLAMP);c.drawRect(r,p);p.shader=null
+        if(style=="Liquid Glass"){
+            // A thin inner optical highlight, not a broad gray strip over the content.
+            p.style=Paint.Style.STROKE;p.strokeWidth=density*0.7f
+            val inset=RectF(r).apply{inset(density*1.3f,density*1.3f)}
+            p.shader=LinearGradient(r.left,r.top,r.right,r.bottom,intArrayOf(0x88ffffff.toInt(),0x12ffffff,0x44ffffff),floatArrayOf(0f,0.56f,1f),Shader.TileMode.CLAMP)
+            c.drawRoundRect(inset,(radius-density).coerceAtLeast(0f),(radius-density).coerceAtLeast(0f),p);p.shader=null;p.style=Paint.Style.FILL
+        }
+        c.restore()
+        p.style=Paint.Style.STROKE;p.strokeWidth=if(style=="Crystal Glass")density*1.4f else density*0.8f
+        p.shader=LinearGradient(r.left,r.top,r.right,r.bottom,if(light)0xffc5cbd3.toInt() else 0xaaffffff.toInt(),if(light)0x55a8aeb5 else 0x335c6774,Shader.TileMode.CLAMP)
+        c.drawRoundRect(r,radius,radius,p);p.shader=null;p.style=Paint.Style.FILL
+    }
+}
+internal object NotificationLooks {
+    // [BARU] Single GlassLock notification design; only the color theme is selectable.
+    // [BARU] Only the two approved standard materials. Unknown/old variants normalize safely.
+    fun material(c:Context)=if(DepthStore.prefs(c).getString("notification_glass_material","liquid")=="frosted")"frosted" else "liquid"
+    fun light(c:Context)=when(DepthStore.prefs(c).getString("smart_notification_theme","dark")){"light"->true;"system"->StudioAppearance.light(c);else->false}
+    fun configure(a:Activity,changed:()->Unit){
+        val p=DepthStore.prefs(a)
+        val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(20,12,20,12)}
+        // [BARU] Discard obsolete notification-style preferences, not widget materials.
+        p.edit().remove("smart_notification_style").remove("glasslock_style_migrated").apply()
+        root.addView(TextView(a).apply{text=if(StudioLocale.ms(a))"Notifikasi skrin kunci" else "Lock screen notifications";textSize=16f})
+        root.addView(TextView(a).apply{text=a.getString(R.string.studio_text_165);textSize=13f})
+        val theme=Spinner(a).apply{adapter=ArrayAdapter(a,android.R.layout.simple_spinner_dropdown_item,listOf(a.getString(R.string.studio_text_116),a.getString(R.string.studio_text_117),a.getString(R.string.studio_text_119)));setSelection(listOf("dark","light","system").indexOf(p.getString("smart_notification_theme","dark")).coerceAtLeast(0))}
+        root.addView(theme)
+        // [BARU] Card transparency is controlled on the notifications tab.
+        theme.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
+            override fun onItemSelected(parent:AdapterView<*>?,v:android.view.View?,position:Int,id:Long){p.edit().putString("smart_notification_theme",listOf("dark","light","system")[position]).apply();changed()}
+            override fun onNothingSelected(parent:AdapterView<*>?){}
+        }
+        root.addView(Switch(a).apply{minHeight=(48*a.resources.displayMetrics.density).toInt();showText=false;text=if(StudioLocale.ms(a))"Getaran halus notifikasi baharu" else "Subtle haptic for new notifications";isChecked=p.getBoolean("smart_notification_haptic",true);setOnCheckedChangeListener{_,v->p.edit().putBoolean("smart_notification_haptic",v).apply();changed()}})
+        root.addView(Switch(a).apply{minHeight=(48*a.resources.displayMetrics.density).toInt();showText=false;text=a.getString(R.string.studio_text_166);isChecked=p.getBoolean("smart_notification_group",true);setOnCheckedChangeListener{_,v->p.edit().putBoolean("smart_notification_group",v).apply();changed()}})
+        AlertDialog.Builder(a).setTitle(a.getString(R.string.studio_text_167)).setView(root).setPositiveButton(a.getString(R.string.studio_text_146),null).show()
+    }
+}
+internal class SmartWidgetRenderer(private val c:Context,private val surface:PremiumCardMaterial){
+    companion object {
+        private const val ROW_DP=60f
+        private const val GRID_GAP=6f
+        private val wideIds=setOf("glass_rect","glass_inline","signature")
+        private fun gridColumns(usable:Float,density:Float)=if(usable>=280f*density)4 else if(usable>=205f*density)3 else 2
+        private fun gridWeight(c:Context,id:String)=if(id in wideIds||id in listOf("calendar","music","focus")||SmartWidgets.shape(c,id) in listOf("Capsule","Wide","Medium","Feature"))2 else 1
+        // [BARU] Full height of the widget rows, so the clock can start right below them.
+        fun gridHeight(c:Context,w:Float,ids:List<String>):Float {
+            val density=c.resources.displayMetrics.density
+            val layout=LockLayout.current(c)
+            val rows=CompactWidgetPolicy.visibleRows(ids,gridColumns(w-2f*layout.sideMarginDp*density,density)){gridWeight(c,it)}.size
+            return if(rows==0)0f else (rows*ROW_DP+(rows-1)*GRID_GAP)*density
+        }
+    }
+    // [BARU] The opened music player needs its old place below the clock.
+    val playerOpen:Boolean get()=expandedPlayer
+    private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val text=TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val hits=mutableListOf<Pair<RectF,String>>()
+    private val steps=SmartStepObserver(c)
+    private var page=0
+    private var lastGridIds=emptyList<String>() // [BARU] Reset a stale page after selection changes.
+    // [BARU] Show a newly active music session, but allow paging to other widgets.
+    private var mediaVisible=false
+    // [BARU] The compact player shares the existing session and permission checks.
+    private var expandedPlayer=false
+    private var compactPlayer=false
+    // [BARU] Let the host suppress a second charging surface in the same frame.
+    private var statusBarVisible=false
+    fun mediaBarVisible()=compactPlayer||statusBarVisible
+    private val capsule=RectF()
+    private val playPath=Path()
+    private fun capsuleBounds(w:Float,h:Float,authY:Float):Boolean {
+        val layout=LockLayout.current(c)
+        val span=layout.nowBarWidth(w,h,dp(1f),authY)
+        if(span<=0f)return false
+        val vertical=layout.nowBarVertical(h,dp(1f),authY)?:return false
+        val cy=vertical.first;val half=vertical.second/2f
+        capsule.set((w-span)/2f,cy-half,(w+span)/2f,cy+half)
+        return true
+    }
+
+    // [BARU] Keep the center label independent of the play/pause touch target.
+    private fun drawPlayer(canvas:Canvas,title:String,playing:Boolean,canToggle:Boolean,live:Boolean,progress:Float?=null,artist:String="",art:Bitmap?=null){ // [BARU] Real progress in the compact player.
+        val cy=capsule.centerY()
+        val end=capsule.right-if(canToggle)dp(48f) else dp(12f)
+        p.reset();p.isAntiAlias=true;p.color=0xf01a202c.toInt()
+        canvas.drawRoundRect(capsule,dp(24f),dp(24f),p)
+        val accent=0xffa5d4ff.toInt()
+        p.color=accent
+        // [BARU] Actual cover art in the compact Now Bar.
+        if(art!=null&&!art.isRecycled){
+            val rect=RectF(capsule.left+dp(7f),cy-dp(15f),capsule.left+dp(37f),cy+dp(15f))
+            canvas.save()
+            canvas.clipPath(Path().apply{addRoundRect(rect,dp(7f),dp(7f),Path.Direction.CW)})
+            p.isFilterBitmap=true
+            canvas.drawBitmap(art,null,rect,p)
+            canvas.restore()
+        }else for(i in 0..3){
+            val x=capsule.left+dp(15f+i*4f)
+            val half=dp(if(!playing)2f else when(i){1->9f;2->6f;else->4f})
+            canvas.drawRoundRect(x,cy-half,x+dp(2.5f),cy+half,dp(1f),dp(1f),p)
+        }
+        val start=capsule.left+dp(if(art!=null)43f else 38f)
+        label(canvas,title,start,cy+dp(if(artist.isNotBlank()) -5f else if(progress!=null)1f else 5f),14f,Color.WHITE,end-start)
+        if(artist.isNotBlank())label(canvas,artist,start,cy+dp(7f),10f,accent,end-start) // [BARU] Real artist subtitle.
+        // [BARU] Progress appears only if the session supplies position and duration.
+        if(progress!=null&&end-start>dp(12f)){
+            val y=cy+dp(if(artist.isNotBlank()) 13f else 9f);val right=end-dp(5f)
+            p.color=0xff394b60.toInt()
+            canvas.drawRoundRect(start,y,right,y+dp(2f),dp(1f),dp(1f),p)
+            p.color=accent
+            canvas.drawRoundRect(start,y,start+(right-start)*progress,y+dp(2f),dp(1f),dp(1f),p)
+        }
+        p.color=accent
+        if(live)hits.add(RectF(capsule.left,capsule.top,end,capsule.bottom) to "now_expand")
+        if(!canToggle)return
+        val x=capsule.right-dp(24f)
+        canvas.drawCircle(x,cy,dp(17f),p)
+        p.color=0xff102036.toInt()
+        if(playing){
+            for(i in -1..1 step 2)canvas.drawRoundRect(x+dp(i*4f-1.6f),cy-dp(6f),x+dp(i*4f+1.6f),cy+dp(6f),dp(1f),dp(1f),p)
+        }else{
+            playPath.rewind()
+            playPath.moveTo(x-dp(4f),cy-dp(7f))
+            playPath.lineTo(x+dp(7f),cy)
+            playPath.lineTo(x-dp(4f),cy+dp(7f))
+            playPath.close()
+            canvas.drawPath(playPath,p)
+        }
+        if(live)hits.add(RectF(end,capsule.top,capsule.right,capsule.bottom) to "media_play")
+    }
+
+    // [BARU] Live activities, not guessed app state. No private notification text is displayed.
+    private data class BarItem(val id:String,val title:String,val detail:String="",val color:Int=0xffb8d6fa.toInt(),val glyph:String="")
+    private var barIndex=0
+    private var barArea=RectF()
+    private var barCount=0
+    private var barSwipe=false
+    private var lastBarSystemAt=-1000L
+    private var barAlarm:Long?=null
+    private var barDnd:Int?=null
+    fun beginBarGesture(x:Float,y:Float):Boolean{barSwipe=barCount>1&&barArea.contains(x,y);return barSwipe}
+    fun finishWidgetSwipe(delta:Int){if(barSwipe)cycleBar(delta) else swipe(delta);barSwipe=false}
+    fun cycleBar(delta:Int){barIndex+=delta}
+    private fun barItems(media:Boolean,entries:List<LockNotificationService.Companion.Entry>):List<BarItem>{
+        val prefs=DepthStore.prefs(c)
+        val ms=StudioLocale.ms(c)
+        fun t(m:String,e:String)=if(ms)m else e
+        fun enabled(id:String)=prefs.getBoolean("now_activity_"+id,true)
+        val now=System.currentTimeMillis()
+        fun duration(end:Long):String{val sec=((end-now)/1000L).coerceAtLeast(0);return "%02d:%02d".format(java.util.Locale.ROOT,sec/60,sec%60)}
+        val items=mutableListOf<BarItem>()
+        fun add(id:String,title:String,detail:String="",color:Int=0xffb8d6fa.toInt(),glyph:String=""){if(enabled(id)&&items.none{it.id==id})items.add(BarItem(id,title,detail,color,glyph))}
+        for(entry in entries.filter{it.ongoing&&!it.redacted}){
+            if(NavigationNowPolicy.isNavigation(entry.packageName,entry.activityCategory,entry.title,entry.body)){
+                val route=NavigationNowPolicy.guidance(entry.title,entry.body)
+                add("navigation",route?.instruction?:t("Navigasi","Navigation"),route?.detail?.ifBlank{t("Navigasi aktif","Navigation active")}?:t("Sedang aktif","Active"),0xffa5d4ff.toInt(),route?.arrow.orEmpty())
+                continue
+            }
+            when(entry.activityCategory){
+                "call"->add("call",t("Panggilan","Call"),t("Sedang aktif","Active"),0xff8fe3ac.toInt())
+                "stopwatch","timer"->add("external_timer",t("Pemasa","Timer"),t("Sedang aktif","Active"),0xffffc078.toInt())
+                "recording"->add("recording",t("Rakaman","Recording"),t("Sedang aktif","Active"),0xffff9f9f.toInt())
+            }
+        }
+        val focus=prefs.getLong("smart_focus_end",0L)
+        val countdown=prefs.getLong("smart_countdown_end",0L)
+        if(focus>now)add("focus",t("Fokus","Focus"),duration(focus),0xffffc078.toInt())
+        if(countdown>now)add("countdown",t("Kira detik","Countdown"),duration(countdown),0xffffc078.toInt())
+        val percent=barPercent()
+        if(StudioV16.preferCharging(c)&&percent>=0)add("charging",t("Mengecas","Charging"),"$percent%",0xff8fe3ac.toInt())
+        if(media)add("media",t("Muzik","Music"))
+        if(percent>=0)add("charging",t("Mengecas","Charging"),"$percent%",0xff8fe3ac.toInt())
+        val elapsed=SystemClock.elapsedRealtime()
+        if(elapsed-lastBarSystemAt>=1000L){
+            lastBarSystemAt=elapsed
+            barAlarm=runCatching{c.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock?.triggerTime}.getOrNull()
+            barDnd=runCatching{c.getSystemService(android.app.NotificationManager::class.java).currentInterruptionFilter}.getOrNull()
+        }
+        val alarm=barAlarm
+        if(alarm!=null&&alarm in now..(now+3600000L))add("alarm",t("Penggera","Alarm"),android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date(alarm)))
+        val dnd=barDnd
+        if(dnd!=null&&dnd in 2..4)add("dnd",t("Jangan ganggu","Do not disturb"),t("Aktif","Active"),0xffc7b4fb.toInt())
+        if(items.isEmpty()&&prefs.getBoolean("now_bar_always",false))items.add(BarItem("idle","Now Bar",t("Tiada aktiviti","No active activities"),0xffaab5c4.toInt()))
+        return items
+    }
+    private fun drawStatus(canvas:Canvas,item:BarItem,live:Boolean){
+        p.reset();p.isAntiAlias=true;p.color=0xef1b222b.toInt()
+        canvas.drawRoundRect(capsule,dp(24f),dp(24f),p)
+        p.color=item.color
+        if(item.glyph.isNotBlank()&&item.glyph!="•")label(canvas,item.glyph,capsule.left+dp(19f),capsule.centerY()+dp(7f),23f,item.color,dp(32f),true)
+        else canvas.drawCircle(capsule.left+dp(18f),capsule.centerY(),dp(5f),p)
+        val x=capsule.left+dp(if(item.id=="navigation")36f else 30f);val width=(capsule.right-x-dp(if(item.id in listOf("focus","countdown"))48f else 20f)).coerceAtLeast(dp(20f))
+        label(canvas,item.title,x,capsule.centerY()-dp(2f),12f,Color.WHITE,width)
+        label(canvas,item.detail,x,capsule.centerY()+dp(13f),11f,item.color,width)
+        if(barCount>1&&item.id !in listOf("focus","countdown"))label(canvas,"›",capsule.right-dp(13f),capsule.centerY()+dp(5f),17f,Color.WHITE,dp(20f),true)
+        if(live&&item.id in listOf("focus","countdown")){
+            val action=RectF(capsule.right-dp(44f),capsule.top,capsule.right,capsule.bottom)
+            p.color=0x33ffffff;canvas.drawCircle(action.centerX(),action.centerY(),dp(15f),p)
+            label(canvas,if(item.id=="focus")"Ⅱ" else "■",action.centerX(),action.centerY()+dp(5f),14f,Color.WHITE,action.width(),true)
+            hits.add(action to if(item.id=="focus")"focus_start" else "countdown_stop")
+        }
+        if(live&&barCount>1)hits.add(RectF(capsule) to "now_cycle")
+    }
+
+    // [BARU] A preview never reads live metadata or registers touch actions.
+    private var previewBatteryAt=-1500L // [BARU] Avoid a battery query on every frame.
+    private var previewPercent=-1
+    private var lastPrivateMedia=false // [BARU] Invalidate metadata cache only when privacy actually changes.
+    internal fun barPercent():Int { // [BARU] Share cached charging state with chrome.
+        val now=SystemClock.elapsedRealtime()
+        if(NowBarPolicy.shouldRefresh(previewBatteryAt,now,1500L)){
+            previewBatteryAt=now;previewPercent=SmartWidgets.chargingPercent(c)
+        }
+        return previewPercent
+    }
+    private fun mediaProgress(frame:SmartWidgets.MediaFrame):Float? {
+        val state=frame.playbackState?:return null
+        val duration=frame.metadata?.getLong(android.media.MediaMetadata.METADATA_KEY_DURATION)?:0L
+        val pos=NowBarPolicy.position(state.position,state.state==PlaybackState.STATE_PLAYING,
+            state.lastPositionUpdateTime,SystemClock.elapsedRealtime(),state.playbackSpeed,duration)
+        return StudioV16Policy.progress(pos,duration)
+    }
+    fun previewBar(canvas:Canvas,w:Float,h:Float,authY:Float){
+        val prefs=DepthStore.prefs(c)
+        if(!prefs.getBoolean("now_bar",true)||!capsuleBounds(w,h,authY))return
+        // [BARU] Permission alone is not a playing session. Match the live Now Bar
+        // priority without exposing metadata or registering preview touch targets.
+        val previewMedia=liveMedia()
+        val items=barItems(previewMedia?.playbackState?.state==PlaybackState.STATE_PLAYING,emptyList())
+        if(items.isEmpty())return
+        barCount=items.size
+        val chosen=items[Math.floorMod(barIndex,items.size)]
+        if(chosen.id=="media"){
+            val actions=previewMedia?.playbackState?.actions?:0L
+            drawPlayer(canvas,chosen.title,true,actions and (PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PAUSE)!=0L,false,previewMedia?.let{mediaProgress(it)})
+        }else drawStatus(canvas,chosen,false)
+
+    }
+
+    fun drawCharging(canvas:Canvas,w:Float,h:Float,authY:Float,percent:Int,progress:Float):Boolean {
+        if(compactPlayer || statusBarVisible || !DepthStore.prefs(c).getBoolean("now_activity_charging",true) || percent !in 0..100 || !capsuleBounds(w,h,authY))return false
+        p.reset();p.isAntiAlias=true;p.color=0xf0182c24.toInt()
+        canvas.drawRoundRect(capsule,dp(24f),dp(24f),p)
+        val cx=capsule.centerX()
+        val cy=capsule.centerY()
+        val ink=0xff9cf5bb.toInt()
+        val status=if(percent==100){if(StudioLocale.ms(c))"Penuh" else "Full"}
+            else if(StudioLocale.ms(c))"Mengecas" else "Charging"
+        label(canvas,"$status  $percent%",cx,cy+dp(1f),14f,ink,capsule.width()-dp(20f),true)
+        val left=capsule.left+dp(22f)
+        val width=capsule.width()-dp(44f)
+        p.color=0xff425b4c.toInt()
+        canvas.drawRoundRect(left,cy+dp(9f),left+width,cy+dp(12f),dp(2f),dp(2f),p)
+        p.color=ink
+        canvas.drawRoundRect(left,cy+dp(9f),left+width*progress*percent/100f,cy+dp(12f),dp(2f),dp(2f),p)
+        return true
+    }
+    // [BARU] Pause via this widget retains only that session for 30 seconds.
+    // Old paused sessions never cause a widget to appear on their own.
+    private var pausedToken:android.media.session.MediaSession.Token?=null
+    private var pauseUntil=0L
+    private var drawnMedia:SmartWidgets.MediaFrame?=null // [BARU] Keep the state shown to the user.
+    private var lastMediaToken:android.media.session.MediaSession.Token?=null
+    private var lastMediaState:Int?=null
+    private var mediaHidden=emptySet<String>() // [BARU]
+    private var mediaPreferred=""
+    private var mediaQueryAt=-750L
+    private var mediaQuery:SmartWidgets.MediaFrame?=null
+    private fun invalidateMediaQuery(){mediaQueryAt=-750L;mediaQuery=null}
+    private fun liveMedia():SmartWidgets.MediaFrame?{
+        val now=SystemClock.elapsedRealtime()
+        val prefs=DepthStore.prefs(c)
+        if(!prefs.getBoolean("smart_music_allowed",false)){
+            pausedToken=null;pauseUntil=0L;invalidateMediaQuery();return null
+        }
+        // [BARU] A 750 ms cache reduces Binder discovery from every animation frame
+        // to at most twice per second while keeping playback changes responsive.
+        if(pausedToken!=null&&now>=pauseUntil){
+            pausedToken=null;pauseUntil=0L;invalidateMediaQuery()
+        }
+        // [BARU] Privacy and package preference changes invalidate even a fresh cache.
+        val hidden=LockAppPrivacy.hidden(prefs)
+        val preferred=prefs.getString("smart_media_package","").orEmpty()
+        if(hidden!=mediaHidden||preferred!=mediaPreferred){
+            mediaHidden=hidden.toSet();mediaPreferred=preferred
+            pausedToken=null;pauseUntil=0L;invalidateMediaQuery()
+        }
+        if(!NowBarPolicy.shouldRefresh(mediaQueryAt,now,750L))return mediaQuery
+        mediaQueryAt=now
+        val m=SmartWidgets.media(c,pausedToken)
+        if(m==null||m.sessionToken!=pausedToken){pausedToken=null;pauseUntil=0L}
+        mediaQuery=m
+        return m
+    }
+    private val swipeRect=RectF()
+    private val seekRect=RectF()
+    fun swipeArea(x:Float,y:Float)=swipeRect.contains(x,y)
+    fun swipe(delta:Int){page+=delta;lastInfoAt=0L;compactCache.clear()}
+    private var lastInfoAt=0L
+    private var lastId=""
+    private var lastUnlocked=false
+    private var lastMediaAllowed=false
+    private var cached:SmartWidgets.Info?=null
+    // [BARU] Per-widget cache for the compact row, reset immediately on privacy changes.
+    private val compactCache=mutableMapOf<String,Pair<Long,SmartWidgets.Info>>()
+    private fun dp(v:Float)=v*c.resources.displayMetrics.density
+    // [BARU] Bounded cached wallpaper palette; never read a full bitmap on every frame.
+    private var colorSource:Bitmap?=null
+    private var colorGeneration=-1 // [BARU] Filtered/edited in-place images can change.
+    private var wallpaperHue=0xffb6d6ff.toInt()
+    private var wallpaperLight=false
+    private fun sampleWidgetColor(bg:Bitmap?){
+        val generation=if(bg==null||bg.isRecycled)-1 else bg.generationId
+        if(bg===colorSource&&generation==colorGeneration)return
+        colorSource=bg;colorGeneration=generation;wallpaperHue=0xffb6d6ff.toInt();wallpaperLight=false
+        if(bg==null||bg.isRecycled)return
+        runCatching{
+            val small=Bitmap.createScaledBitmap(bg,8,8,true)
+            val cpu=if(small.config==Bitmap.Config.HARDWARE)small.copy(Bitmap.Config.ARGB_8888,false) else small
+            if(cpu!=null){
+                val pixels=IntArray(64);cpu.getPixels(pixels,0,8,0,0,8,8)
+                var red=0;var green=0;var blue=0;var lum=0f
+                for(pixel in pixels){red+=Color.red(pixel);green+=Color.green(pixel);blue+=Color.blue(pixel);lum+=(Color.red(pixel)*.2126f+Color.green(pixel)*.7152f+Color.blue(pixel)*.0722f)/255f}
+                wallpaperLight=lum/64f>.53f
+                val hsv=FloatArray(3);Color.RGBToHSV(red/64,green/64,blue/64,hsv)
+                hsv[1]=hsv[1].coerceIn(.25f,.75f);hsv[2]=.92f
+                wallpaperHue=Color.HSVToColor(hsv)
+                if(cpu!==small&&cpu!==bg)cpu.recycle()
+            }
+            if(small!==bg)small.recycle()
+        }
+    }
+    // [BARU] Mean brightness of the centre-cropped wallpaper behind [area], from a small cached copy.
+    private var brightnessSource:Bitmap?=null
+    private var brightnessGeneration=-1
+    private val brightnessGrid=FloatArray(32*64)
+    private fun brightness(bg:Bitmap?,area:RectF,w:Float,h:Float):Float {
+        if(bg==null||bg.isRecycled||w<=0f||h<=0f)return 0f
+        if(bg!==brightnessSource||bg.generationId!=brightnessGeneration){
+            brightnessSource=bg;brightnessGeneration=bg.generationId;brightnessGrid.fill(0f)
+            runCatching{
+                val small=Bitmap.createScaledBitmap(bg,32,64,true)
+                val cpu=if(small.config==Bitmap.Config.HARDWARE)small.copy(Bitmap.Config.ARGB_8888,false) else small
+                if(cpu!=null){
+                    val pixels=IntArray(32*64);cpu.getPixels(pixels,0,32,0,0,32,64)
+                    for(i in pixels.indices)brightnessGrid[i]=(Color.red(pixels[i])*.2126f+Color.green(pixels[i])*.7152f+Color.blue(pixels[i])*.0722f)/255f
+                    if(cpu!==small&&cpu!==bg)cpu.recycle()
+                }
+                if(small!==bg)small.recycle()
+            }
+        }
+        val scale=max(w/bg.width,h/bg.height)
+        fun column(x:Float)=((x-(w-bg.width*scale)/2f)/(bg.width*scale)*32f).toInt().coerceIn(0,31)
+        fun row(y:Float)=((y-(h-bg.height*scale)/2f)/(bg.height*scale)*64f).toInt().coerceIn(0,63)
+        var sum=0f;var count=0
+        for(y in row(area.top)..row(area.bottom))for(x in column(area.left)..column(area.right)){sum+=brightnessGrid[y*32+x];count++}
+        return if(count==0)0f else sum/count
+    }
+    private fun colorMode()=DepthStore.prefs(c).getString("widget_color_mode","auto")
+    private fun selectedColor(bg:Bitmap?,fallback:Int):Int=when(colorMode()){
+        "manual"->runCatching{Color.parseColor("#"+DepthStore.prefs(c).getString("widget_manual_color","FFFFFF"))}.getOrDefault(Color.WHITE)
+        "classic"->fallback
+        else->{sampleWidgetColor(bg);wallpaperHue}
+    }
+    private fun widgetLight(bg:Bitmap?):Boolean{
+        if(colorMode()=="auto"&&bg!=null){sampleWidgetColor(bg);return wallpaperLight}
+        return NotificationLooks.light(c)
+    }
+    private fun widgetInk(bg:Bitmap?,light:Boolean):Int{
+        val base=if(light)0xff17181c.toInt() else Color.WHITE
+        if(colorMode()=="classic")return base
+        val chosen=selectedColor(bg,base)
+        // Blend towards a legible neutral; accents keep their full selected hue.
+        return Color.rgb((Color.red(base)*.70f+Color.red(chosen)*.30f).toInt(),
+            (Color.green(base)*.70f+Color.green(chosen)*.30f).toInt(),
+            (Color.blue(base)*.70f+Color.blue(chosen)*.30f).toInt())
+    }
+    // [BARU] Derive media tint from a bounded album sample.
+    private var albumSource:Bitmap?=null
+    private var albumTint=0
+    private fun tintOf(art:Bitmap?):Int{
+        if(art===albumSource)return albumTint
+        albumSource=art;albumTint=0
+        if(art!=null&&!art.isRecycled)runCatching{
+            val small=Bitmap.createScaledBitmap(art,8,8,true)
+            val pixels=IntArray(64)
+            try{small.getPixels(pixels,0,8,0,0,8,8)}finally{if(small!==art)small.recycle()}
+            var r=0;var g=0;var b=0
+            for(p in pixels){r+=Color.red(p);g+=Color.green(p);b+=Color.blue(p)}
+            albumTint=Color.argb(62,r/64,g/64,b/64)
+        }
+        return albumTint
+    }
+    fun stop(){expandedPlayer=false;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;albumSource=null;albumTint=0} // [BARU] Drop wallpaper and album references on detach.
+    fun clear(){compactPlayer=false;statusBarVisible=false;barCount=0;barArea.setEmpty();hits.clear();swipeRect.setEmpty();seekRect.setEmpty();drawnMedia=null}
+    fun hit(x:Float,y:Float)=hits.firstOrNull{it.first.contains(x,y)}?.second
+    fun action(x:Float,y:Float){
+        val key=hit(x,y)?:return
+        when(key){
+            "now_cycle"->cycleBar(1) // [BARU]
+            "now_expand"->{expandedPlayer=!expandedPlayer;page=0}
+            "widget_next"->swipe(1)
+            "widget_prev"->swipe(-1)
+            // [BARU] Bind controls to the displayed session rather than an unrelated player.
+            "media_prev"->drawnMedia?.let{SmartWidgets.mediaAction(c,"prev",it.sessionToken)}
+            "media_play"->drawnMedia?.let{m->
+                val playing=m.playbackState?.state==PlaybackState.STATE_PLAYING
+                if(SmartWidgets.mediaAction(c,"play",m.sessionToken,m.playbackState?.state)){
+                    if(playing&&StudioV16.pauseRetention(c)>0L){pausedToken=m.sessionToken;pauseUntil=SystemClock.elapsedRealtime()+StudioV16.pauseRetention(c)} // [BARU] User-selected retention.
+                    else{pausedToken=null;pauseUntil=0L}
+                }
+            }
+            "media_next"->drawnMedia?.let{SmartWidgets.mediaAction(c,"next",it.sessionToken)}
+            "media_seek"->drawnMedia?.let{m->
+                SmartWidgets.seek(c,((x-seekRect.left)/seekRect.width().coerceAtLeast(1f)).coerceIn(0f,1f),m.sessionToken)
+            }
+            "focus_start"->SmartWidgets.focusAction(c,"start")
+            "focus_reset"->SmartWidgets.focusAction(c,"reset")
+            // [BARU] Countdown works without first configuring a duration.
+            "countdown_start"->SmartWidgets.startCountdown(c)
+            "countdown_stop"->DepthStore.prefs(c).edit().putLong("smart_countdown_end",0L).apply() // [BARU]
+        }
+        if(key.startsWith("media_"))invalidateMediaQuery() // [BARU] Reflect transport changes on the next frame.
+        lastInfoAt=0L;compactCache.clear()
+    }
+    private fun label(canvas:Canvas,s:String,x:Float,y:Float,size:Float,color:Int,maxWidth:Float,center:Boolean=false){
+        text.reset();text.isAntiAlias=true;text.textSize=dp(size);text.color=color;text.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+        text.textAlign=if(center)Paint.Align.CENTER else Paint.Align.LEFT
+        canvas.drawText(TextUtils.ellipsize(s,text,maxWidth.coerceAtLeast(0f),TextUtils.TruncateAt.END).toString(),x,y,text)
+    }
+    // [BARU] Small iOS-inspired cards with real values and differentiated symbols.
+    private fun compactRow(canvas:Canvas,w:Float,h:Float,top:Float,limit:Float,bg:Bitmap?,ids:List<String>,
+                           sample:Boolean,interactive:Boolean,paged:Boolean,materialOverride:String?,shapeOverride:String?):Float {
+        if(ids.isEmpty()||limit-top<dp(48f))return 0f
+        val prefs=DepthStore.prefs(c)
+        val light=widgetLight(bg)
+        val baseInk=widgetInk(bg,light)
+        val baseMuted=if(light)0xff475260.toInt() else 0xffc3ccd8.toInt()
+        val now=SystemClock.elapsedRealtime()
+        val unlocked=LockNotificationService.unlocked(c)
+        val allowed=prefs.getBoolean("smart_music_allowed",false)
+        if(lastUnlocked!=unlocked||lastMediaAllowed!=allowed){compactCache.clear();cached=null;lastId="";lastUnlocked=unlocked;lastMediaAllowed=allowed}
+        val orbit=LockLayout.current(c)==LockLayout.ORBIT // [BARU]
+        val height=min(dp(60f),limit-top)
+        val gap=dp(if(orbit)10f else 8f)
+        val available=w-dp(if(orbit)40f else 32f)-gap*(ids.size-1)
+        // [BARU] Compact iOS-style row: circular battery/weather, wider calendar/date.
+        val weights=ids.map{if((shapeOverride?:SmartWidgets.shape(c,it)) in listOf("Capsule","Wide","Medium","Feature"))1.8f else 1f} // [BARU]
+        val unit=min(dp(if(ids.size==1)90f else 68f),available/weights.sum())
+        if(unit<dp(36f))return 0f
+        val total=unit*weights.sum()+gap*(ids.size-1)
+        val left=(w-total)/2f
+        var slotLeft=left
+        for((index,id) in ids.withIndex()){
+            val cell=unit*weights[index]
+            val old=compactCache[id]
+            val missing=if(sample)null else SmartWidgets.readiness(c,id)
+            val masked=StudioV16.maskWidget(c,id)
+            val info=if(masked||id=="calendar"&&!sample)SmartWidgets.info(c,id) else if(sample&&id!="photo")StudioExampleData.info(c,id) else if(missing!=null&&id!="photo")SmartWidgets.Info(SmartWidgets.kinds.firstOrNull{it.id==id}?.title?:id,"—",missing) else if(old!=null&&now-old.first<1000L)old.second else SmartWidgets.info(c,id).also{compactCache[id]=now to it}
+            val material=materialOverride?:SmartWidgets.material(c,id)
+            val shape=shapeOverride?:SmartWidgets.shape(c,id)
+            val circle=shape=="Circle"
+            val cardW=if(circle)min(cell,height) else if(shape=="Square")min(cell,dp(78f)) else cell
+            val center=slotLeft+cell/2
+            slotLeft+=cell+gap
+            val r=RectF(center-cardW/2,top,center+cardW/2,top+height)
+            val radius=if(circle)min(r.width(),r.height())/2f else if(shape=="Capsule")height/2f else dp(prefs.getInt("smart_radius_$id",if(orbit)14 else 18).coerceIn(12,22).toFloat())
+            val photoBackground=WidgetPhotoStudio.has(c,id)&&!StudioV16.hidePersonalWidgets(c)
+            val ink=if(photoBackground)Color.WHITE else baseInk
+            val muted=if(photoBackground)0xffe4eaf0.toInt() else baseMuted
+            val accent=selectedColor(bg,prefs.getInt("smart_accent_$id",when(id){"battery"->0xff6be3a6.toInt();"activity"->0xffffa1ad.toInt();"weather","forecast"->0xffa7d8ff.toInt();"alarm","countdown"->0xffe5c494.toInt();else->if(light)0xff4268a8.toInt() else 0xffb6d6ff.toInt()}))
+            if(masked){
+                label(canvas,info.title,r.centerX(),r.top+height*0.32f,10f,accent,r.width()-dp(6f),true)
+                label(canvas,info.detail,r.centerX(),r.top+height*0.72f,10f,ink,r.width()-dp(6f),true)
+                continue
+            }
+            // [BARU] Transparent widgets: no surface, border, blur or shadow.
+            if(SmartWidgets.transparent(id)&&!WidgetPhotoStudio.has(c,id)){
+                val value=if(id=="glass_circle")android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date()) else SmartWidgets.glassText(c)
+                val usable=(r.width()-dp(6f)).coerceAtLeast(1f)
+                val soft=if(light)0xbb17181c.toInt() else 0xccffffff.toInt()
+                if(id=="glass_circle"){
+                    label(canvas,"✦",r.centerX(),r.top+height*0.38f,19f,soft,usable,true)
+                    label(canvas,value,r.centerX(),r.top+height*0.70f,11f,ink,usable,true)
+                }else if(id=="glass_rect"){
+                    val tp=android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply{textSize=dp(16f);color=ink;typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)}
+                    val l=android.text.StaticLayout.Builder.obtain(value,0,value.length,tp,usable.toInt().coerceAtLeast(1)).setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).setIncludePad(false).setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
+                    val y=r.centerY()-l.height/2f
+                    canvas.save();canvas.clipRect(r);canvas.translate(r.left+dp(3f),y);l.draw(canvas);canvas.restore()
+                }else label(canvas,value,r.centerX(),r.centerY()+dp(5f),13f,ink,usable,true)
+                continue
+            }
+            surface.draw(canvas,r,material,radius,prefs.getInt("smart_opacity_$id",74).coerceIn(40,100),bg,w,h,false,light)
+            canvas.save();canvas.clipPath(Path().apply{addRoundRect(r,radius,radius,Path.Direction.CW)})
+            val cx=r.centerX()
+            // [BARU] Use only the already selected wallpaper when no separate photo was imported.
+            val custom=WidgetPhotoStudio.draw(c,canvas,id,r,radius) // [BARU]
+            val photoArt=info.art?:if(id=="photo")bg else null
+            if(id=="photo"&&custom){ /* Image fills the entire capsule. */ }else if(id=="photo"&&photoArt!=null&&!photoArt.isRecycled){
+                val b=photoArt;val scale=max(r.width()/b.width,r.height()/b.height)
+                val bw=b.width*scale;val bh=b.height*scale
+                p.reset();p.isAntiAlias=true;p.isFilterBitmap=true
+                canvas.drawBitmap(b,null,RectF(cx-bw/2,r.centerY()-bh/2,cx+bw/2,r.centerY()+bh/2),p)
+            }else{
+                val title=when(id){"battery"->"Battery";"weather"->"Weather";"activity"->"Steps";"calendar"->"Calendar";"health"->"Steps summary";"reminder"->"Reminders";"alarm"->"Alarm";"world"->"World";"device"->"Device";"prayer"->"Prayer";"countdown"->"Countdown";"forecast"->"Forecast";"connectivity"->"Network";"signature"->"Signature";"stack"->"Stack";"date"->"Date";else->info.title}
+                val titleText=if(StudioLocale.ms(c))when(id){"battery"->"Bateri";"weather"->"Cuaca";"activity"->"Langkah";"calendar"->"Kalendar";"health"->"Ringkasan langkah";"reminder"->"Peringatan";"alarm"->"Alarm";"world"->"Dunia";"device"->"Peranti";"prayer"->"Solat";"countdown"->"Kira detik";"forecast"->"Ramalan";"connectivity"->"Rangkaian";"signature"->"Tandatangan";"stack"->"Tindanan";"date"->"Tarikh";else->title} else title
+                val short=height<dp(64f)
+                val usable=(r.width()-dp(if(circle)18f else 12f)).coerceAtLeast(1f)
+                if(id=="calendar"){
+                    label(canvas,info.value,cx,r.top+height*0.31f,15f,ink,usable,true)
+                    label(canvas,info.detail,cx,r.top+height*0.65f,10f,accent,usable,true)
+                }else if(id=="date"){
+                    val date=java.time.LocalDate.now()
+                    label(canvas,date.format(java.time.format.DateTimeFormatter.ofPattern("EEE",java.util.Locale.getDefault())),cx,r.top+dp(15f),10f,accent,usable,true)
+                    label(canvas,date.dayOfMonth.toString(),cx,r.top+dp(36f),22f,ink,usable,true)
+                }else if(id=="battery"&&info.progress>=0f&&!short){
+                    val rad=min(dp(22f),r.width()*0.30f);val cy=r.top+dp(28f);val ring=RectF(cx-rad,cy-rad,cx+rad,cy+rad)
+                    p.reset();p.isAntiAlias=true;p.style=Paint.Style.STROKE;p.strokeCap=Paint.Cap.ROUND;p.strokeWidth=dp(2.5f);p.color=0x447f8796
+                    canvas.drawCircle(cx,cy,rad,p)
+                    p.color=when{info.progress<=0.15f->0xfff57373.toInt();info.progress<=0.30f->0xffffbe65.toInt();else->0xff63dba1.toInt()}
+                    canvas.drawArc(ring,-90f,360f*info.progress,false,p)
+                    label(canvas,info.value,cx,cy+dp(5f),15f,ink,rad*1.85f,true)
+                }else{
+                    val mark=when(id){"weather"->when{info.value.contains("Rain",true)||info.value.contains("Storm",true)->"☂";info.value.contains("Cloud",true)||info.value.contains("Fog",true)->"☁";info.value.contains("Snow",true)->"❄";info.value.contains("Clear",true)->"☀";else->"·"};"rain"->"☂";"uv","feels"->"☀";"wind"->"≋";"humidity"->"♧";"sunrise"->"↗";"sunset"->"↘";"aqi"->"◉";"activity"->"◎";"calendar","date"->"▦";"health"->"♥";"reminder"->"✓";"alarm","world","countdown"->"◷";"prayer"->"☾";"forecast"->"☁";"connectivity"->"⌁";"signature"->"✦";"stack"->"▱";"device"->"▣";"battery"->"ϟ";else->"•"}
+                    // Symbols are decorative; condition text remains the actual provider value.
+                    label(canvas,mark,cx,r.top+dp(if(short)15f else 20f),if(short)14f else 17f,accent,usable,true)
+                    val value=info.value
+                    label(canvas,value,cx,r.top+dp(if(short)34f else 43f),if(value.length>9)11f else if(value.length>5)13f else 18f,ink,usable,true)
+                }
+                label(canvas,titleText,cx,r.bottom-dp(if(circle)10f else 8f),10f,muted,usable,true)
+            }
+            canvas.restore()
+            // [BARU] Only actionable compact cards register a tap target.
+            if(interactive&&id=="countdown")hits.add(RectF(r) to "countdown_start")
+        }
+        if(interactive&&paged)swipeRect.set(left,top,left+total,top+height)
+        return top+height
+    }
+
+    // [BARU] Transparent dashboard: no card fill, outline or blur. Every ready
+    // widget gets a slot before paging; controls remain bound to their actual source.
+    private fun transparentGrid(canvas:Canvas,w:Float,h:Float,top:Float,limit:Float,bg:Bitmap?,ids:List<String>,
+                                sample:Boolean,interactive:Boolean,controller:SmartWidgets.MediaFrame?,bare:Boolean=false):Float {
+        if(ids.isEmpty()||limit-top<dp(40f)||w<dp(120f))return 0f
+        val prefs=DepthStore.prefs(c)
+        val unlocked=LockNotificationService.unlocked(c)
+        val allowed=prefs.getBoolean("smart_music_allowed",false)
+        if(lastUnlocked!=unlocked||lastMediaAllowed!=allowed){compactCache.clear();cached=null;lastId="";lastUnlocked=unlocked;lastMediaAllowed=allowed}
+        val now=SystemClock.elapsedRealtime()
+        val profile=LockLayout.current(c) // [BARU] Respect global transparent widgets.
+        val gap=dp(if(profile==LockLayout.ORBIT)GRID_GAP else 4f)
+        val margin=dp(profile.sideMarginDp)
+        val usable=w-margin*2
+        val room=limit-top
+        val cols=gridColumns(usable,c.resources.displayMetrics.density)
+        val personalIds=wideIds
+        fun weight(id:String)=gridWeight(c,id)
+        // [BARU] Every enabled widget fits in one or two visible rows; never hide on another page.
+        val visible=CompactWidgetPolicy.visibleRows(ids,cols,::weight)
+        if(visible.isEmpty())return 0f
+        val rowHeight=min(dp(ROW_DP),(room-gap*(visible.size-1))/visible.size).coerceAtLeast(1f)
+        val baseInk=if(colorMode()=="classic")Color.WHITE else widgetInk(bg,widgetLight(bg))
+        val baseMuted=if(colorMode()!="classic"&&widgetLight(bg))0xff363b45.toInt() else 0xffdce2ea.toInt()
+        var darkInk=false // [BARU] A bare tile over a light part of the picture.
+        fun word(value:String,x:Float,y:Float,size:Float,color:Int,maxW:Float,center:Boolean=true){
+            text.reset();text.isAntiAlias=true;text.textSize=dp(size);text.color=color
+            text.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            text.textAlign=if(center)Paint.Align.CENTER else Paint.Align.LEFT
+            if(darkInk)text.setShadowLayer(dp(2.5f),0f,0f,0xe6ffffff.toInt()) else text.setShadowLayer(dp(if(bare)3.5f else 2f),0f,dp(0.5f),0xee000000.toInt())
+            val measured=text.measureText(value)
+            if(measured>maxW&&measured>0f)text.textSize=(text.textSize*maxW/measured).coerceAtLeast(dp(8f))
+            canvas.drawText(TextUtils.ellipsize(value,text,maxW.coerceAtLeast(1f),TextUtils.TruncateAt.END).toString(),x,y,text)
+            text.clearShadowLayer()
+        }
+        fun info(id:String):SmartWidgets.Info{
+            if(sample&&id!="photo")return StudioExampleData.info(c,id)
+            if(id=="music")return SmartWidgets.info(c,id,controller)
+            val missing=SmartWidgets.readiness(c,id)
+            if(missing!=null&&id!="photo")return SmartWidgets.Info(SmartWidgets.kinds.firstOrNull{it.id==id}?.title?:id,"—",missing)
+            val old=compactCache[id]
+            return if(old!=null&&now-old.first<1000L)old.second else SmartWidgets.info(c,id).also{compactCache[id]=now to it}
+        }
+        var y=top
+        for(row in visible){
+            val personalRow=row.size==1&&row.first() in personalIds
+            val full=row.size==1&&row.first() in listOf("music","focus")
+            val cells=if(full||personalRow)1 else cols
+            val cell=(usable-gap*(cells-1))/cells
+            val units=if(full||personalRow)1 else row.sumOf{weight(it)}
+            val desired=if(full||personalRow)usable else units*cell+gap*(units-row.size)
+            val total=min(usable,desired+gap*(row.size-1))
+            val innerRow=(total-gap*(row.size-1)).coerceAtLeast(1f)
+            var left=(w-total)/2f
+            for(id in row){
+                val span=if(full||personalRow)1 else weight(id)
+                val slot=innerRow*span/units
+                val shape=SmartWidgets.shape(c,id)
+                val tileW=if(id in personalIds||id in listOf("calendar","music","focus")||bare&&id!="photo")slot else if(shape=="Circle"||shape=="Square")min(slot,rowHeight) else slot
+                val r=RectF(left+(slot-tileW)/2,y,left+(slot+tileW)/2,y+rowHeight)
+                left+=slot+gap
+                val masked=StudioV16.maskWidget(c,id)
+                val data=if(masked||id=="calendar"&&!sample)SmartWidgets.info(c,id) else info(id)
+                val radius=if(shape=="Circle"||shape=="Capsule")min(r.width(),r.height())/2f else min(dp(18f),r.height()/2)
+                if(!bare&&!prefs.getBoolean("widgets_transparent",false)&&!SmartWidgets.transparent(id)){
+                    surface.draw(canvas,r,SmartWidgets.material(c,id),radius,prefs.getInt("smart_opacity_$id",74),bg,w,canvas.height.toFloat(),false,widgetLight(bg))
+                }
+                val custom=!masked&&WidgetPhotoStudio.draw(c,canvas,id,r,radius)
+                // [BARU] Without a tile behind it, the text follows the brightness of the picture under it.
+                val open=bare&&!custom
+                darkInk=open&&brightness(bg,RectF(r.left+r.width()*.2f,r.top,r.right-r.width()*.2f,r.bottom),w,h)>.68f
+                val chosen=open&&colorMode()=="manual"
+                val ink=if(custom)Color.WHITE else if(chosen)baseInk else if(open)(if(darkInk)0xff15171b.toInt() else Color.WHITE) else baseInk
+                val muted=if(custom)0xffe4eaf0.toInt() else if(open)(if(darkInk)0xff2b3038.toInt() else 0xffe9edf2.toInt()) else baseMuted
+                if(id=="photo"&&custom)continue
+                val cx=r.centerX();val inner=(r.width()-dp(5f)).coerceAtLeast(1f)
+                val tint=selectedColor(bg,prefs.getInt("smart_accent_$id",when(id){"battery"->0xff6be3a6.toInt();"activity"->0xffa7d8ff.toInt();"weather","forecast"->0xffa7d8ff.toInt();else->0xffe4cda9.toInt()}))
+                val accent=if(darkInk&&!chosen)Color.rgb(Color.red(tint)*3/10,Color.green(tint)*3/10,Color.blue(tint)*3/10) else tint
+                val short=rowHeight<dp(55f)
+                val valueSize=if(short)12f else 15f
+                val title=when(id){"rain"->if(StudioLocale.ms(c))"Hujan (maks.)" else "Rain (max)";"uv"->"UV max";"wind"->if(StudioLocale.ms(c))"Angin" else "Wind";"humidity"->if(StudioLocale.ms(c))"Kelembapan" else "Humidity";"sunrise"->if(StudioLocale.ms(c))"Matahari terbit" else "Sunrise";"sunset"->if(StudioLocale.ms(c))"Matahari terbenam" else "Sunset";"feels"->if(StudioLocale.ms(c))"Rasa seperti" else "Feels like";"aqi"->"US AQI";"weather"->if(StudioLocale.ms(c))"Cuaca" else "Weather";"activity"->if(StudioLocale.ms(c))"Langkah" else "Steps";"battery"->if(StudioLocale.ms(c))"Bateri" else "Battery";"calendar"->if(StudioLocale.ms(c))"Kalendar" else "Calendar";"glass_circle"->if(StudioLocale.ms(c))"Jam" else "Time";"glass_rect","glass_inline"->"";else->StudioLocale.t(c,data.title)}
+                canvas.save();canvas.clipRect(r)
+                if(masked){
+                    word(if(id=="calendar")data.title else StudioLocale.t(c,data.title),cx,r.top+rowHeight*0.30f,10f,accent,inner)
+                    word(if(id=="calendar")data.value else data.detail,cx,r.top+rowHeight*0.65f,12f,ink,inner)
+                    if(id=="calendar")word(data.detail,cx,r.top+rowHeight*0.94f,10f,muted,inner)
+                }else if(rowHeight<dp(38f)){
+                    word(data.title,cx,r.top+rowHeight*0.37f,10f,accent,inner)
+                    word(if(id=="calendar")data.detail else data.value,cx,r.top+rowHeight*0.85f,11f,ink,inner)
+                }else if(id in personalIds){
+                    // [BARU] No brand, decorative icon or secondary caption on personal text.
+                    val value=if(id=="signature")data.value else SmartWidgets.glassText(c)
+                    val maxText=(inner-dp(16f)).coerceAtLeast(1f)
+                    word(value,cx,r.top+rowHeight*0.60f,if(short)14f else 17f,ink,maxText)
+                }else if(data.value=="—"&&data.detail.isNotBlank()){
+                    word(data.title,cx,r.top+rowHeight*0.33f,10f,accent,inner)
+                    word(data.detail,cx,r.top+rowHeight*0.74f,10f,ink,inner)
+                }else if(id=="music"||id=="focus"){
+                    val state=controller?.playbackState
+                    val playing=state?.state==PlaybackState.STATE_PLAYING
+                    val cmds=if(id=="focus")listOf("focus_start" to if(prefs.getLong("smart_focus_end",0L)>System.currentTimeMillis())"Ⅱ" else "▶","focus_reset" to "↺") else buildList {
+                        if(sample||state!=null&&state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS!=0L)add("media_prev" to "‹")
+                        if(sample||state!=null&&state.actions and (if(playing)PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE)!=0L)add("media_play" to if(playing)"Ⅱ" else "▶")
+                        if(sample||state!=null&&state.actions and PlaybackState.ACTION_SKIP_TO_NEXT!=0L)add("media_next" to "›")
+                    }
+                    if(id=="music"&&interactive&&!sample)drawnMedia=controller
+                    val control=min(dp(44f),r.width()*0.16f)
+                    val controls=control*cmds.size
+                    val x=r.left+dp(5f)
+                    val tw=(r.width()-controls-dp(12f)).coerceAtLeast(1f)
+                    word(title,x,r.top+rowHeight*0.27f,10f,accent,tw,false)
+                    word(data.value,x,r.top+rowHeight*0.61f,valueSize,ink,tw,false)
+                    if(!short)word(data.detail.substringBefore(" · "),x,r.top+rowHeight*0.87f,10f,muted,tw,false)
+                    for((i,cmd) in cmds.withIndex()){
+                        val box=RectF(r.right-controls+i*control,r.top,r.right-controls+(i+1)*control,r.bottom)
+                        word(cmd.second,box.centerX(),box.centerY()+dp(5f),17f,ink,control-dp(3f))
+                        if(interactive)hits.add(box to cmd.first)
+                    }
+                    if(id=="music"&&data.progress>=0f&&state!=null&&state.actions and PlaybackState.ACTION_SEEK_TO!=0L&&tw>dp(32f)){
+                        val bar=RectF(x,r.bottom-dp(4f),x+tw,r.bottom-dp(2f))
+                        p.reset();p.isAntiAlias=true;p.color=0x55ffffff;canvas.drawRect(bar,p)
+                        p.color=accent;canvas.drawRect(RectF(bar.left,bar.top,bar.left+bar.width()*data.progress,bar.bottom),p)
+                        if(interactive){seekRect.set(bar.left,r.bottom-dp(10f),bar.right,r.bottom);hits.add(RectF(seekRect) to "media_seek")}
+                    }
+                }else if(id=="city_analog"){
+                    // [BARU] Ticking analog clock using the user's configured world timezone.
+                    val zone=runCatching{java.time.ZoneId.of(prefs.getString("smart_world_zone",java.time.ZoneId.systemDefault().id)?:java.time.ZoneId.systemDefault().id)}.getOrDefault(java.time.ZoneId.of("UTC"))
+                    val t=java.time.ZonedDateTime.now(zone)
+                    val rad=min(r.width()*0.34f,rowHeight*0.35f);val cy=r.top+rowHeight*0.39f
+                    p.reset();p.isAntiAlias=true;p.color=ink;p.style=Paint.Style.STROKE;p.strokeWidth=dp(1.2f)
+                    canvas.drawCircle(cx,cy,rad,p)
+                    for(i in 0..11){
+                        val a=i*Math.PI/6;val sn=kotlin.math.sin(a).toFloat();val cs=kotlin.math.cos(a).toFloat()
+                        val innerRad=rad*(if(i%3==0)0.76f else 0.86f)
+                        canvas.drawLine(cx+sn*innerRad,cy-cs*innerRad,cx+sn*rad*0.93f,cy-cs*rad*0.93f,p)
+                    }
+                    fun hand(angle:Double,len:Float,width:Float,color:Int){
+                        p.color=color;p.strokeWidth=dp(width);p.strokeCap=Paint.Cap.ROUND
+                        canvas.drawLine(cx,cy,cx+kotlin.math.sin(angle).toFloat()*len,cy-kotlin.math.cos(angle).toFloat()*len,p)
+                    }
+                    hand((t.hour%12+t.minute/60.0)*Math.PI/6,rad*0.48f,2f,ink)
+                    hand((t.minute+t.second/60.0)*Math.PI/30,rad*0.72f,1.5f,ink)
+                    hand(t.second*Math.PI/30,rad*0.79f,0.8f,accent)
+                    word(zone.id.substringAfterLast('/').replace('_',' '),cx,r.top+rowHeight*0.94f,10f,muted,inner)
+                }else if(id=="battery_bar"&&data.progress>=0f){
+                    val bw=r.width()*0.72f;val bx=cx-bw/2;val by=r.top+rowHeight*0.15f
+                    val box=RectF(bx,by,bx+bw,by+dp(12f))
+                    p.reset();p.isAntiAlias=true;p.color=muted;p.style=Paint.Style.STROKE;p.strokeWidth=dp(1.2f)
+                    canvas.drawRoundRect(box,dp(3f),dp(3f),p)
+                    p.style=Paint.Style.FILL;p.color=0xff63dba1.toInt()
+                    val fill=RectF(box.left+dp(2f),box.top+dp(2f),box.left+dp(2f)+(bw-dp(4f)).coerceAtLeast(0f)*data.progress,box.bottom-dp(2f))
+                    canvas.drawRoundRect(fill,dp(1.5f),dp(1.5f),p)
+                    word(data.value,cx,r.top+rowHeight*0.62f,valueSize,ink,inner)
+                    word(if(StudioLocale.ms(c))"Bateri" else "Battery",cx,r.top+rowHeight*0.93f,10f,muted,inner)
+                }else if(id=="calendar"){
+                    word(if(StudioLocale.ms(c))"Acara kalendar" else "Event Calendar",cx,r.top+rowHeight*0.23f,10f,accent,inner)
+                    word(data.value,cx,r.top+rowHeight*0.50f,15f,ink,inner)
+                    word(data.detail.substringBefore(" • "),cx,r.top+rowHeight*0.73f,10f,muted,inner)
+                    if(data.detail.contains(" • "))word(data.detail.substringAfter(" • "),cx,r.top+rowHeight*0.96f,10f,ink,inner)
+                }else if(id=="date"){
+                    val d=java.time.LocalDate.now()
+                    word(d.format(java.time.format.DateTimeFormatter.ofPattern("EEE",java.util.Locale.getDefault())).uppercase(java.util.Locale.getDefault()),cx,r.top+rowHeight*0.26f,11f,accent,inner)
+                    word(d.dayOfMonth.toString(),cx,r.top+rowHeight*0.69f,if(short)22f else 30f,ink,inner)
+                    word(if(id=="calendar"&&r.width()>=dp(100f)&&data.detail.isNotBlank())data.detail else d.format(java.time.format.DateTimeFormatter.ofPattern("MMM",java.util.Locale.getDefault())),cx,r.top+rowHeight*0.94f,10f,muted,inner)
+                }else if(id=="battery"&&data.progress>=0f){
+                    val rad=min(r.width()*0.32f,rowHeight*0.32f).coerceAtLeast(1f)
+                    val cy=r.top+rowHeight*0.38f
+                    p.reset();p.isAntiAlias=true;p.style=Paint.Style.STROKE;p.strokeCap=Paint.Cap.ROUND;p.strokeWidth=dp(2.3f);p.color=0x557f8796
+                    canvas.drawCircle(cx,cy,rad,p)
+                    p.color=when{data.progress<=0.15f->0xfff57373.toInt();data.progress<=0.30f->0xffffbe65.toInt();else->if(darkInk)0xff16804c.toInt() else 0xff63dba1.toInt()}
+                    canvas.drawArc(RectF(cx-rad,cy-rad,cx+rad,cy+rad),-90f,360f*data.progress,false,p)
+                    word(data.value,cx,cy+dp(4f),if(short)10f else 13f,ink,rad*1.85f)
+                    word(title,cx,r.top+rowHeight*0.93f,10f,muted,inner)
+                }else if(id=="photo"&&(data.art?:bg)!=null){
+                    (data.art?:bg)?.takeUnless{it.isRecycled}?.let{art->
+                        canvas.save();canvas.clipPath(Path().apply{addRoundRect(r,radius,radius,Path.Direction.CW)})
+                        p.reset();p.isAntiAlias=true;p.isFilterBitmap=true
+                        val scale=max(r.width()/art.width,r.height()/art.height)
+                        val aw=art.width*scale;val ah=art.height*scale
+                        canvas.drawBitmap(art,null,RectF(cx-aw/2,r.centerY()-ah/2,cx+aw/2,r.centerY()+ah/2),p);canvas.restore()
+                    }
+                }else{
+                    val mark=when(id){"weather"->when{data.value.contains("Rain",true)||data.value.contains("Storm",true)->"☂";data.value.contains("Cloud",true)->"☁";data.value.contains("Clear",true)->"☀";else->"☁"};"rain"->"☂";"uv","feels"->"☀";"wind"->"≋";"humidity"->"♧";"sunrise"->"↗";"sunset"->"↘";"aqi"->"◉";"activity"->"◎";"calendar","date"->"▦";"reminder"->"✓";"alarm","world","countdown"->"◷";"forecast"->"☁";"connectivity"->"⌁";"signature","glass_circle","glass_rect","glass_inline"->"✦";"stack"->"▱";"device"->"▣";else->"•"}
+                    val value=when(id){"glass_circle"->android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date());"glass_rect","glass_inline"->SmartWidgets.glassText(c);else->data.value}
+                    word(mark,cx,r.top+rowHeight*0.25f,if(short)12f else 17f,accent,inner)
+                    word(value,cx,r.top+rowHeight*0.60f,valueSize,ink,inner)
+                    word(if(id=="world")data.detail.substringAfterLast('/').replace('_',' ') else title,cx,r.top+rowHeight*0.93f,10f,muted,inner)
+                    if(interactive&&id=="countdown")hits.add(RectF(r) to "countdown_start")
+                }
+                canvas.restore()
+            }
+            y+=rowHeight+gap
+        }
+        return y-gap
+    }
+
+    fun draw(canvas:Canvas,w:Float,h:Float,bottomLimit:Float,bg:Bitmap?,interactive:Boolean=true,sampleId:String?=null,sampleTop:Float?=null,sampleMaterial:String?=null,sampleShape:String?=null,sampleIds:List<String>?=null,barAuthY:Float?=null,bare:Boolean=false):Float {
+        clear()
+        val requested=SmartWidgets.selected(c)
+        // [BARU] Continue fetching opted-in weather and observing steps even when
+        // a card is temporarily hidden, so it can appear without another setup.
+        if(interactive&&requested.any{it in SmartWidgets.weatherIds})WidgetAutoData.refreshSaved(c)
+        val regular=if(interactive)SmartWidgets.liveSelected(c) else StudioV16.widgetIds(c,requested) // [BARU] Shared preview policy.
+        val sample=sampleId!=null||sampleIds!=null
+        val controller=if(interactive&&!sample)liveMedia() else null
+        val playback=controller?.playbackState // [BARU] Reuse the same state throughout this frame.
+        val mediaState=playback?.state
+        // [BARU] Auto-show only genuine playing media or a brief user-paused session.
+        val mediaActive=controller!=null&&NowBarPolicy.content(
+            mediaState==PlaybackState.STATE_PLAYING,
+            mediaState==PlaybackState.STATE_PAUSED&&controller.sessionToken==pausedToken,
+            -1
+        )==NowBarPolicy.Content.MEDIA // [BARU] Shared with editor preview.
+        if(!sample&&interactive){
+            if(mediaActive!=mediaVisible||(mediaActive&&controller?.sessionToken!=lastMediaToken)){page=0;expandedPlayer=false} // [BARU]
+            if(controller?.sessionToken!=lastMediaToken||mediaState!=lastMediaState){cached=null;lastId="";lastInfoAt=0L}
+            mediaVisible=mediaActive;lastMediaToken=controller?.sessionToken;lastMediaState=mediaState
+        }
+        // [BARU] Leave the full player available on demand or when space is tight.
+        if(!mediaActive)expandedPlayer=false
+        // [BARU] Charging priority uses the same choice as preview; the full media card stays accessible.
+        val items=if(barAuthY!=null&&DepthStore.prefs(c).getBoolean("now_bar",true))barItems(mediaActive,LockNotificationService.lockEntries()) else emptyList()
+        if(items.isNotEmpty()&&barAuthY!=null&&capsuleBounds(w,h,barAuthY)){
+            barCount=items.size;barArea.set(capsule)
+            val chosen=items[Math.floorMod(barIndex,items.size)]
+            if(chosen.id=="media"&&controller!=null){
+                val playing=mediaState==PlaybackState.STATE_PLAYING
+                val mask=PlaybackState.ACTION_PLAY_PAUSE or (if(playing)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY)
+                val canToggle=((playback?.actions?:0L) and mask)!=0L
+                // [BARU] Prefer real display metadata and fall back to standard session metadata.
+                val track=SmartWidgets.track(c,controller)
+                drawnMedia=controller;compactPlayer=true
+                drawPlayer(canvas,track.title,playing,canToggle,true,mediaProgress(controller),track.artist,track.art)
+            }else{
+                drawStatus(canvas,chosen,true);statusBarVisible=true
+            }
+        }
+        val ids=sampleIds?:if(sampleId!=null)listOf(sampleId) else if(mediaActive&&expandedPlayer)listOf("music")+regular.filter{it!="music"} else regular
+        val pm=c.getSystemService(android.os.PowerManager::class.java)
+        // [BARU] A visible activity tile can acquire its first real sensor reading.
+        steps.update(pm.isInteractive&&((!sample&&interactive&&requested.any{it=="activity"||it=="health"})||
+            (sampleId=="activity"&&LockNotificationService.unlocked(c))))
+        if(ids.isEmpty()){cached=null;lastId="";return 0f}
+        // Parent's existing clock allocation is authoritative. No clock engine change.
+        val top=sampleTop?: (FreeClockLayers.accessoryTop(c,w,h,bottomLimit,false)+dp(8f))
+        // [BARU] Global transparent mode defaults on; classic cards remain selectable.
+        if(!expandedPlayer&&sampleMaterial==null&&sampleShape==null)
+            return transparentGrid(canvas,w,h,top,bottomLimit,bg,ids,sample,interactive,controller,bare)
+        if(bottomLimit-top<dp(48f))return 0f
+        // Group compact cards in threes; keep focus and music controls in their own page.
+        val pages=mutableListOf<List<String>>()
+        val group=mutableListOf<String>()
+        fun flush(){if(group.isNotEmpty()){pages.add(group.toList());group.clear()}}
+        for(key in ids){if(key in listOf("music","focus","glass_rect","glass_inline")){flush();pages.add(listOf(key))}else{group.add(key);if(group.size==3)flush()}};flush()
+        val pageIndex=if(sample)0 else Math.floorMod(page,pages.size)
+        // [BARU] Visible page navigation in addition to the existing swipe gesture.
+        val footer=if(!sample&&interactive&&pages.size>1&&bottomLimit-top>=dp(72f))dp(24f) else 0f
+        val cardLimit=bottomLimit-footer
+        val room=cardLimit-top
+        fun finishPage(bottom:Float):Float{
+            if(bottom<=0f||footer<=0f)return bottom
+            val center=w/2f
+            val y=bottom+footer*0.68f
+            val ink=if(NotificationLooks.light(c))0xff17181c.toInt() else Color.WHITE
+            label(canvas,"‹",center-dp(67f),y,18f,ink,dp(40f),true)
+            label(canvas,"${pageIndex+1} / ${pages.size}",center,y,11f,ink,dp(80f),true)
+            label(canvas,"›",center+dp(67f),y,18f,ink,dp(40f),true)
+            hits.add(RectF(center-dp(94f),bottom,center-dp(40f),bottom+footer) to "widget_prev")
+            hits.add(RectF(center+dp(40f),bottom,center+dp(94f),bottom+footer) to "widget_next")
+            swipeRect.union(RectF(center-dp(94f),bottom,center+dp(94f),bottom+footer))
+            return bottom+footer
+        }
+        val visible=pages[pageIndex];val id=visible.first()
+        if(id!="music"&&id!="focus")return finishPage(compactRow(canvas,w,h,top,cardLimit,bg,visible,sample,interactive,pages.size>1,sampleMaterial,sampleShape))
+        val now=SystemClock.elapsedRealtime()
+        val unlocked=LockNotificationService.unlocked(c)
+        val allowed=DepthStore.prefs(c).getBoolean("smart_music_allowed",false)
+        val privateMedia=StudioV16.privateMedia(c)
+        // [BARU] Invalidate private widget caches immediately on lock or opt-out.
+        if(!sample&&(id!=lastId||unlocked!=lastUnlocked||allowed!=lastMediaAllowed||(id=="music"&&privateMedia!=lastPrivateMedia)||now-lastInfoAt>=1000L)){
+            lastId=id;lastInfoAt=now;lastUnlocked=unlocked;lastMediaAllowed=allowed;lastPrivateMedia=privateMedia;cached=SmartWidgets.info(c,id,if(id=="music")controller else null)
+        }
+        val info=if(sample)StudioExampleData.info(c,id) else cached?:return 0f
+        if(sampleId==null&&!interactive && id in listOf("calendar","reminder","health","music","stack","photo"))return 0f
+        val prefs=DepthStore.prefs(c)
+        val material=sampleMaterial?:SmartWidgets.material(c,id);val shape=sampleShape?:SmartWidgets.shape(c,id) // [BARU] Media follows bulk material too.
+        val light=widgetLight(bg);val ink=widgetInk(bg,if(id=="music")false else light);val muted=if(light&&id!="music")0xff475260.toInt() else 0xffc3ccd8.toInt()
+        val accent=selectedColor(bg,prefs.getInt("smart_accent_$id",if(StudioAppearance.light(c))0xff4268a8.toInt() else 0xffdfc393.toInt()))
+        val complex=id in listOf("music","focus","calendar","reminder","photo","stack")
+        val wanted=when(shape){"Circle"->72f;"Square"->110f;"Capsule"->64f;"Medium"->104f;"Feature"->156f;"Editorial"->184f;else->108f}
+        val height=min(room,dp(if(id=="music")156f else if(id=="focus")108f else wanted))
+        val orbit=LockLayout.current(c)==LockLayout.ORBIT // [BARU]
+        val usable=w-dp(if(orbit)40f else 30f)
+        if(usable<dp(96f))return 0f
+        val width=if(id=="music")usable else if(id=="focus")min(usable,dp(248f)) else if(complex)usable else min(usable,dp(when(shape){"Circle"->72f;"Square"->110f;"Capsule"->168f;"Medium"->180f;"Editorial"->112f;else->1000f}))
+        val r=RectF((w-width)/2,top,(w+width)/2,top+height)
+        val radius=if(shape=="Circle"&&!complex)min(r.width(),r.height())/2 else dp(prefs.getInt("smart_radius_$id",24).coerceIn(8,32).toFloat())
+        surface.draw(canvas,r,material,if(id=="music")dp(if(orbit)14f else 28f) else radius,prefs.getInt("smart_opacity_$id",74).coerceIn(40,100),bg,w,h,false,if(id=="music")false else light)
+        WidgetPhotoStudio.draw(c,canvas,id,r,radius) // [BARU]
+        if(interactive&&pages.size>1)swipeRect.set(r)
+        if(id=="music"&&interactive&&!sample)drawnMedia=controller
+        // [BARU] Keep essential controls usable even in the space left by notifications.
+        if((id=="music"&&height<dp(94f))||(id=="focus"&&height<dp(102f))){
+            val compactState=if(id=="music")playback else null
+            val playing=compactState?.state==PlaybackState.STATE_PLAYING
+            val canPlay=compactState!=null&&compactState.actions and (if(playing)PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE)!=0L
+            // [BARU] Compact music card still exposes Play/Pause and Next.
+            val canNext=compactState!=null&&compactState.actions and PlaybackState.ACTION_SKIP_TO_NEXT!=0L
+            val commands=if(id=="focus")listOf("focus_start" to if(prefs.getLong("smart_focus_end",0L)>System.currentTimeMillis())"Pause" else "Start","focus_reset" to "Reset") else buildList{
+                if(canPlay||sample)add("media_play" to if(playing)"Ⅱ" else "▶")
+                if(canNext||sample)add("media_next" to "|▶")
+            }
+            val controlWidth=if(commands.isEmpty())0f else dp(if(id=="focus")52f else 48f)*commands.size
+            val left=r.left+dp(10f);val maxText=(r.width()-controlWidth-dp(24f)).coerceAtLeast(dp(20f))
+            label(canvas,if(id=="music")"Music" else "Focus",left,r.top+dp(16f),11f,muted,maxText)
+            label(canvas,info.value,left,r.top+dp(39f),15f,ink,maxText)
+            for((i,cmd) in commands.withIndex()){val cell=controlWidth/commands.size;val hit=RectF(r.right-controlWidth+i*cell,r.top,r.right-controlWidth+(i+1)*cell,r.bottom);label(canvas,cmd.second,hit.centerX(),hit.centerY()+dp(5f),13f,ink,cell-dp(4f),true);if(interactive)hits.add(hit to cmd.first)}
+            return finishPage(r.bottom)
+        }
+        if(id=="music"){
+            if(prefs.getBoolean("media_album_tint",true)){
+                p.reset();p.isAntiAlias=true;p.color=tintOf(info.art);canvas.drawRoundRect(r,dp(28f),dp(28f),p)
+            } // [BARU] Preserve text contrast and existing controls.
+            // [BARU] Wide GlassLock-inspired player: actual album art, track, progress and transport.
+            val white=widgetInk(bg,false);val muted=0xffc7cbd5.toInt()
+            val compact=height<dp(132f)
+            val artSize=dp(if(compact)36f else 52f)
+            val art=RectF(r.left+dp(14f),r.top+dp(12f),r.left+dp(14f)+artSize,r.top+dp(12f)+artSize)
+            p.reset();p.isAntiAlias=true;p.isFilterBitmap=true;p.color=0x33ffffff
+            canvas.drawRoundRect(art,dp(10f),dp(10f),p)
+            val image=info.art
+            if(image!=null&&!image.isRecycled){canvas.save();canvas.clipPath(Path().apply{addRoundRect(art,dp(10f),dp(10f),Path.Direction.CW)});val scale=max(art.width()/image.width,art.height()/image.height);val iw=image.width*scale;val ih=image.height*scale;canvas.drawBitmap(image,null,RectF(art.centerX()-iw/2,art.centerY()-ih/2,art.centerX()+iw/2,art.centerY()+ih/2),p);canvas.restore()}
+            else label(canvas,"♪",art.centerX(),art.centerY()+dp(7f),23f,white,art.width(),true)
+            val tx=art.right+dp(12f);val tw=r.right-tx-dp(36f)
+            label(canvas,info.value,tx,art.top+dp(17f),16f,white,tw)
+            label(canvas,info.detail.substringBefore(" · "),tx,art.top+dp(36f),12f,muted,tw)
+            val phase=SystemClock.elapsedRealtime()/170.0
+            // Decorative, not audio amplitude.
+            for(i in 0..4){val hh=dp(4f+13f*kotlin.math.abs(kotlin.math.sin(phase+i*1.3)).toFloat());val x=r.right-dp(29f)+dp(i*4f);p.color=0xaaffffff.toInt();canvas.drawRoundRect(RectF(x,art.centerY()-hh/2,x+dp(2f),art.centerY()+hh/2),dp(1f),dp(1f),p)}
+            val state=playback
+            if(!compact&&info.progress>=0f){
+                val bar=RectF(r.left+dp(15f),r.bottom-dp(65f),r.right-dp(15f),r.bottom-dp(60f))
+                p.color=0x44ffffff;canvas.drawRoundRect(bar,dp(3f),dp(3f),p);p.color=accent
+                canvas.drawRoundRect(RectF(bar.left,bar.top,bar.left+bar.width()*info.progress,bar.bottom),dp(3f),dp(3f),p)
+                label(canvas,info.detail.substringAfter(" · ",""),bar.left,bar.top-dp(5f),10f,muted,bar.width())
+                if(interactive&&state!=null&&state.actions and PlaybackState.ACTION_SEEK_TO!=0L){seekRect.set(bar.left,bar.top-dp(10f),bar.right,bar.bottom+dp(7f));hits.add(RectF(seekRect) to "media_seek")}
+            }
+            if(height>=dp(94f)&&(state!=null||sampleId!=null)){
+                val cmds=listOf(Triple("media_prev","◀|",PlaybackState.ACTION_SKIP_TO_PREVIOUS),Triple("media_play",if(state?.state==PlaybackState.STATE_PLAYING)"Ⅱ" else "▶",if(state?.state==PlaybackState.STATE_PLAYING)PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE),Triple("media_next","|▶",PlaybackState.ACTION_SKIP_TO_NEXT))
+                for((i,cmd) in cmds.withIndex())if(sampleId!=null||(state!=null&&state.actions and cmd.third!=0L)){
+                    val x=r.centerX()+(i-1)*dp(68f);val hit=RectF(x-dp(30f),r.bottom-dp(48f),x+dp(30f),r.bottom)
+                    label(canvas,cmd.second,x,r.bottom-dp(16f),if(i==1)27f else 21f,white,hit.width(),true)
+                    if(interactive)hits.add(hit to cmd.first)
+                }
+            }
+            return finishPage(r.bottom)
+        }
+
+        canvas.save();canvas.clipPath(Path().apply{addRoundRect(r,radius,radius,Path.Direction.CW)})
+        val pad=dp(10f);val inner=r.width()-pad*2
+        if(id=="photo"&&info.art!=null){
+            val b=info.art;val scale=max(r.width()/b.width,r.height()/b.height);val iw=b.width*scale;val ih=b.height*scale
+            p.reset();p.isAntiAlias=true;p.isFilterBitmap=true;canvas.drawBitmap(b,null,RectF(r.centerX()-iw/2,r.centerY()-ih/2,r.centerX()+iw/2,r.centerY()+ih/2),p)
+        }else{
+            val small=height<dp(85f)||width<dp(120f)
+            val title=if(id=="battery")StudioLocale.t(c,"Battery Energy Ring").uppercase(java.util.Locale.getDefault()) else StudioLocale.t(c,info.title).uppercase(java.util.Locale.getDefault())
+            label(canvas,title,r.centerX(),r.top+dp(if(small)14f else 20f),if(small)8f else 10f,muted,inner,true)
+            if(id=="battery"&&info.progress>=0f&&height>=dp(67f)){
+                val rad=min(r.width()*0.31f,r.height()*0.32f);val cy=r.centerY()+dp(2f);val ring=RectF(r.centerX()-rad,cy-rad,r.centerX()+rad,cy+rad)
+                p.reset();p.isAntiAlias=true;p.style=Paint.Style.STROKE;p.strokeWidth=dp(3f);p.color=0x3399aabb;canvas.drawArc(ring,0f,360f,false,p)
+                p.color=when{info.progress<=0.15f->0xfff57373.toInt();info.progress<=0.30f->0xffffbe65.toInt();else->0xff63dba1.toInt()}
+                p.strokeCap=Paint.Cap.ROUND;canvas.drawArc(ring,-90f,360f*info.progress,false,p)
+                label(canvas,info.value,r.centerX(),cy+dp(6f),if(small)17f else 23f,ink,rad*1.8f,true)
+            }else{
+                val controls=id=="music"||id=="focus"
+                val art=if(id=="music")info.art else null
+                val textLeft=if(art!=null&&!small)r.left+dp(57f) else r.left+pad
+                val textWidth=(r.right-pad-textLeft).coerceAtLeast(dp(12f))
+                if(art!=null&&!small){p.reset();p.isAntiAlias=true;p.isFilterBitmap=true;canvas.drawBitmap(art,null,RectF(r.left+pad,r.top+dp(26f),r.left+dp(48f),r.top+dp(64f)),p)}
+                val valueY=r.top+dp(if(small)38f else 45f)
+                label(canvas,info.value,textLeft,valueY,if(small)14f else if(controls)16f else 19f,ink,textWidth)
+                if(!small)label(canvas,info.detail,textLeft,valueY+dp(16f),10f,muted,textWidth)
+                if(info.progress>=0f&&height>=dp(100f)){
+                    val bar=RectF(r.left+pad,r.bottom-dp(if(controls)39f else 13f),r.right-pad,r.bottom-dp(if(controls)35f else 9f))
+                    p.reset();p.isAntiAlias=true;p.color=0x448b95a2;canvas.drawRoundRect(bar,dp(2f),dp(2f),p);p.color=accent;bar.right=bar.left+bar.width()*info.progress;canvas.drawRoundRect(bar,dp(2f),dp(2f),p)
+                }
+                if(controls&&height>=dp(102f)){
+                    val state=if(id=="music")playback else null // [BARU] No session lookup for focus.
+                    val cmds=if(id=="music")listOf("media_prev" to "‹", "media_play" to if(state?.state==PlaybackState.STATE_PLAYING)"Ⅱ" else "▶","media_next" to "›") else listOf("focus_start" to if(DepthStore.prefs(c).getLong("smart_focus_end",0L)>System.currentTimeMillis())"Pause" else "Start","focus_reset" to "Reset")
+                    val active=cmds.filter{(key,_)->if(id!="music")true else when(key){"media_prev"->state!=null&&state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS!=0L;"media_next"->state!=null&&state.actions and PlaybackState.ACTION_SKIP_TO_NEXT!=0L;else->state!=null&&state.actions and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE)!=0L}}
+                    for((i,cmd) in active.withIndex()){
+                        val cell=inner/active.size;val a=RectF(r.left+pad+i*cell,r.bottom-dp(48f),r.left+pad+(i+1)*cell,r.bottom)
+                        label(canvas,cmd.second,a.centerX(),a.bottom-dp(10f),13f,ink,cell-dp(4f),true)
+                        if(interactive)hits.add(a to cmd.first)
+                    }
+                }
+            }
+        }
+        canvas.restore()
+        return finishPage(r.bottom)
+    }
+}

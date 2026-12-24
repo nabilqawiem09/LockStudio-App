@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- [BARU] System locale; English fallback and Malay translation. -->
+    <string name="studio_text_001" formatted="false">Studio</string>
+    <string name="studio_text_002" formatted="false">Jam</string>
+    <string name="studio_text_003" formatted="false">Edit</string>
+    <string name="studio_text_004" formatted="false">Noti</string>
+    <string name="studio_text_005" formatted="false">Sistem</string>
+    <string name="studio_text_006" formatted="false">Widget</string>
+    <string name="studio_text_007" formatted="false">Notifikasi</string>
+    <string name="studio_text_008" formatted="false">Studio wallpaper</string>
+    <string name="studio_text_009" formatted="false">Koleksi jam</string>
+    <string name="studio_text_010" formatted="false">Edit dan animasi</string>
+    <string name="studio_text_011" formatted="false">Notifikasi dan privasi</string>
+    <string name="studio_text_012" formatted="false">Sistem dan kebenaran</string>
+    <string name="studio_text_013" formatted="false">Lockscreen anda,\nidentiti anda.</string>
+    <string name="studio_text_014" formatted="false">Pratonton langsung wallpaper dan gaya jam pilihan.</string>
+    <string name="studio_text_015" formatted="false">Pilih gambar dengan subjek yang jelas.</string>
+    <string name="studio_text_016" formatted="false">Wallpaper AI tersimpan. Laraskan jam atau pilih gambar lain.</string>
+    <string name="studio_text_017" formatted="false">Pilih wallpaper daripada Foto</string>
+    <string name="studio_text_018" formatted="false">Galeri tidak tersedia.</string>
+    <string name="studio_text_019" formatted="false">Customize lockscreen • editor langsung</string>
+    <string name="studio_text_020" formatted="false">Cuba AI semula</string>
+    <string name="studio_text_021" formatted="false">Depth Effect</string>
+    <string name="studio_text_022" formatted="false">Paparkan tarikh</string>
+    <string name="studio_text_023" formatted="false">Adaptive Contour menggunakan ruang di sekeliling subjek yang dikesan. Jika kontur tidak jelas, susunan asal dikekalkan.</string>
+    <string name="studio_text_024" formatted="false">34 rekaan • 20 jam adaptif</string>
+    <string name="studio_text_025" formatted="false">Favorites sahaja</string>
+    <string name="studio_text_026" formatted="false">DIPILIH</string>
+    <string name="studio_text_027" formatted="false">Tekan untuk guna • tekan lama untuk favorite</string>
+    <string name="studio_text_028" formatted="false">Cipta jam sendiri</string>
+    <string name="studio_text_029" formatted="false">Tetapan jam</string>
+    <string name="studio_text_030" formatted="false">Majalah, tandatangan &amp; zon waktu</string>
+    <string name="studio_text_031" formatted="false">Import gambar GIF jam</string>
+    <string name="studio_text_032" formatted="false">Tetapan cuaca</string>
+    <string name="studio_text_033" formatted="false">Preset jam tersimpan</string>
+    <string name="studio_text_034" formatted="false">Kawal bentuk, kedudukan, saiz dan warna secara langsung.</string>
+    <string name="studio_text_035" formatted="false">Auto-Fit gambar baharu</string>
+    <string name="studio_text_036" formatted="false">Auto-Fit wallpaper sekarang</string>
+    <string name="studio_text_037" formatted="false">Regangan dan lengkung bergantung pada bentuk jam. Dial analog kekal bulat; jam kompak tidak diregangkan.</string>
+    <string name="studio_text_038" formatted="false">Regangan tinggi jam</string>
+    <string name="studio_text_039" formatted="false">Lengkung jam • Adaptive Contour</string>
+    <string name="studio_text_040" formatted="false">Saiz jam</string>
+    <string name="studio_text_041" formatted="false">Kedudukan jam Y</string>
+    <string name="studio_text_042" formatted="false">Kedudukan jam X</string>
+    <string name="studio_text_043" formatted="false">Format jam</string>
+    <string name="studio_text_044" formatted="false">Warna jam</string>
+    <string name="studio_text_045" formatted="false">Putih</string>
+    <string name="studio_text_046" formatted="false">Hitam</string>
+    <string name="studio_text_047" formatted="false">Emas</string>
+    <string name="studio_text_048" formatted="false">Biru</string>
+    <string name="studio_text_049" formatted="false">Keselamatan dan pengesahan asli Android.</string>
+    <string name="studio_text_050" formatted="false">Paparan kosmetik di atas skrin kunci. PIN, corak dan biometrik kekal di bawah kawalan Android. Leret ke atas sekurang-kurangnya separuh skrin atau tekan ikon Pengesahan Android untuk meminta buka kunci daripada sistem. Kaedah dan rupa pengesahan ditentukan oleh Pixel.</string>
+    <string name="studio_text_051" formatted="false">Aktifkan LockStudio semasa skrin dikunci</string>
+    <string name="studio_text_052" formatted="false">Tema, animasi dan widget.</string>
+    <string name="studio_text_055" formatted="false">Jam kaca lutsinar</string>
+    <string name="studio_text_056" formatted="false">Tema widget dan pintasan</string>
+    <string name="studio_text_057" formatted="false">Bunyi selepas buka kunci</string>
+    <string name="studio_text_058" formatted="false">Studio bunyi</string>
+    <string name="studio_text_059" formatted="false">Animasi charging</string>
+    <string name="studio_text_063" formatted="false">Studio widget • Koleksi &amp; penyesuaian</string>
+    <string name="studio_text_064" formatted="false">Pilih widget kecil dan leret untuk melihat yang lain. Muzik muncul semasa dimainkan.</string>
+    <string name="studio_text_065" formatted="false">Player lagu automatik ketika dimainkan</string>
+    <string name="studio_text_066" formatted="false">Urus notifikasi lockscreen dan privasi dalam satu tab.</string>
+    <string name="studio_text_067" formatted="false">Tema notifikasi • One UI</string>
+    <string name="studio_text_068" formatted="false">Kad notifikasi interaktif</string>
+    <string name="studio_text_069" formatted="false">Papar kandungan &amp; gambar pada lockscreen</string>
+    <string name="studio_text_070" formatted="false">Jika dihidupkan, orang lain yang melihat skrin boleh membaca notifikasi yang Android benarkan. Kandungan rahsia atau disekat sistem tetap tersembunyi.</string>
+    <string name="studio_text_071" formatted="false">Tetapan Android • Privasi notifikasi</string>
+    <string name="studio_text_072" formatted="false">Tetapan notifikasi tidak tersedia.</string>
+    <string name="studio_text_073" formatted="false">Benarkan Notification Access</string>
+    <string name="studio_text_074" formatted="false">Tekan tindanan untuk kembangkan kumpulan, tekan kad untuk baca penuh, leret untuk semak notifikasi. Native Engine menyokong menaip balasan pada lockscreen; hantar dan buka app memerlukan pengesahan Android. Overlay membuka composer selepas pengesahan.</string>
+    <string name="studio_text_075" formatted="false">Kebenaran Android</string>
+    <string name="studio_text_076" formatted="false">Aktifkan servis dan pintasan yang diperlukan.</string>
+    <string name="studio_text_077" formatted="false">Benarkan kamera untuk lampu suluh</string>
+    <string name="studio_text_078" formatted="false">Kebenaran kamera sudah aktif.</string>
+    <string name="studio_text_079" formatted="false">ON: satu Activity fullscreen dengan pengesahan Keyguard. OFF: Accessibility Overlay asal. Perubahan berlaku selepas kunci skrin semula.</string>
+    <string name="studio_text_080" formatted="false">Aktifkan / buka tetapan Accessibility</string>
+    <string name="studio_text_081" formatted="false">Tetapan Accessibility tidak tersedia.</string>
+    <string name="studio_text_082" formatted="false">Aktifkan perkhidmatan LockStudio Depth, kembali ke sini, hidupkan suis overlay dan kunci telefon. Untuk mengelakkan jam berganda selepas overlay ditutup, gunakan wallpaper sistem biasa.</string>
+    <string name="studio_text_083" formatted="false">Live Wallpaper kekal sebagai pilihan tambahan.</string>
+    <string name="studio_text_084" formatted="false">Gunakan Live Wallpaper (pilihan)</string>
+    <string name="studio_text_085" formatted="false">Pilih Set Wallpaper, kemudian Lock screen jika ditawarkan. Jika tiada, pilih Home and lock screens. Jam lockscreen sistem Android masih boleh muncul di atas wallpaper.</string>
+    <string name="studio_text_086" formatted="false">Accessibility aktif • Lockscreen dihidupkan</string>
+    <string name="studio_text_087" formatted="false">Accessibility aktif • Overlay dimatikan</string>
+    <string name="studio_text_088" formatted="false">Accessibility belum diaktifkan</string>
+    <string name="studio_text_089" formatted="false">Akses diberi • sedang menyambung semula</string>
+    <string name="studio_text_090" formatted="false">Notification Access belum dibenarkan</string>
+    <string name="studio_text_091" formatted="false">AI Auto-Fit sedang membaca bentuk subjek…</string>
+    <string name="studio_text_092" formatted="false">Auto-Fit siap. Kedudukan, regangan dan lengkung boleh dilaras.</string>
+    <string name="studio_text_093" formatted="false">Kontur subjek tidak jelas. Tetapan manual dikekalkan.</string>
+    <string name="studio_text_094" formatted="false">Menyimpan tetapan lockscreen…</string>
+    <string name="studio_text_095" formatted="false">Tetapan tidak dapat disimpan</string>
+    <string name="studio_text_096" formatted="false">Sahkan wallpaper pada pemilih sistem Android.</string>
+    <string name="studio_text_097" formatted="false">Pemilih live wallpaper tidak tersedia pada peranti ini.</string>
+    <string name="studio_text_098" formatted="false">Gagal menyimpan tetapan: </string>
+    <string name="studio_text_099" formatted="false">Membaca gambar…</string>
+    <string name="studio_text_100" formatted="false">Gagal membaca gambar: </string>
+    <string name="studio_text_101" formatted="false">ralat</string>
+    <string name="studio_text_102" formatted="false">AI sedang mengesan subjek. Muat turun model mungkin diperlukan kali pertama…</string>
+    <string name="studio_text_103" formatted="false">Subjek tidak tersedia. Pastikan internet dan Google Play Services aktif, kemudian cuba semula.</string>
+    <string name="studio_text_104" formatted="false">AI belum berjaya. Semak Google Play Services dan internet, kemudian cuba semula. </string>
+    <string name="studio_text_105" formatted="false">AI tidak tersedia: </string>
+    <string name="studio_text_106" formatted="false">Menyimpan wallpaper…</string>
+    <string name="studio_text_107" formatted="false">Depth Effect dan Auto-Fit siap. Laraskan jam jika perlu.</string>
+    <string name="studio_text_108" formatted="false">Depth Effect siap. Tetapan manual dikekalkan.</string>
+    <string name="studio_text_109" formatted="false">Gagal menyimpan: </string>
+    <string name="studio_text_110" formatted="false">Pratonton Studio</string>
+    <string name="studio_text_111" formatted="false">Koleksi jam</string>
+    <string name="studio_text_112" formatted="false">Pelarasan halus</string>
+    <string name="studio_text_113" formatted="false">Kesan &amp; pintasan</string>
+    <string name="studio_text_114" formatted="false">Guna pada sistem</string>
+    <string name="studio_text_115" formatted="false">Semua</string>
+    <string name="studio_text_116" formatted="false">Gelap</string>
+    <string name="studio_text_117" formatted="false">Cerah</string>
+    <string name="studio_text_118" formatted="false">Auto</string>
+    <string name="studio_text_119" formatted="false">Sistem</string>
+    <string name="studio_text_120" formatted="false">Koleksi widget</string>
+    <string name="studio_text_121" formatted="false">Pratonton dengan data contoh</string>
+    <string name="studio_text_122" formatted="false">Pratonton langsung</string>
+    <string name="studio_text_123" formatted="false">Besarkan pratonton</string>
+    <string name="studio_text_124" formatted="false">Sorok pratonton</string>
+    <string name="studio_text_125" formatted="false">Papar pratonton</string>
+    <string name="studio_text_126" formatted="false">Notifikasi contoh</string>
+    <string name="studio_text_127" formatted="false">Mesej contoh • bukan notifikasi sebenar</string>
+    <string name="studio_text_128" formatted="false">Contoh • lagu dimainkan</string>
+    <string name="studio_text_129" formatted="false">Tambah widget</string>
+    <string name="studio_text_130" formatted="false">Buang widget</string>
+    <string name="studio_text_131" formatted="false">Dipilih</string>
+    <string name="studio_text_132" formatted="false">Tekan contoh untuk tambah atau buang. Muzik hanya muncul semasa dimainkan selepas kebenaran.</string>
+    <string name="studio_text_133" formatted="false">Galeri dan rupa widget</string>
+    <string name="studio_text_134" formatted="false">Studio widget</string>
+    <string name="studio_text_135" formatted="false">Pilih widget</string>
+    <string name="studio_text_136" formatted="false">Pilih / sorok widget</string>
+    <string name="studio_text_137" formatted="false">Susun widget</string>
+    <string name="studio_text_138" formatted="false">Alih widget ke pertama</string>
+    <string name="studio_text_139" formatted="false">Bentuk / material / warna</string>
+    <string name="studio_text_140" formatted="false">Bentuk</string>
+    <string name="studio_text_141" formatted="false">Material</string>
+    <string name="studio_text_142" formatted="false">Ketelusan</string>
+    <string name="studio_text_143" formatted="false">Aksen</string>
+    <string name="studio_text_144" formatted="false">Jejari bucu</string>
+    <string name="studio_text_145" formatted="false">Guna</string>
+    <string name="studio_text_146" formatted="false">Selesai</string>
+    <string name="studio_text_147" formatted="false">Selesai</string>
+    <string name="studio_text_148" formatted="false">Papar player automatik ketika lagu dimainkan</string>
+    <string name="studio_text_149" formatted="false">Tetapan cuaca / segar semula</string>
+    <string name="studio_text_150" formatted="false">Kebenaran kalendar</string>
+    <string name="studio_text_151" formatted="false">Kebenaran sensor langkah</string>
+    <string name="studio_text_152" formatted="false">Import gambar tempatan</string>
+    <string name="studio_text_153" formatted="false">Peringatan</string>
+    <string name="studio_text_154" formatted="false">Buka alarm sistem</string>
+    <string name="studio_text_155" formatted="false">Tempoh fokus</string>
+    <string name="studio_text_156" formatted="false">Minit</string>
+    <string name="studio_text_157" formatted="false">Zon waktu dunia</string>
+    <string name="studio_text_158" formatted="false">Solat • jadual manual disahkan</string>
+    <string name="studio_text_159" formatted="false">Tandatangan</string>
+    <string name="studio_text_160" formatted="false">Kira detik</string>
+    <string name="studio_text_161" formatted="false">Mula kira detik</string>
+    <string name="studio_text_162" formatted="false">Mula</string>
+    <string name="studio_text_163" formatted="false">Simpan</string>
+    <string name="studio_text_164" formatted="false">Batal</string>
+    <string name="studio_text_165" formatted="false">Tema notifikasi</string>
+    <string name="studio_text_166" formatted="false">Kumpulkan ikut aplikasi</string>
+    <string name="studio_text_167" formatted="false">Rupa notifikasi</string>
+    <string name="studio_text_168" formatted="false">SESUAIKAN LOCKSCREEN</string>
+    <string name="studio_text_169" formatted="false">Koleksi jam</string>
+    <string name="studio_text_170" formatted="false">Tema</string>
+    <string name="studio_text_171" formatted="false">Tema lockscreen</string>
+    <string name="studio_text_172" formatted="false">Saiz</string>
+    <string name="studio_text_173" formatted="false">Seret jam untuk ubah posisi • perubahan disimpan langsung</string>
+    <string name="studio_text_174" formatted="false">Lanjutan</string>
+    <string name="studio_text_175" formatted="false">Preset</string>
+    <string name="studio_text_176" formatted="false">Cuaca</string>
+    <string name="studio_text_177" formatted="false">Undur</string>
+    <string name="studio_text_178" formatted="false">Ulang</string>
+    <string name="studio_text_179" formatted="false">Bunyi</string>
+    <string name="studio_text_180" formatted="false">Lapisan</string>
+    <string name="studio_text_181" formatted="false">Tambah lapisan</string>
+    <string name="studio_text_182" formatted="false">Cuaca</string>
+    <string name="studio_text_183" formatted="false">Lingkaran Bateri</string>
+    <string name="studio_text_184" formatted="false">Lingkaran Aktiviti</string>
+    <string name="studio_text_185" formatted="false">Kalendar Pintar</string>
+    <string name="studio_text_186" formatted="false">Muzik Premium</string>
+    <string name="studio_text_187" formatted="false">Fokus &amp; Produktiviti</string>
+    <string name="studio_text_188" formatted="false">Ringkasan Kesihatan</string>
+    <string name="studio_text_189" formatted="false">Memori Foto</string>
+    <string name="studio_text_190" formatted="false">Peringatan Pintar</string>
+    <string name="studio_text_191" formatted="false">Alarm Pintar</string>
+    <string name="studio_text_192" formatted="false">Jam Dunia</string>
+    <string name="studio_text_193" formatted="false">Maklumat Peranti</string>
+    <string name="studio_text_194" formatted="false">Waktu Solat</string>
+    <string name="studio_text_195" formatted="false">Ramalan Cuaca</string>
+    <string name="studio_text_196" formatted="false">Sambungan</string>
+    <string name="studio_text_197" formatted="false">Tindanan Pintar</string>
+    <string name="studio_text_198" formatted="false">Tarikh (asal)</string>
+    <string name="studio_text_199" formatted="false">Balas</string>
+    <string name="studio_text_200" formatted="false">Buka</string>
+    <string name="studio_text_201" formatted="false">Lihat semua</string>
+    <string name="studio_text_202" formatted="false">Notifikasi dilindungi</string>
+    <string name="studio_text_203" formatted="false">Tekan untuk baca</string>
+    <string name="studio_text_204" formatted="false">Tekan Buka untuk lihat dalam aplikasi.</string>
+    <string name="studio_text_205" formatted="false">NOTIFIKASI</string>
+    <string name="studio_text_206" formatted="false">Tunjuk kurang</string>
+    <string name="studio_text_207" formatted="false">Sekarang</string>
+    <string name="studio_text_208" formatted="false">Pengesahan Android</string>
+    <string name="studio_text_209" formatted="false">Bulat</string>
+    <string name="studio_text_210" formatted="false">Segi empat</string>
+    <string name="studio_text_211" formatted="false">Kapsul</string>
+    <string name="studio_text_212" formatted="false">Sederhana</string>
+    <string name="studio_text_213" formatted="false">Lebar</string>
+    <string name="studio_text_214" formatted="false">Besar</string>
+    <string name="studio_text_215" formatted="false">Editorial</string>
+    <string name="studio_text_216" formatted="false">Tindanan</string>
+    <string name="studio_text_217" formatted="false">Contoh</string>
+    <string name="studio_text_218" formatted="false">Dimainkan</string>
+    <string name="studio_text_219" formatted="false">Mengecas</string>
+    <string name="studio_text_220" formatted="false">Tiada media dikongsi</string>
+    <string name="studio_text_221" formatted="false">Tidak tersedia</string>
+    <string name="studio_text_222" formatted="false">Cuaca tidak tersedia</string>
+    <string name="studio_text_223" formatted="false">Health Connect belum disambung</string>
+    <string name="studio_text_224" formatted="false">Import foto</string>
+    <string name="studio_text_225" formatted="false">Tiada alarm</string>
+    <string name="studio_text_226" formatted="false">Tetap semula</string>
+    <string name="studio_text_227" formatted="false">Jeda</string>
+</resources>

@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-feature android:name="android.software.live_wallpaper" android:required="true" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <!-- [BARU] Bank Shield: watch the foreground app and genuinely toggle our own
+         accessibility service so banking apps that refuse any accessibility can open.
+         WRITE_SECURE_SETTINGS is granted once by the user via adb / wireless debugging. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- [BARU] Recover only after credential-protected storage is unlocked. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- [BARU] Optional permission for explicit notification animation tests. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- [BARU] User-confirmed in-app APK updates only. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- [BARU] Optional user-granted widget data access. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- [BARU] Optional approximate location for automatic weather; no background location. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- [BARU] Runtime opt-in for flashlight only; external camera opens after unlock. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+    <!-- [BARU] Discover normal launchable app labels/icons without QUERY_ALL_PACKAGES. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+    <application android:label="@string/app_name"
+        android:icon="@android:drawable/ic_menu_gallery"
+        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:allowBackup="false" android:supportsRtl="true">
+        <!-- [BARU] System boot/package broadcasts only; no pre-PIN overlay. -->
+        <receiver android:name=".BootRecoveryReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <provider android:name=".UpdateApkProvider"
+            android:authorities="com.lockstudio.depth.updates"
+            android:exported="false" android:grantUriPermissions="true" />
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="subject_segment" />
+        <activity android:name=".MainActivity" android:exported="true"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:configChanges="orientation|screenSize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- [BARU] Editor never appears above a locked device. -->
+        <activity android:name=".StudioEditorActivity" android:exported="false"
+            android:theme="@style/Theme.LockStudio.Premium" android:showWhenLocked="false" />
+        <!-- [BARU] GlassLock-inspired fullscreen visual Activity; no launcher entry. -->
+        <activity android:name=".NativeLockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.lockstudio.depth.native"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:showWhenLocked="true"
+            android:turnScreenOn="false"
+            android:theme="@style/Theme.LockStudio.NativeLock" />
+        <!-- [BARU] Internal, user-initiated bridge to Android's native keyguard. -->
+        <activity android:name=".KeyguardUnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.lockstudio.depth.keyguard"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@style/Theme.LockStudio.KeyguardHandoff" />
+        <!-- [BARU] Explicitly enabled by the user in Android Accessibility settings. -->
+        <service android:name=".LockscreenAccessibilityService"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:label="@string/accessibility_service_name">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+        <!-- [BARU] Notification content is shown only in an unlocked Activity. -->
+        <activity android:name=".NotificationCenterActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.lockstudio.depth.notifications"
+            android:showWhenLocked="false" />
+        <!-- [BARU] User explicitly grants Notification Access in Android settings. -->
+        <service android:name=".LockNotificationService"
+            android:exported="true"
+            android:label="LockStudio notification summaries"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <service android:name=".DepthWallpaperService" android:exported="true"
+            android:permission="android.permission.BIND_WALLPAPER"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data android:name="android.service.wallpaper"
+                android:resource="@xml/wallpaper" />
+        </service>
+        <!-- [BARU] Bank Shield foreground watcher and its settings screen. -->
+        <service android:name=".BankShieldService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps LockStudio's own accessibility service off while the user's banking apps are open, then restores it." />
+        </service>
+        <activity android:name=".BankShieldActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:configChanges="orientation|screenSize" />
+    </application>
+</manifest>

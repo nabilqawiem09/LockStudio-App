@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LockStudio Depth</string>
+    <string name="wallpaper_description">Live wallpaper with AI subject depth and a digital clock.</string>
+    <!-- [BARU] Accessibility service labels and user disclosure. -->
+    <string name="accessibility_service_name">LockStudio Depth Overlay</string>
+    <string name="accessibility_service_description">Optional decorative lock screen with a native Activity mode and an overlay mode. Draws your saved image and clock while Android keyguard is showing. Swipe upward at least half the screen or use the labeled Android authentication shortcut to request native keyguard dismissal. An accessibility dismiss action is also available. The system handles all authentication. No screen content or credentials are read.</string>
+    <!-- [BARU] Explicitly distinguish the shortcut from the real fingerprint sensor. -->
+    <string name="auth_shortcut_label">Android authentication</string>
+    <string name="auth_overlay_hint">LockStudio decorative wallpaper. Swipe up or activate Android authentication. The icon is a shortcut, not a fingerprint reader.</string>
+</resources>

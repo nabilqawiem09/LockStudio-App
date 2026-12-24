@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- [BARU] System Malay localization. -->
+    <string name="app_name">LockStudio Depth</string>
+    <string name="wallpaper_description">Wallpaper hidup dengan kesan depth subjek AI dan jam digital.</string>
+    <string name="accessibility_service_name">LockStudio Depth Overlay</string>
+    <string name="accessibility_service_description">Skrin kunci kosmetik pilihan dengan mod Activity dan overlay. Leret ke atas separuh skrin atau tekan pintasan pengesahan Android. Sistem mengendalikan semua pengesahan. Kandungan skrin dan kelayakan tidak dibaca.</string>
+    <string name="auth_shortcut_label">Pengesahan Android</string>
+    <string name="auth_overlay_hint">Wallpaper hiasan LockStudio. Leret ke atas atau aktifkan pengesahan Android. Ikon ialah pintasan, bukan pembaca cap jari.</string>
+</resources>

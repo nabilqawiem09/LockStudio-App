@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- [BARU] Obsidian and champagne for the settings dashboard only. -->
+    <style name="Theme.LockStudio.Premium" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0B0D12</item>
+        <item name="android:statusBarColor">#0B0D12</item>
+        <item name="android:navigationBarColor">#0B0D12</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">#DFC393</item>
+        <item name="android:colorControlActivated">#DFC393</item>
+        <item name="android:colorControlNormal">#68717E</item>
+        <item name="android:textColorPrimary">#F5F2EB</item>
+        <item name="android:textColorSecondary">#B4B8C2</item>
+        <item name="android:windowNoTitle">true</item>
+        <!-- [BARU] All dashboard and clock-editor subdialogs share one palette. -->
+        <item name="android:alertDialogTheme">@style/Theme.LockStudio.SettingsDialog</item>
+        <item name="android:colorButtonNormal">#242730</item>
+    </style>
+    <style name="Theme.LockStudio.SettingsDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/studio_dialog_surface</item>
+        <item name="android:colorBackground">#14161C</item>
+        <item name="android:colorBackgroundFloating">#14161C</item>
+        <item name="android:colorAccent">#DFC393</item>
+        <item name="android:colorControlActivated">#DFC393</item>
+        <item name="android:colorControlNormal">#A1A6B1</item>
+        <item name="android:colorButtonNormal">#242730</item>
+        <item name="android:textColorPrimary">#F5F2EB</item>
+        <item name="android:textColorSecondary">#B4B8C2</item>
+        <item name="android:windowMinWidthMajor">68%</item>
+        <item name="android:windowMinWidthMinor">94%</item>
+        <item name="android:backgroundDimAmount">0.55</item>
+    </style>
+</resources>

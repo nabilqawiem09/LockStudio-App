@@ -1,0 +1,112 @@
+package com.lockstudio.depth
+
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import android.os.UserManager
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.view.accessibility.AccessibilityManager
+
+// [BARU] Standard Android post-unlock recovery. No root, Shizuku, ADB,
+// foreground watchdog, permission modification or background Activity launch.
+class BootRecoveryReceiver:BroadcastReceiver(){
+    override fun onReceive(context:Context,intent:Intent){
+        if(intent.action!=Intent.ACTION_BOOT_COMPLETED&&intent.action!=Intent.ACTION_MY_PACKAGE_REPLACED)return
+        BootRecovery.recover(context,recordEvent=true)
+        // [BARU] Restart the Bank Shield watcher and restore any paused accessibility.
+        runCatching{ BankShield.onBoot(context) }
+    }
+}
+
+internal object BootRecovery{
+    private var lastAttempt=-30000L
+    private val recoveryHandler=android.os.Handler(android.os.Looper.getMainLooper())
+    private val retryToken=Any() // [BARU] Bounded retries, not a permanent watchdog.
+    private fun storageReady(c:Context)=runCatching{
+        c.getSystemService(UserManager::class.java).isUserUnlocked
+    }.getOrDefault(false)
+    private fun accessEnabled(c:Context)=runCatching{
+        c.getSystemService(AccessibilityManager::class.java)
+            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .any{val i=it.resolveInfo.serviceInfo
+                i.packageName==c.packageName&&i.name==LockscreenAccessibilityService::class.java.name}
+    }.getOrDefault(false)
+    private fun notificationGranted(c:Context)=runCatching{
+        c.getSystemService(NotificationManager::class.java)
+            .isNotificationListenerAccessGranted(ComponentName(c,LockNotificationService::class.java))
+    }.getOrDefault(false)
+
+    // [BARU] Android itself binds enabled accessibility and wallpaper services.
+    // Only the documented notification-listener rebind API is callable by this app.
+    @Synchronized fun recover(context:Context,recordEvent:Boolean=false,manual:Boolean=false){
+        val c=context.applicationContext
+        if(!storageReady(c))return
+        val p=DepthStore.prefs(c)
+        if(!manual&&!p.getBoolean("boot_recovery_enabled",true))return
+        if(recordEvent)p.edit().putLong("boot_recovery_last_event",System.currentTimeMillis()).apply()
+        if(!notificationGranted(c)||LockNotificationService.connected)return
+        val now=SystemClock.elapsedRealtime()
+        if(now-lastAttempt<15000L)return
+        lastAttempt=now
+        runCatching{NotificationListenerService.requestRebind(ComponentName(c,LockNotificationService::class.java))}
+    }
+
+    // [BARU] Retry only documented notification rebind after a disconnection.
+    // Every retry checks user permission, preference and current connection.
+    fun notificationDisconnected(context:Context){
+        val c=context.applicationContext
+        recoveryHandler.removeCallbacksAndMessages(retryToken)
+        recover(c)
+        for(delay in longArrayOf(16000L,32000L)){
+            recoveryHandler.postAtTime({recover(c)},retryToken,SystemClock.uptimeMillis()+delay)
+        }
+    }
+    fun notificationConnected(){recoveryHandler.removeCallbacksAndMessages(retryToken)}
+
+    fun show(a:Activity){
+        val ms=StudioLocale.ms(a)
+        fun t(m:String,e:String)=if(ms)m else e
+        if(!storageReady(a))return
+        recover(a,manual=true)
+        val p=DepthStore.prefs(a)
+        val access=accessEnabled(a)
+        val notification=notificationGranted(a)
+        val text=buildString{
+            append(t("Pemulihan automatik: ","Automatic recovery: "))
+            append(if(p.getBoolean("boot_recovery_enabled",true))t("Aktif","On")else t("Mati","Off"))
+            append("\n\nAccessibility: ")
+            append(when{
+                !access->t("Kebenaran belum diberikan","Permission not granted")
+                !LockscreenAccessibilityService.recoveryConnected->t("Dibenarkan, servis belum bersambung","Granted, service not connected")
+                !p.getBoolean("overlay_enabled",false)->t("Bersambung, lockscreen dimatikan","Connected, lockscreen disabled")
+                else->t("Bersambung","Connected")
+            })
+            append("\nNotification Access: ")
+            append(when{
+                !notification->t("Kebenaran belum diberikan","Permission not granted")
+                LockNotificationService.connected->t("Bersambung","Connected")
+                else->t("Dibenarkan, menunggu sambungan","Granted, awaiting connection")
+            })
+            append("\nWallpaper: ")
+            append(if(DepthStore.hasArtwork(a))t("Fail tersimpan dikesan","Saved files detected")else t("Belum dipilih","Not selected"))
+            val at=p.getLong("boot_recovery_last_event",0L)
+            if(at>0L){
+                append("\n");append(t("Isyarat boot / update terakhir: ","Last boot / update signal: "))
+                append(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at)))
+            }
+            append("\n\n");append(t("Selepas restart, masukkan PIN Android dahulu. Kunci dan hidupkan skrin semula. Jika Accessibility tidak bersambung, semak kebenaran dalam tetapan Android. LockStudio tidak boleh mengaktifkan kebenaran sendiri.",
+                "After restart, enter the Android PIN first. Turn the screen off and on again. If Accessibility is not connected, check Android settings. LockStudio cannot grant its own permissions."))
+        }
+        AlertDialog.Builder(a).setTitle(t("Pemulihan servis","Service recovery")).setMessage(text)
+            .setPositiveButton(t("Accessibility","Accessibility")){_,_->runCatching{a.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))}}
+            .setNeutralButton("Notification Access"){_,_->runCatching{a.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}}
+            .setNegativeButton(android.R.string.ok,null).show()
+    }
+}

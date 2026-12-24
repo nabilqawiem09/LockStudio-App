@@ -1,0 +1,754 @@
+package com.lockstudio.depth
+
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.media.AudioManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
+import java.lang.ref.WeakReference
+import kotlin.math.abs
+
+// [BARU] GlassLock-inspired lifecycle: one user-enabled decorative activity
+// per actual screen-off cycle. All session access is on the main thread.
+internal object NativeLockSession {
+    var token = 0L
+        private set
+    var layers: DepthStore.Layers? = null
+    var consumed = true
+        private set
+    // [BARU] A phone call interrupts the visual session without unlocking Android.
+    var waitingForCallEnd = false
+        private set
+    // [BARU] One extra relaunch if the closing call screen displaces the first one.
+    private var recoveredAt = 0L
+    private var retried = false
+    var retryFrom = 0L
+        private set
+    private var active: WeakReference<NativeLockActivity>? = null
+
+    fun arm(): Long {
+        clear()
+        token = SystemClock.elapsedRealtimeNanos()
+        consumed = false
+        return token
+    }
+
+    fun valid(id: Long): Boolean = id != 0L && id == token && !consumed
+
+    fun hasActivity(): Boolean = active?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
+
+    fun attach(id: Long, activity: NativeLockActivity): Boolean {
+        if (!valid(id) || (hasActivity() && active?.get() !== activity)) return false
+        active = WeakReference(activity)
+        return true
+    }
+
+    fun release(activity: NativeLockActivity) {
+        if (active?.get() !== activity) return
+        active = null
+        consumed = true
+        waitingForCallEnd = false
+        layers = null
+    }
+
+    // [BARU] Preserve only a valid session interrupted by call audio.
+    fun markCallInterrupted() {
+        if (consumed || token == 0L) return
+        val current = active?.get()
+        if (current != null) {
+            current.yieldForCall()
+        } else {
+            waitingForCallEnd = true
+        }
+    }
+
+    fun detachForCall(activity: NativeLockActivity): Boolean {
+        if (active?.get() !== activity || consumed) return false
+        active = null
+        waitingForCallEnd = true
+        return true
+    }
+
+    fun takeCallRecovery(): Boolean {
+        if (consumed || !waitingForCallEnd || hasActivity()) return false
+        waitingForCallEnd = false
+        retryFrom = 0L
+        recoveredAt = SystemClock.elapsedRealtime()
+        return true
+    }
+
+    // [BARU] True once per lock cycle, and only right after a call recovery.
+    fun displacedAfterCall(): Boolean =
+        !retried && CallRecoveryPolicy.earlyStop(recoveredAt, SystemClock.elapsedRealtime())
+
+    fun retryAfterCall() {
+        retried = true
+        retryFrom = SystemClock.elapsedRealtime()
+    }
+
+    fun clear() {
+        recoveredAt = 0L
+        retried = false
+        retryFrom = 0L
+        val previous = active?.get()
+        active = null
+        consumed = true
+        token = 0L
+        waitingForCallEnd = false
+        layers = null
+        previous?.closeWithoutUnlock()
+    }
+
+    fun userPresent() {
+        val current = active?.get()
+        if (current != null) current.checkSystemState()
+        else clear()
+    }
+
+    // Best-effort call guard, without READ_PHONE_STATE or access to call data.
+    fun callActive(context: Context): Boolean = try {
+        CallRecoveryPolicy.active(context.getSystemService(AudioManager::class.java).mode)
+    } catch (_: Exception) {
+        false
+    }
+}
+
+// [BARU] One full-bleed artwork Activity above keyguard, as in GlassLock.
+// No custom credentials, no credential collection and no app-level biometric prompt.
+class NativeLockActivity : Activity() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { DepthStore.prefs(this) }
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
+    private val power by lazy { getSystemService(PowerManager::class.java) }
+    private val renderer = DepthRenderer()
+    private var artwork: DepthStore.Layers? = null
+    private var drawing: View? = null
+    private var sessionId = 0L
+    private var requesting = false
+    private var requestNumber = 0
+    private var finished = false
+    private var registered = false
+    // [BARU] A call Activity may appear just before the audio mode changes.
+    private var resumed = false
+    private var displacedAfterCall = false // [BARU]
+    private val checkStopped = Runnable {
+        if (!resumed && !finished && !requesting && power.isInteractive) {
+            if (NativeLockSession.callActive(this)) yieldForCall()
+            else if (displacedAfterCall) { NativeLockSession.retryAfterCall(); yieldForCall() }
+            else closeWithoutUnlock()
+        }
+    }
+    private val tick = object : Runnable {
+        override fun run() {
+            checkSystemState()
+            if (!finished && power.isInteractive) {
+                // [BARU] Check actual unlock sooner during authentication without
+                // redrawing the covered decorative UI at every state poll.
+                // [BARU] Do not redraw hidden native chrome during other system UI.
+                if(!requesting&&resumed&&drawing?.isShown==true)drawing?.invalidate()
+                handler.postDelayed(this, if(requesting)100L else 300L)
+            }
+        }
+    }
+
+    private val screenEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> closeWithoutUnlock()
+                Intent.ACTION_SCREEN_ON -> { (drawing as? MultiStyleDepthClockView)?.restartWakeMotion();beginTick() } // [BARU] Actual wake broadcast.
+                Intent.ACTION_USER_PRESENT -> checkSystemState()
+            }
+        }
+    }
+    private val settingsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "overlay_enabled" || key == "native_engine") {
+            if (!enabled()) closeWithoutUnlock()
+        } else {if(key=="allow_screenshots")applyScreenshotPolicy();drawing?.invalidate()}
+    }
+
+    private fun enabled() = prefs.getBoolean("overlay_enabled", false) &&
+        prefs.getBoolean("native_engine", true)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        sessionId = intent.getLongExtra("lock_session", 0L)
+        if (!enabled() || !keyguard.isKeyguardLocked ||
+            !NativeLockSession.attach(sessionId, this)) {
+            closeWithoutUnlock()
+            return
+        }
+        // [BARU] A call can start while the pending Activity launch is arriving.
+        if (NativeLockSession.callActive(this)) {
+            yieldForCall()
+            return
+        }
+        artwork = NativeLockSession.layers
+        if (artwork == null) {
+            closeWithoutUnlock()
+            return
+        }
+
+        setShowWhenLocked(true)
+        setTurnScreenOn(false)
+        configureWindow()
+        buildContent()
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(screenEvents, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                registerReceiver(screenEvents, filter)
+            }
+            registered = true
+            prefs.registerOnSharedPreferenceChangeListener(settingsListener)
+        } catch (error: Exception) {
+            Log.w("LockStudioNative", "Cannot observe lock cycle", error)
+            closeWithoutUnlock()
+        }
+    }
+
+    // [BARU] Do not modify the actual Android keyguard or authentication dialogs.
+    private fun applyScreenshotPolicy(){
+        if(prefs.getBoolean("allow_screenshots",true))window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+    @Suppress("DEPRECATION")
+    private fun configureWindow() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+        applyScreenshotPolicy()
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.apply {
+                // Preserve system status indicators; hide only navigation chrome.
+                show(WindowInsets.Type.statusBars())
+                hide(WindowInsets.Type.navigationBars())
+                setSystemBarsAppearance(0,
+                    WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
+                systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
+    }
+
+    private fun buildContent() {
+        val root = FrameLayout(this).apply {
+            setPadding(0, 0, 0, 0)
+            clipChildren = false
+            fitsSystemWindows = false
+        }
+        // [BARU] Shared glass chrome, including real torch state.
+        val chrome = GlassLockChrome(this)
+        // [BARU] Shared depth-clock view underneath the existing chrome.
+        val view = object : MultiStyleDepthClockView(this@NativeLockActivity) {
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                chrome.draw(canvas, this, !requesting)
+            }
+
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                chrome.attach(this)
+            }
+
+            override fun onDetachedFromWindow() {
+                chrome.detach()
+                super.onDetachedFromWindow()
+            }
+
+            override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(info)
+                info.isClickable = true
+                info.isDismissable = true
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction(
+                    AccessibilityNodeInfo.ACTION_CLICK, getString(R.string.auth_shortcut_label)))
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS)
+                // [BARU] Announce the actual chosen shortcut on either side.
+                if(LockShortcutPolicy.visible(chrome.shortcut(true)))info.addAction(AccessibilityNodeInfo.AccessibilityAction(0x01020001,LockShortcutPicker.label(this@NativeLockActivity,chrome.shortcut(true))))
+                if(LockShortcutPolicy.visible(chrome.shortcut(false)))info.addAction(AccessibilityNodeInfo.AccessibilityAction(0x01020002,LockShortcutPicker.label(this@NativeLockActivity,chrome.shortcut(false))))
+                info.addAction(AccessibilityNodeInfo.AccessibilityAction(0x01020003, if(StudioLocale.ms(this@NativeLockActivity))"Notifikasi selepas pengesahan" else "Notifications after authentication"))
+            }
+
+            override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+                when (action) {
+                    AccessibilityNodeInfo.ACTION_CLICK -> requestUnlock()
+                    AccessibilityNodeInfo.ACTION_DISMISS -> closeWithoutUnlock()
+                    0x01020001,0x01020002 -> if(!requesting){ // [BARU]
+                        val id=chrome.shortcut(action==0x01020001)
+                        if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
+                        else if(LockShortcutPolicy.visible(id))requestUnlock(cameraAfterUnlock=true,shortcutAfterUnlock=id)
+                    }
+                    0x01020003 -> requestUnlock(notificationsAfterUnlock = true)
+                    else -> return super.performAccessibilityAction(action, arguments)
+                }
+                return true
+            }
+
+            override fun performClick(): Boolean {
+                super.performClick()
+                requestUnlock()
+                return true
+            }
+        }.apply {
+            layerProvider = { artwork }
+            allowAlbumBackdrop=true // [BARU] Live lockscreen only.
+            fitsSystemWindows = false
+            contentDescription = getString(R.string.auth_overlay_hint)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        root.addView(view, FrameLayout.LayoutParams(-1, -1))
+        drawing = view
+        var downX = 0f
+        var downY = 0f
+        var pointer = MotionEvent.INVALID_POINTER_ID
+        var dragging = false
+        var tappedShortcut = GlassLockChrome.Action.NONE
+        var tappedCardKey: String? = null
+        var downAt = 0L
+        var beganOnWallpaper = false
+        // [BARU] Gesture routing keeps notification scrolling separate from unlocking.
+        var contentGesture=0
+        var contentMoved=false
+        var lastContentY=0f
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        fun reset() {
+            chrome.cancelNotificationGesture()
+            contentGesture=0;contentMoved=false
+            pointer = MotionEvent.INVALID_POINTER_ID
+            dragging = false
+            tappedShortcut = GlassLockChrome.Action.NONE
+            view.animate().cancel()
+            view.animate().translationY(0f).setDuration(220L)
+                .setInterpolator(DecelerateInterpolator()).start()
+        }
+        root.setOnTouchListener { _, event ->
+            if (requesting || finished) {
+                true
+            } else {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        view.animate().cancel()
+                        view.translationY = 0f
+                        pointer = event.getPointerId(0)
+                        downX = event.rawX
+                        downY = event.rawY
+                        dragging = false
+                        tappedShortcut = chrome.hit(event.x, event.y)
+                        if (tappedShortcut == GlassLockChrome.Action.AUTH) chrome.pressFingerprint()
+                        tappedCardKey = chrome.cardKey(event.x, event.y)
+                        downAt = android.os.SystemClock.uptimeMillis()
+                        contentGesture=chrome.contentGesture(event.x,event.y)
+                        contentMoved=false;lastContentY=event.rawY
+                        beganOnWallpaper = tappedShortcut == GlassLockChrome.Action.NONE && contentGesture==0
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if(contentGesture!=0 && event.pointerCount==1 && event.getPointerId(0)==pointer) {
+                            if(abs(event.rawY-downY)>slop||abs(event.rawX-downX)>slop)contentMoved=true
+                            if(contentMoved&&contentGesture==3)chrome.scrollContent(event.rawY-lastContentY)
+                            if(contentMoved&&contentGesture==1)chrome.moveNotificationSwipe(event.rawX-downX,event.rawY-downY)
+                            lastContentY=event.rawY
+                            return@setOnTouchListener true
+                        }
+                        if (event.pointerCount != 1 || event.getPointerId(0) != pointer) reset()
+                        else {
+                            val up = downY - event.rawY
+                            val dx = abs(event.rawX - downX)
+                            val reach = chrome.tapReach(tappedShortcut, slop)
+                            if (abs(up) > reach || dx > reach) tappedShortcut = GlassLockChrome.Action.NONE
+                            if (!dragging && up > reach && up > dx) { dragging = true; StudioSound.play(this, "swipe") }
+                            // Keep the backdrop covering the window while dragging.
+                            // Reveal the native credential UI only through Android.
+                            if (dragging) view.translationY =
+                                -up.coerceIn(0f, root.height.toFloat()) * 0.12f
+                        }
+                        true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        chrome.releaseNotificationPress()
+                        if(contentGesture!=0&&contentMoved&&pointer!=MotionEvent.INVALID_POINTER_ID){
+                            chrome.finishSwipe(contentGesture,event.rawX-downX,event.rawY-downY)
+                            contentGesture=0;reset();return@setOnTouchListener true
+                        }
+                        val validSwipe = pointer != MotionEvent.INVALID_POINTER_ID && dragging &&
+                            root.height > 0 && downY - event.rawY >= root.height * 0.5f
+                        val validTap = pointer != MotionEvent.INVALID_POINTER_ID && !dragging &&
+                            tappedShortcut != GlassLockChrome.Action.NONE &&
+                            tappedShortcut == chrome.hit(event.x, event.y) &&
+                            (tappedShortcut !in listOf(GlassLockChrome.Action.NOTIFICATION_CARD,GlassLockChrome.Action.NOTIFICATION_CARD_OPEN) || tappedCardKey == chrome.cardKey(event.x, event.y)) &&
+                            abs(event.rawX - downX) <= chrome.tapReach(tappedShortcut, slop) &&
+                            abs(event.rawY - downY) <= chrome.tapReach(tappedShortcut, slop) &&
+                            chrome.shortcutAllowed(tappedShortcut,android.os.SystemClock.uptimeMillis()-downAt)
+                        val longPress = beganOnWallpaper && pointer != MotionEvent.INVALID_POINTER_ID && !dragging &&
+                            android.os.SystemClock.uptimeMillis()-downAt>=650L &&
+                            abs(event.rawX-downX)<=slop && abs(event.rawY-downY)<=slop
+                        if(longPress) {
+                            requestUnlock(editorAfterUnlock = true)
+                        } else if (validSwipe || validTap) {
+                            if(validTap&&!validSwipe)chrome.notificationTapFeedback(tappedShortcut)
+                            view.animate().cancel()
+                            view.translationY = 0f
+                            when {
+                                validSwipe -> requestUnlock()
+                                tappedShortcut == GlassLockChrome.Action.TORCH || tappedShortcut == GlassLockChrome.Action.CAMERA -> { // [BARU]
+                                    val id=chrome.shortcut(tappedShortcut==GlassLockChrome.Action.TORCH)
+                                    if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
+                                    else if(LockShortcutPolicy.visible(id))requestUnlock(cameraAfterUnlock=true,shortcutAfterUnlock=id)
+                                }
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATIONS -> requestUnlock(notificationsAfterUnlock = true)
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_CARD -> {
+                                    val protectedCard=chrome.protectedEntry(event.x,event.y,tappedCardKey) // [BARU]
+                                    if(protectedCard!=null)requestUnlock(notificationsAfterUnlock=true,notificationKey=protectedCard.key)
+                                    else chrome.expandCard(tappedCardKey)
+                                }
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_IMAGE -> chrome.togglePhoto()
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_CARD_OPEN -> {
+                                    val n=chrome.directEntry(event.x,event.y)
+                                    if(n!=null&&n.key==tappedCardKey)requestUnlock(notificationsAfterUnlock=true,notificationKey=n.key,openNotification=true,openPost=n.postTime)
+                                }
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_CLOSE -> chrome.collapseCard()
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_MORE -> chrome.readMore()
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_PREV -> chrome.page(-1)
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_NEXT -> chrome.page(1)
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_LIST_PREV -> chrome.listPage(-1)
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_LIST_NEXT -> chrome.listPage(1)
+                                tappedShortcut == GlassLockChrome.Action.WIDGET -> chrome.widgetAction(event.x,event.y)
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_OPEN -> {
+                                    val n = chrome.selectedNotification()
+                                    requestUnlock(notificationsAfterUnlock = true, notificationKey = n?.key,
+                                        openNotification = n?.canOpen == true && n.redacted.not(),openPost=n?.postTime) // [BARU]
+                                }
+                                tappedShortcut == GlassLockChrome.Action.NOTIFICATION_REPLY -> {
+                                    val n = chrome.selectedNotification()
+                                    if (n != null && !n.redacted) composeLockReply(n)
+                                    else requestUnlock(notificationsAfterUnlock = true, notificationKey = n?.key, replyNotification = true)
+                                }
+                                else -> requestUnlock()
+                            }
+                        } else reset()
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
+                    MotionEvent.ACTION_POINTER_UP -> { reset(); true }
+                    else -> true
+                }
+            }
+        }
+        setContentView(root)
+    }
+
+    private fun beginTick() {
+        handler.removeCallbacks(tick)
+        if (!finished && power.isInteractive) handler.post(tick)
+    }
+
+    internal fun checkSystemState() {
+        if (finished || isFinishing || isDestroyed) return
+        if (!enabled() || !NativeLockSession.valid(sessionId)) {
+            closeWithoutUnlock()
+            return
+        }
+        if (NativeLockSession.callActive(this)) {
+            yieldForCall()
+            return
+        }
+        if (!power.isInteractive) return
+        // Never interpret app authentication or a timer as device unlock.
+        // Both authoritative OS lock states must be clear.
+        if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) {
+            if (requesting) finishAfterUnlock() else { StudioAppearance.unlockSound(this); closeWithoutUnlock() }
+        }
+    }
+
+    // [BARU] The camera intent is held until OS unlock succeeds.
+    private var pendingCamera = false
+    private var pendingShortcut:String?=null // [BARU] Capture the chosen action before authentication.
+    // [BARU] Notification contents and replies require actual system unlock.
+    private var pendingNotifications = false
+    private var pendingEditor = false
+    // [BARU] Preserve only a user-selected action and draft for this lock session.
+    private var pendingNotificationKey: String? = null
+    private var pendingNotificationOpen = false
+    private var pendingOpenToken:String?=null
+    private var pendingNotificationReply = false
+    private var pendingReplyText: String? = null
+    private var pendingReplyPost: Long? = null
+    private var replyDialog: android.app.AlertDialog? = null
+
+    private fun composeLockReply(entry: LockNotificationService.Companion.Entry) {
+        if (requesting || finished || !power.isInteractive || !hasWindowFocus()) return
+        if (entry.redacted || entry.replyLabel == null) return
+        if (LockNotificationService.lockEntries().none { it.key == entry.key && it.postTime == entry.postTime && !it.redacted }) return
+        val input = android.widget.EditText(this).apply {
+            hint = "Tulis balasan"
+            maxLines = 5
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            filters = arrayOf(android.text.InputFilter.LengthFilter(2000))
+            isSaveEnabled = false
+        }
+        replyDialog?.dismiss()
+        replyDialog = android.app.AlertDialog.Builder(this)
+            .setTitle(StudioLocale.t(this,"Balas")+" • "+entry.title.ifBlank{entry.app})
+            .setMessage("Sahkan Android untuk menghantar balasan.")
+            .setView(input)
+            .setNegativeButton("Batal", null)
+            .setPositiveButton("Sahkan & hantar") { _, _ ->
+                val draft = input.text.toString().trim()
+                if (draft.isNotEmpty()) {
+                    // Wait for dialog/IME focus to return before requesting Keyguard.
+                    handler.postDelayed({
+                        if (!finished && power.isInteractive &&
+                            LockNotificationService.lockEntries().any { it.key == entry.key && it.postTime == entry.postTime && !it.redacted }) {
+                            requestUnlock(notificationsAfterUnlock = true, notificationKey = entry.key,
+                                replyText = draft, replyPost = entry.postTime)
+                        }
+                    }, 280L)
+                }
+            }.create()
+        replyDialog?.show()
+        replyDialog?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        replyDialog?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        input.requestFocus()
+    }
+
+    private fun requestUnlock(cameraAfterUnlock: Boolean = false, notificationsAfterUnlock: Boolean = false,
+                              notificationKey: String? = null, openNotification: Boolean = false,
+                              replyNotification: Boolean = false, replyText: String? = null, replyPost: Long? = null, editorAfterUnlock: Boolean = false,openPost:Long?=null,shortcutAfterUnlock:String?=null) {
+        if (requesting || finished || !power.isInteractive || !hasWindowFocus()) return
+        if (!enabled() || !NativeLockSession.valid(sessionId)) {
+            closeWithoutUnlock()
+            return
+        }
+        // [BARU] Capture while the selected entry is still visible; do not look up another chat later.
+        if(openNotification){
+            pendingOpenToken=LockNotificationService.prepareOpen(notificationKey,openPost)
+            if(pendingOpenToken==null){LockNotificationService.showOpenUnavailable(this);return}
+        }
+        // [BARU] Capture every requested destination before rechecking Android lock state.
+        // Face/fingerprint may finish between the tap and this method; never drop that action.
+        pendingCamera = cameraAfterUnlock
+        pendingShortcut=shortcutAfterUnlock
+        pendingNotifications = notificationsAfterUnlock
+        pendingEditor = editorAfterUnlock
+        pendingNotificationKey = notificationKey
+        pendingNotificationOpen = openNotification
+        pendingNotificationReply = replyNotification
+        pendingReplyText = replyText
+        pendingReplyPost = replyPost
+        requesting = true
+        if(LockShortcutPolicy.deviceUnlocked(keyguard.isKeyguardLocked,keyguard.isDeviceLocked)){
+            finishAfterUnlock()
+            return
+        }
+        val attempt = ++requestNumber
+        drawing?.animate()?.cancel()
+        drawing?.translationY = 0f
+        drawing?.invalidate()
+        beginTick()
+        try {
+            keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() {
+                    if (!finished && attempt == requestNumber) checkSystemState()
+                }
+                override fun onDismissCancelled() {
+                    if (!finished && attempt == requestNumber) {
+                        checkSystemState()
+                        if (!finished) restoreAfterCancel()
+                    }
+                }
+                override fun onDismissError() {
+                    if (!finished && attempt == requestNumber) {
+                        checkSystemState()
+                        if (!finished) restoreAfterCancel()
+                    }
+                }
+            })
+            // GlassLock-inspired callback fallback: observe actual OS state.
+            // A missing callback never counts as proof of authentication.
+            handler.postDelayed({
+                if (!finished && requesting && attempt == requestNumber) {
+                    checkSystemState()
+                    if (!finished) closeWithoutUnlock()
+                }
+            }, 120_000L)
+        } catch (error: Exception) {
+            Log.w("LockStudioNative", "Native keyguard request unavailable", error)
+            restoreAfterCancel()
+        }
+    }
+
+    private fun restoreAfterCancel() {
+        requesting = false
+        pendingCamera = false
+        pendingShortcut=null
+        pendingNotifications = false
+        pendingEditor = false
+        pendingNotificationKey = null
+        pendingNotificationOpen = false
+        LockNotificationService.discardOpen(pendingOpenToken);pendingOpenToken=null
+        pendingNotificationReply = false
+        pendingReplyText = null
+        pendingReplyPost = null
+        requestNumber++
+        drawing?.translationY = 0f
+        drawing?.invalidate()
+    }
+
+    private fun finishAfterUnlock() {
+        if (finished || !power.isInteractive || keyguard.isDeviceLocked ||
+            keyguard.isKeyguardLocked) return
+        finished = true
+        handler.removeCallbacksAndMessages(null)
+        setShowWhenLocked(false)
+        StudioAppearance.unlockSound(this)
+        var directLaunch=false
+        try {
+            if (pendingEditor) openStudioEditor(this)
+            else if (pendingNotifications) {
+                val key = pendingNotificationKey
+                val draft = pendingReplyText
+                if (key != null && draft != null) {
+                    val sent = LockNotificationService.reply(this, key, draft, pendingReplyPost)
+                    android.widget.Toast.makeText(this, if (sent) StudioLocale.t(this,"Balasan diserahkan kepada aplikasi asal.")
+                        else StudioLocale.t(this,"Notifikasi berubah atau balasan tidak dapat dihantar."), android.widget.Toast.LENGTH_SHORT).show()
+                    // Successful replies do not launch an unnecessary notification center.
+                    if(!sent)openAuthenticatedNotifications(this, key)
+                } else if(pendingNotificationOpen){
+                    directLaunch=LockNotificationService.openPrepared(this,pendingOpenToken)
+                    pendingOpenToken=null
+                    if(!directLaunch)LockNotificationService.showOpenUnavailable(this)
+                } else openAuthenticatedNotifications(this,key,pendingNotificationReply)
+            }
+            else if (pendingCamera) openAuthenticatedCamera(this,pendingShortcut)
+            else startActivity(Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (error: Exception) {
+            Log.w("LockStudioNative", "Launcher unavailable", error)
+        } finally {
+            // Avoid removing a newly launched destination if it joins the current task.
+            if(directLaunch)finish() else finishAndRemoveTask()
+            // [BARU] Best-effort exit transition only after confirmed Android unlock.
+            if(DepthStore.prefs(this).getBoolean("master_dissolve",true)&&IntelligentStudio.motion(this)&&!LockPerformance.constrained(this)) // [BARU] Honor reduced motion and thermal policy.
+                overridePendingTransition(0,R.anim.studio_unlock_dissolve)
+        }
+    }
+
+    // [BARU] Yield immediately to real call UI; do not cover or replace it.
+    // Never revive a session after a user-initiated authentication request.
+    internal fun yieldForCall() {
+        if (finished) return
+        if (requesting || !enabled() || !keyguard.isKeyguardLocked ||
+            !NativeLockSession.detachForCall(this)) {
+            closeWithoutUnlock()
+            return
+        }
+        closeWithoutUnlock()
+    }
+
+    internal fun closeWithoutUnlock() {
+        if (finished) return
+        replyDialog?.dismiss()
+        pendingReplyText = null
+        finished = true
+        // [BARU] Consume a closing session immediately, before queued wake retries.
+        // Call recovery already detached the Activity, so release is a no-op then.
+        NativeLockSession.release(this)
+        handler.removeCallbacksAndMessages(null)
+        setShowWhenLocked(false)
+        finishAndRemoveTask()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyScreenshotPolicy()
+        resumed = true
+        handler.removeCallbacks(checkStopped)
+        beginTick()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && !finished) beginTick()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // [BARU] Let other system UI take priority. Allow a brief grace period
+        // for ringtone/in-call audio mode to catch up to the window transition.
+        resumed = false
+        displacedAfterCall = NativeLockSession.displacedAfterCall()
+        handler.removeCallbacks(checkStopped)
+        if (!requesting && power.isInteractive && !finished) {
+            if (NativeLockSession.callActive(this)) yieldForCall()
+            else handler.postDelayed(checkStopped, 750L)
+        }
+    }
+
+    @Deprecated("Back returns to the native lock screen")
+    override fun onBackPressed() {
+        closeWithoutUnlock()
+    }
+
+    override fun onDestroy() {
+        LockNotificationService.discardOpen(pendingOpenToken);pendingOpenToken=null
+        replyDialog?.dismiss()
+        replyDialog = null
+        pendingReplyText = null
+        handler.removeCallbacksAndMessages(null)
+        if (registered) {
+            try { unregisterReceiver(screenEvents) }
+            catch (error: IllegalArgumentException) {
+                Log.w("LockStudioNative", "Receiver already removed", error)
+            }
+            prefs.unregisterOnSharedPreferenceChangeListener(settingsListener)
+            registered = false
+        }
+        drawing?.animate()?.cancel()
+        artwork = null
+        NativeLockSession.release(this)
+        super.onDestroy()
+    }
+}

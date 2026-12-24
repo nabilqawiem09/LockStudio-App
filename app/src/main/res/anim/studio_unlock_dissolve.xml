@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- [BARU] Optional exit transition after confirmed native unlock. -->
+<set xmlns:android="http://schemas.android.com/apk/res/android" android:duration="240" android:interpolator="@android:anim/decelerate_interpolator">
+    <alpha android:fromAlpha="1.0" android:toAlpha="0.0" />
+    <scale android:fromXScale="1.0" android:toXScale="1.025" android:fromYScale="1.0" android:toYScale="1.025" android:pivotX="50%" android:pivotY="50%" />
+</set>
