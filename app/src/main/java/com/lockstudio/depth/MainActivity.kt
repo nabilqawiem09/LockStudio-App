@@ -227,9 +227,22 @@ class MainActivity : Activity() {
         defaults.apply()
         activeTab = (state?.getInt("dashboard_tab") ?: 0).coerceIn(0,5)
         FlowAccent.follow(prefs, layers?.background)
+        shownAccent = FlowAccent.style(prefs)
         FlowUi.apply(this)
         buildUi()
         prefs.registerOnSharedPreferenceChangeListener(liveSettings)
+    }
+
+    private var shownAccent = 0
+    /** Rebuilds the screen when its accent is out of date; waits while a dialog is open or a photo is processed. */
+    private fun recolor() {
+        if (isDestroyed || isFinishing || busy || !hasWindowFocus()) return
+        if (loadedRevision == prefs.getLong("revision", 0L)) FlowAccent.follow(prefs, layers?.background)
+        if (FlowAccent.style(prefs) != shownAccent) recreate()
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) recolor()
     }
 
     // [BARU] Restore the selected tab across Activity recreation.
@@ -905,8 +918,8 @@ class MainActivity : Activity() {
         group(local("Warna aplikasi","App color"))
         choice(local("Warna aksen","Accent color"),FlowAccent.KEY,"auto",FlowAccent.choices,
             listOf(local("Auto ikut wallpaper","Auto from wallpaper"),local("Lavender","Lavender"),local("Merah jambu","Pink"),local("Pic","Peach"),
-                local("Emas","Gold"),local("Hijau","Mint"),local("Biru","Blue"))){recreate()}
-        label(local("Hanya untuk skrin tetapan ini; jam dan lockscreen tidak berubah. Auto dikemas kini bila app dibuka semula selepas tukar wallpaper.","For these settings screens only; the clock and lock screen stay the same. Auto updates the next time the app opens after a wallpaper change."),12f)
+                local("Emas","Gold"),local("Hijau","Mint"),local("Biru","Blue"))){recolor()}
+        label(local("Hanya untuk skrin tetapan ini; jam dan lockscreen tidak berubah. Auto bertukar sekali dengan wallpaper.","For these settings screens only; the clock and lock screen stay the same. Auto changes along with the wallpaper."),12f)
         group(local("Bunyi","Sounds"))
         // [BARU] Sound Studio owns all sound toggles and test actions.
         button(this@MainActivity.getString(R.string.studio_text_058)+"  ›",R.drawable.flow_ic_sound){StudioSound.configure(this)}
@@ -1438,7 +1451,7 @@ class MainActivity : Activity() {
             val next=DepthStore.load(this)
             runOnUiThread{if(!isDestroyed&&revision==prefs.getLong("revision",0L)&&next!=null){
                 layers=next;loadedRevision=revision;selected=null;applyWallpaper.isEnabled=!busy
-                syncSettings();syncClockSliders();tabPreview?.invalidate();updateWidgetTiles?.invoke()
+                syncSettings();syncClockSliders();tabPreview?.invalidate();updateWidgetTiles?.invoke();recolor()
             }}
         }.start()
     }
@@ -1450,6 +1463,7 @@ class MainActivity : Activity() {
         pick.isEnabled = !busy
         retry.isEnabled = !busy && selected != null
         applyWallpaper.isEnabled = !busy && layers != null
+        if (!busy) recolor()
     }
 
     // [BARU] Rebuild old saved masks once using the new dedicated subject layer.
