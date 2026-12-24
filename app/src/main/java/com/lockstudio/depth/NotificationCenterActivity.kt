@@ -1,7 +1,7 @@
 package com.lockstudio.depth
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -13,7 +13,6 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -23,7 +22,7 @@ import android.widget.Toast
 // Activity. Replies are user-written and sent via the original RemoteInput.
 class NotificationCenterActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
-    private var dialog: AlertDialog? = null
+    private var dialog: Dialog? = null
     private var launchReplyHandled = false
     private var last: List<LockNotificationService.Companion.Entry>? = null
     private val expandedKeys=mutableSetOf<String>() // [BARU] Keep the chosen card open across live refreshes.
@@ -164,29 +163,16 @@ class NotificationCenterActivity : Activity() {
 
     private fun showReply(entry: LockNotificationService.Companion.Entry) {
         if (!LockNotificationService.unlocked(this)) return
-        val input = EditText(this).apply {
-            hint = "Tulis balasan"
-            maxLines = 5
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            filters = arrayOf(android.text.InputFilter.LengthFilter(2000))
+        dialog?.dismiss()
+        dialog = ReplySheet(this, entry, needsUnlock = false) { message ->
+            if (!LockNotificationService.unlocked(this)) closePrivate()
+            else if (LockNotificationService.reply(this, entry.key, message, entry.postTime)) {
+                Toast.makeText(this, StudioLocale.t(this,"Balasan diserahkan kepada aplikasi asal."), Toast.LENGTH_SHORT).show()
+                last = null
+                refresh()
+            } else Toast.makeText(this, StudioLocale.t(this,"Balasan tidak dapat dihantar. Cuba buka aplikasi asal."), Toast.LENGTH_SHORT).show()
         }
-        dialog = AlertDialog.Builder(this)
-            .setTitle("Balas • " + entry.title.ifBlank{entry.app})
-            .setView(input)
-            .setNegativeButton(StudioLocale.t(this,"Batal"), null)
-            .setPositiveButton(StudioLocale.t(this,"Hantar")) { _, _ ->
-                val message = input.text.toString()
-                if (!LockNotificationService.unlocked(this)) closePrivate()
-                else if (LockNotificationService.reply(this, entry.key, message, entry.postTime)) {
-                    Toast.makeText(this, StudioLocale.t(this,"Balasan diserahkan kepada aplikasi asal."), Toast.LENGTH_SHORT).show()
-                    last = null
-                    refresh()
-                } else Toast.makeText(this, StudioLocale.t(this,"Balasan tidak dapat dihantar. Cuba buka aplikasi asal."), Toast.LENGTH_SHORT).show()
-            }.create()
-        dialog?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         dialog?.show()
-        dialog?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
     private fun closePrivate() {
