@@ -47,6 +47,7 @@ internal object WallpaperFilterStudio {
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(StudioSettingsUi.dp(a,16),0,StudioSettingsUi.dp(a,16),StudioSettingsUi.dp(a,16))}
         val image=ImageView(a).apply{
             scaleType=ImageView.ScaleType.CENTER_CROP
+            background=FlowUi.shape(a,FlowUi.surface(a),22);clipToOutline=true
             setImageBitmap(if(p.getBoolean("portrait_enabled",false))layers.portrait?:layers.background else layers.background)
         }
         root.addView(image,LinearLayout.LayoutParams(-1,StudioSettingsUi.dp(a,255)))

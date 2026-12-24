@@ -132,8 +132,8 @@ internal object NotificationAnimationStudio {
         var phase=0.5f
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(StudioSettingsUi.dp(a,16),0,StudioSettingsUi.dp(a,16),StudioSettingsUi.dp(a,16))}
         root.addView(TextView(a).apply{text=t(a,"Pratonton automatik setiap pilihan. Tekan Pause untuk lihat kesan pada mana-mana frame.","Every selection previews automatically. Pause to inspect any frame.");textSize=13f})
-        val description=TextView(a).apply{textSize=13f;setTextColor(0xffdfc393.toInt());setPadding(0,8,0,8)}
-        val status=TextView(a).apply{textSize=12f;setTextColor(0xffb4b8c2.toInt())}
+        val description=TextView(a).apply{textSize=13f;setTextColor(FlowUi.accent(a));setPadding(0,8,0,8)}
+        val status=TextView(a).apply{textSize=12f;setTextColor(FlowUi.muted(a))}
         val descriptionsMs=listOf("Kad meluncur masuk dengan lantunan.","Cahaya terang mengelilingi tepi skrin.","Cahaya mengalir dari atas ke bawah.","Gelang cahaya mengembang dan pudar.","Kad muncul perlahan tanpa cahaya.","Tiada animasi; kad terus muncul.")
         val descriptionsEn=listOf("Card slides in with a spring.","Bright light outlines the screen.","Light flows down the edges.","Light rings expand and fade.","Card fades in without lighting.","No animation; card appears immediately.")
         val preview=object:View(a){

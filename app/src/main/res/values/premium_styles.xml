@@ -1,34 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- [BARU] Obsidian and champagne for the settings dashboard only. -->
+    <!-- Settings dashboard only; the lock screen has its own themes. -->
     <style name="Theme.LockStudio.Premium" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0B0D12</item>
-        <item name="android:statusBarColor">#0B0D12</item>
-        <item name="android:navigationBarColor">#0B0D12</item>
+        <item name="flowAccent">#C3C6FB</item>
+        <item name="flowOnAccent">#1E2148</item>
+        <item name="flowContainer">#3B3E63</item>
+        <item name="flowTop">#2E2F4D</item>
+        <item name="android:windowBackground">@color/flow_background</item>
+        <item name="android:colorBackground">@color/flow_background</item>
+        <item name="android:colorBackgroundFloating">@color/flow_sheet</item>
+        <item name="android:statusBarColor">@color/flow_background</item>
+        <item name="android:navigationBarColor">@color/flow_background</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:colorAccent">#DFC393</item>
-        <item name="android:colorControlActivated">#DFC393</item>
-        <item name="android:colorControlNormal">#68717E</item>
-        <item name="android:textColorPrimary">#F5F2EB</item>
-        <item name="android:textColorSecondary">#B4B8C2</item>
         <item name="android:windowNoTitle">true</item>
-        <!-- [BARU] All dashboard and clock-editor subdialogs share one palette. -->
+        <item name="android:colorAccent">?attr/flowAccent</item>
+        <item name="android:colorControlActivated">?attr/flowAccent</item>
+        <item name="android:colorControlNormal">@color/flow_outline</item>
+        <item name="android:textColorPrimary">@color/flow_ink</item>
+        <item name="android:textColorSecondary">@color/flow_muted</item>
+        <item name="android:colorButtonNormal">@color/flow_raised</item>
+        <item name="android:buttonStyle">@style/Widget.Flow.Button</item>
+        <item name="android:switchStyle">@style/Widget.Flow.Switch</item>
+        <item name="android:seekBarStyle">@style/Widget.Flow.SeekBar</item>
+        <item name="android:editTextStyle">@style/Widget.Flow.EditText</item>
+        <item name="android:spinnerStyle">@style/Widget.Flow.Spinner</item>
         <item name="android:alertDialogTheme">@style/Theme.LockStudio.SettingsDialog</item>
-        <item name="android:colorButtonNormal">#242730</item>
     </style>
+    <!-- The accent attributes come from the screen that opens the dialog. -->
     <style name="Theme.LockStudio.SettingsDialog" parent="android:style/Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/studio_dialog_surface</item>
-        <item name="android:colorBackground">#14161C</item>
-        <item name="android:colorBackgroundFloating">#14161C</item>
-        <item name="android:colorAccent">#DFC393</item>
-        <item name="android:colorControlActivated">#DFC393</item>
-        <item name="android:colorControlNormal">#A1A6B1</item>
-        <item name="android:colorButtonNormal">#242730</item>
-        <item name="android:textColorPrimary">#F5F2EB</item>
-        <item name="android:textColorSecondary">#B4B8C2</item>
+        <item name="android:colorBackground">@color/flow_sheet</item>
+        <item name="android:colorBackgroundFloating">@color/flow_sheet</item>
+        <item name="android:colorAccent">?attr/flowAccent</item>
+        <item name="android:colorControlActivated">?attr/flowAccent</item>
+        <item name="android:colorControlNormal">@color/flow_outline</item>
+        <item name="android:textColorPrimary">@color/flow_ink</item>
+        <item name="android:textColorSecondary">@color/flow_muted</item>
+        <item name="android:colorButtonNormal">@color/flow_raised</item>
+        <item name="android:buttonStyle">@style/Widget.Flow.Button</item>
+        <item name="android:switchStyle">@style/Widget.Flow.Switch</item>
+        <item name="android:seekBarStyle">@style/Widget.Flow.SeekBar</item>
+        <item name="android:editTextStyle">@style/Widget.Flow.EditText</item>
+        <item name="android:spinnerStyle">@style/Widget.Flow.Spinner</item>
+        <item name="android:windowTitleStyle">@style/Widget.Flow.DialogTitle</item>
+        <item name="android:buttonBarButtonStyle">@style/Widget.Flow.DialogButton</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/Widget.Flow.DialogButton</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/Widget.Flow.DialogButton</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/Widget.Flow.DialogButton.Main</item>
         <item name="android:windowMinWidthMajor">68%</item>
         <item name="android:windowMinWidthMinor">94%</item>
-        <item name="android:backgroundDimAmount">0.55</item>
+        <item name="android:backgroundDimAmount">0.6</item>
     </style>
 </resources>

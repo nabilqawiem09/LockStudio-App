@@ -3,7 +3,6 @@ package com.lockstudio.depth
 import android.app.Activity
 import android.app.Dialog
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -288,17 +287,15 @@ internal object PortraitStudio {
         val density=a.resources.displayMetrics.density
         fun dp(v:Int)=(v*density).roundToInt()
         // [BARU] Premium, responsive editor with a fixed header and save bar.
-        // Use the system's light/dark preference; no real-time backdrop blur on the UI.
-        val dark=(a.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)!=Configuration.UI_MODE_NIGHT_NO
-        val page=if(dark)0xff0c1017.toInt() else 0xfff5f5f7.toInt()
-        val surface=if(dark)0xff171d27.toInt() else Color.WHITE
-        val raised=if(dark)0xff252d39.toInt() else 0xffeceef2.toInt()
-        val border=if(dark)0xff303947.toInt() else 0xffdfe2e8.toInt()
-        val ink=if(dark)0xfff5f3ee.toInt() else 0xff20242b.toInt()
-        val muted=if(dark)0xffafb8c6.toInt() else 0xff636b78.toInt()
-        val gold=if(dark)0xffdfc393.toInt() else 0xff87602d.toInt()
-        val goldFill=0xffdfc393.toInt()
-        val onGold=0xff211b13.toInt()
+        // Same dark palette as the other settings screens; no real-time backdrop blur on the UI.
+        val page=FlowUi.sheet(a)
+        val surface=FlowUi.surface(a)
+        val raised=FlowUi.raised(a)
+        val border=FlowUi.raised(a)
+        val ink=FlowUi.ink(a)
+        val muted=FlowUi.muted(a)
+        val accent=FlowUi.accent(a)
+        val onAccent=FlowUi.onAccent(a)
         fun shape(fill:Int,r:Int=18,stroke:Int=0):GradientDrawable=GradientDrawable().apply{
             setColor(fill);cornerRadius=dp(r).toFloat()
             if(stroke!=0)setStroke(dp(1),stroke)
@@ -311,14 +308,14 @@ internal object PortraitStudio {
             includeFontPadding=false
         }
         fun action(value:String,primary:Boolean=false)=Button(a).apply{
-            text=value;isAllCaps=false;textSize=13f;setTextColor(if(primary)onGold else ink)
+            text=value;isAllCaps=false;textSize=13f;setTextColor(if(primary)onAccent else ink)
             typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
             minHeight=dp(48);minimumHeight=dp(48);minWidth=0;minimumWidth=0
             stateListAnimator=null;setPadding(dp(8),dp(9),dp(8),dp(9))
-            background=ripple(if(primary)goldFill else raised,15,if(primary)0 else border)
+            background=ripple(if(primary)accent else raised,24)
         }
         val shell=LinearLayout(a).apply{
-            orientation=LinearLayout.VERTICAL;background=shape(page,26,border)
+            orientation=LinearLayout.VERTICAL;background=shape(page,30)
             clipToOutline=true
         }
         val header=LinearLayout(a).apply{
@@ -326,7 +323,7 @@ internal object PortraitStudio {
             setPadding(dp(18),dp(16),dp(12),dp(14))
         }
         val heading=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL}
-        heading.addView(text(t("STUDIO  /  WALLPAPER","STUDIO  /  WALLPAPER"),10f,gold,true).apply{letterSpacing=.12f})
+        heading.addView(text(t("STUDIO  /  WALLPAPER","STUDIO  /  WALLPAPER"),11f,accent,true).apply{letterSpacing=.12f})
         heading.addView(text(t("Studio Potret","Portrait Studio"),23f,ink,true),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(5)})
         header.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
         val cancelTop=action("×").apply{textSize=24f;contentDescription=a.getString(android.R.string.cancel)}
@@ -340,7 +337,7 @@ internal object PortraitStudio {
         shell.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
         fun card(title:String,subtitle:String):LinearLayout{
             val section=LinearLayout(a).apply{
-                orientation=LinearLayout.VERTICAL;background=shape(surface,20,border)
+                orientation=LinearLayout.VERTICAL;background=shape(surface,24)
                 setPadding(dp(14),dp(15),dp(14),dp(12))
             }
             section.addView(text(title,15f,ink,true))
@@ -432,8 +429,8 @@ internal object PortraitStudio {
             presetViews.forEach{(name,button)->
                 val selected=name==activePreset
                 button.isSelected=selected
-                button.background=ripple(if(selected)goldFill else raised,13,if(selected)0 else border)
-                button.setTextColor(if(selected)onGold else ink)
+                button.background=ripple(if(selected)accent else raised,14)
+                button.setTextColor(if(selected)onAccent else ink)
             }
         }
         fun selectMatchingPreset(){
@@ -454,12 +451,9 @@ internal object PortraitStudio {
             words.addView(text(title,14f,ink,true))
             words.addView(text(description,12f,muted),LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(4)})
             row.addView(words,LinearLayout.LayoutParams(0,-2,1f))
-            val states=arrayOf(intArrayOf(android.R.attr.state_checked),intArrayOf())
             val v=Switch(a).apply{
-                isChecked=get();showText=false;contentDescription=title
-                thumbTintList=ColorStateList(states,intArrayOf(Color.WHITE,muted))
-                trackTintList=ColorStateList(states,intArrayOf(gold,raised))
-                minWidth=dp(48);minimumHeight=dp(48)
+                isChecked=get();contentDescription=title
+                minimumHeight=dp(48)
             }
             row.addView(v,LinearLayout.LayoutParams(-2,dp(48)).apply{marginStart=dp(12)})
             parent.addView(row);inputs.add(v)
@@ -469,15 +463,12 @@ internal object PortraitStudio {
         fun slider(parent:LinearLayout,title:String,min:Int,max:Int,get:()->Int,set:(Int)->Unit){
             val top=LinearLayout(a).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(12),0,0)}
             top.addView(text(title,14f,ink,true),LinearLayout.LayoutParams(0,-2,1f))
-            val value=text(get().toString()+"%",12f,gold,true).apply{
+            val value=text(get().toString()+"%",13f,accent,true).apply{
                 gravity=Gravity.CENTER;background=shape(raised,9);setPadding(dp(9),dp(5),dp(9),dp(5))
             }
             top.addView(value);parent.addView(top)
             val bar=SeekBar(a).apply{
                 this.max=max-min;progress=get()-min;contentDescription=title
-                progressTintList=ColorStateList.valueOf(gold)
-                progressBackgroundTintList=ColorStateList.valueOf(border)
-                thumbTintList=ColorStateList.valueOf(gold)
             }
             parent.addView(bar,LinearLayout.LayoutParams(-1,dp(48)));inputs.add(bar)
             controls.add{bar.progress=get()-min;value.text=get().toString()+"%"}
@@ -490,7 +481,7 @@ internal object PortraitStudio {
                 override fun onStopTrackingTouch(b:SeekBar?){if(!saving)requestPreview()}
             })
         }
-        val presets=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL}
+        val presets=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;isBaselineAligned=false}
         fun preset(name:String,s:Settings){
             val button=action(name).apply{
                 textSize=12f

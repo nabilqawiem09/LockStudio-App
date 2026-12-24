@@ -48,16 +48,17 @@ class StudioEditorActivity : Activity() {
         super.onCreate(state)
         if(!LockNotificationService.unlocked(this)) { finish(); return }
         applyScreenshotPolicy()
+        FlowUi.apply(this)
         artwork=DepthStore.load(this)
         chrome=GlassLockChrome(this)
         val root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            setBackgroundColor(0xff0b0d12.toInt()); setPadding(dp(12),dp(8),dp(12),dp(12))
+            FlowUi.page(this@StudioEditorActivity,this); setPadding(dp(12),dp(8),dp(12),dp(12))
         }
         val header=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply {
-            text=this@StudioEditorActivity.getString(R.string.studio_text_168); textSize=12f; letterSpacing=0.09f
-            setTextColor(0xffdfc393.toInt()); typeface=Typeface.DEFAULT_BOLD
+            text=this@StudioEditorActivity.getString(R.string.studio_text_168); textSize=15f; maxLines=1; setPadding(dp(6),0,dp(6),0)
+            setTextColor(FlowUi.ink(this@StudioEditorActivity)); typeface=FlowUi.medium
         },LinearLayout.LayoutParams(0,-2,1f))
         header.addView(Button(this).apply { text=this@StudioEditorActivity.getString(R.string.studio_text_147); isAllCaps=false; setOnClickListener { finish() } })
         header.addView(Button(this).apply{
@@ -66,7 +67,7 @@ class StudioEditorActivity : Activity() {
         }) // [BARU] Access the same editor settings, not a second settings store.
         root.addView(header)
         caption=TextView(this).apply {
-            textSize=12f; setTextColor(0xffdadde3.toInt()); gravity=Gravity.CENTER
+            textSize=12f; setTextColor(FlowUi.muted(this@StudioEditorActivity)); gravity=Gravity.CENTER
             setPadding(0,dp(4),0,dp(8))
         }
         root.addView(caption)
@@ -91,13 +92,13 @@ class StudioEditorActivity : Activity() {
                 chrome.drawEditorPreview(canvas,this)
                 // [BARU] Optional editing guide; never appears on the real lockscreen.
                 if(prefs.getBoolean("studio_editor_grid",false)){
-                    val guide=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{color=0x55dfc393;strokeWidth=dp(1).toFloat()}
+                    val guide=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{color=(FlowUi.accent(context) and 0xffffff) or 0x55000000;strokeWidth=dp(1).toFloat()}
                     for(i in 1..3){val x=width*i/4f;val y=height*i/4f;canvas.drawLine(x,0f,x,height.toFloat(),guide);canvas.drawLine(0f,y,width.toFloat(),y,guide)}
                 }
                 if(!layerMode&&GlassNumerals.adjustable(prefs)){
                     val r=renderedClockRegion() // [BARU]
                     val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{
-                        color=0xffdfc393.toInt();style=android.graphics.Paint.Style.STROKE;strokeWidth=dp(1).toFloat()
+                        color=FlowUi.accent(context);style=android.graphics.Paint.Style.STROKE;strokeWidth=dp(1).toFloat()
                     }
                     canvas.drawRoundRect(r,dp(8).toFloat(),dp(8).toFloat(),p)
                     p.style=android.graphics.Paint.Style.FILL
@@ -106,7 +107,7 @@ class StudioEditorActivity : Activity() {
                     canvas.drawRoundRect(r.centerX()-dp(18),r.bottom-dp(4),r.centerX()+dp(18),r.bottom+dp(4),dp(4).toFloat(),dp(4).toFloat(),p)
                 }
                 if(layerMode){val r=FreeClockLayers.region(context,width.toFloat(),height.toFloat(),notificationCountOverride=NotificationStackPolicy.previewCount);val list=FreeClockLayers.read(prefs);val item=list.getOrNull(selectedLayer)
-                    val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{color=0xffdfc393.toInt();style=android.graphics.Paint.Style.STROKE;strokeWidth=2f}
+                    val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{color=FlowUi.accent(context);style=android.graphics.Paint.Style.STROKE;strokeWidth=2f}
                     canvas.drawLine(r.centerX(),r.top,r.centerX(),r.bottom,p);canvas.drawLine(r.left,r.centerY(),r.right,r.centerY(),p)
                     if(item!=null){val x=r.left+r.width()*item.x;val y=r.top+r.height()*item.y;canvas.drawRect(x-r.width()*item.size/2,y-r.height()*item.size/2,x+r.width()*item.size/2,y+r.height()*item.size/2,p)}
                 }
@@ -114,7 +115,7 @@ class StudioEditorActivity : Activity() {
         }.apply {
             previewNotificationCount=NotificationStackPolicy.previewCount // [BARU]
             layerProvider={artwork}
-            background=GradientDrawable().apply { setColor(Color.BLACK); cornerRadius=dp(25).toFloat() }
+            background=GradientDrawable().apply { setColor(Color.BLACK); cornerRadius=dp(30).toFloat() }
             clipToOutline=true
         }
         // [BARU] Full display geometry, scaled to the free editor area.
@@ -224,18 +225,13 @@ class StudioEditorActivity : Activity() {
         val scroller=HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false }
         val toolbar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         fun button(title:String,action:()->Unit) {
-            // [BARU] Compact rounded toolbar with a visible Advanced Tools entry.
+            // [BARU] Compact pill toolbar.
             toolbar.addView(Button(this).apply {
                 text=StudioLocale.t(this@StudioEditorActivity,title);isAllCaps=false;textSize=12f
-                minHeight=dp(44);minimumHeight=dp(44);minWidth=dp(64)
-                setPadding(dp(12),0,dp(12),0)
-                val advanced=title=="Advanced"
-                setTextColor(if(advanced)0xff17130e.toInt() else 0xffe6e8ee.toInt())
-                background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33dfc393),GradientDrawable().apply{
-                    setColor(if(advanced)0xffdfc393.toInt() else 0xff20242e.toInt());cornerRadius=dp(13).toFloat()
-                },null)
+                minWidth=dp(64)
+                setPadding(dp(16),0,dp(16),0)
                 setOnClickListener{if(LockNotificationService.unlocked(this@StudioEditorActivity))action() else finish()}
-            },LinearLayout.LayoutParams(-2,dp(44)).apply{rightMargin=dp(6)})
+            },LinearLayout.LayoutParams(-2,dp(50)).apply{rightMargin=dp(4)})
         }
         // [BARU] Both disabled and enabled slots are always reachable from the toolbar.
         button(if(StudioLocale.ms(this))"Shortcut kiri" else "Left shortcut"){LockShortcutPicker.show(this,true){sample.invalidate()}}
@@ -379,12 +375,12 @@ class StudioEditorActivity : Activity() {
                 override fun onStartTrackingTouch(bar:android.widget.SeekBar?) {}
                 override fun onStopTrackingTouch(bar:android.widget.SeekBar?) {}
             })
-            AlertDialog.Builder(this).setTitle(this@StudioEditorActivity.getString(R.string.studio_text_040)).setView(slider).setPositiveButton(this@StudioEditorActivity.getString(R.string.studio_text_147),null).show()
+            AlertDialog.Builder(this).setTitle(this@StudioEditorActivity.getString(R.string.studio_text_040)).setView(FlowUi.padded(slider)).setPositiveButton(this@StudioEditorActivity.getString(R.string.studio_text_147),null).show()
         }
         scroller.addView(toolbar); root.addView(scroller)
         root.addView(TextView(this).apply {
             text=this@StudioEditorActivity.getString(R.string.studio_text_173)
-            setTextColor(0xffb4b8c2.toInt()); textSize=11f; gravity=Gravity.CENTER
+            setTextColor(FlowUi.muted(this@StudioEditorActivity)); textSize=11f; gravity=Gravity.CENTER
         })
         setContentView(root); refresh()
         if(MultiStyleDepthClockView.depthMode(prefs)==MultiStyleDepthClockView.DepthMode.ADAPTIVE_TALL&&artwork?.scene==null&&artwork!=null)scanScene()
@@ -407,7 +403,7 @@ class StudioEditorActivity : Activity() {
             when(i){
                 0->AlertDialog.Builder(this).setTitle(StudioLocale.t(this@StudioEditorActivity,"Select")).setItems(list.mapIndexed{n,l->"${n+1}. ${l.type}"}.toTypedArray()){_,n->selectedLayer=n;sample.invalidate()}.show()
                 1->{val item=list.getOrNull(selectedLayer)?:return@setItems;val input=android.widget.EditText(this).apply{setText(item.text);filters=arrayOf(android.text.InputFilter.LengthFilter(80))}
-                    AlertDialog.Builder(this).setTitle(StudioLocale.t(this@StudioEditorActivity,"Layer text")).setView(input).setPositiveButton(this@StudioEditorActivity.getString(R.string.studio_text_163)){_,_->changeLayer{it.copy(text=input.text.toString())}}.setNegativeButton(this@StudioEditorActivity.getString(R.string.studio_text_164),null).show()}
+                    AlertDialog.Builder(this).setTitle(StudioLocale.t(this@StudioEditorActivity,"Layer text")).setView(FlowUi.padded(input)).setPositiveButton(this@StudioEditorActivity.getString(R.string.studio_text_163)){_,_->changeLayer{it.copy(text=input.text.toString())}}.setNegativeButton(this@StudioEditorActivity.getString(R.string.studio_text_164),null).show()}
                 2->{val item=list.getOrNull(selectedLayer)?:return@setItems;val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8))}
                     val rotation=android.widget.SeekBar(this).apply{max=360;progress=item.rotation.toInt()+180}
                     val size=android.widget.SeekBar(this).apply{max=87;progress=(item.size*100).toInt()-8}

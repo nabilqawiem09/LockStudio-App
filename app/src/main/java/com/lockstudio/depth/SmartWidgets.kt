@@ -146,7 +146,7 @@ internal object SmartWidgets {
     fun editGlassText(a:Activity,changed:()->Unit){
         val input=EditText(a).apply{setText(glassText(a));filters=arrayOf(android.text.InputFilter.LengthFilter(80));setSingleLine(true)}
         AlertDialog.Builder(a).setTitle(if(StudioLocale.ms(a))"Teks widget lutsinar" else "Transparent widget text")
-            .setView(input).setPositiveButton(android.R.string.ok){_,_->DepthStore.prefs(a).edit().putString("transparent_widget_text",input.text.toString().trim()).apply();changed()}
+            .setView(FlowUi.padded(input)).setPositiveButton(android.R.string.ok){_,_->DepthStore.prefs(a).edit().putString("transparent_widget_text",input.text.toString().trim()).apply();changed()}
             .setNeutralButton(if(StudioLocale.ms(a))"Set semula" else "Reset"){_,_->DepthStore.prefs(a).edit().remove("transparent_widget_text").apply();changed()}
             .setNegativeButton(android.R.string.cancel,null).show()
     }
@@ -476,7 +476,7 @@ internal object SmartWidgets {
             .setMultiChoiceItems(list.map{it.optString("text")}.toTypedArray(),BooleanArray(list.size){list[it].optBoolean("done")}){_,i,checked->list[i].put("done",checked);writeTasks(p,list)}
             .setNeutralButton("Delete"){_,_->AlertDialog.Builder(a).setTitle("Delete reminder").setItems(list.map{it.optString("text")}.toTypedArray()){_,i->list.removeAt(i);writeTasks(p,list)}.show()}
             .setPositiveButton("Add"){_,_->val input=EditText(a).apply{hint="Reminder";filters=arrayOf(android.text.InputFilter.LengthFilter(120))}
-                AlertDialog.Builder(a).setTitle("New reminder").setView(input).setPositiveButton("Save"){_,_->if(input.text.isNotBlank()&&list.size<40){list.add(JSONObject().put("text",input.text.toString()).put("done",false));writeTasks(p,list)}}.show()}
+                AlertDialog.Builder(a).setTitle("New reminder").setView(FlowUi.padded(input)).setPositiveButton("Save"){_,_->if(input.text.isNotBlank()&&list.size<40){list.add(JSONObject().put("text",input.text.toString()).put("done",false));writeTasks(p,list)}}.show()}
             .setNegativeButton("Done",null).show()
     }
     // [BARU] Dashboard already owns bulk appearance, widget selection and permissions.
@@ -498,9 +498,8 @@ internal object SmartWidgets {
         // [BARU] Permissions first, above all customization controls.
         val accessStatus=TextView(a).apply{text=WidgetAccess.status(a);textSize=12f;setPadding(8,4,8,12)}
         card.addView(Button(a).apply{
-            text=WidgetAccess.title(a);isAllCaps=false;minHeight=(50*a.resources.displayMetrics.density).toInt()
-            setTextColor(0xff17130e.toInt())
-            background=android.graphics.drawable.GradientDrawable().apply{setColor(0xffdfc393.toInt());cornerRadius=12*a.resources.displayMetrics.density}
+            text=WidgetAccess.title(a);setTextColor(FlowUi.onAccent(a))
+            background=a.getDrawable(R.drawable.flow_button_accent)
             setOnClickListener{WidgetAccess.start(a)}
         })
         card.addView(accessStatus)
@@ -546,7 +545,7 @@ internal object SmartWidgets {
                 when(which){
                     0,1->chooseWidgetAppearance(a,id,which==0,changed)
                     2,4->{val key=if(which==2)"smart_opacity_$id" else "smart_radius_$id";val bar=SeekBar(a).apply{max=if(which==2)60 else 24;progress=(p.getInt(key,if(which==2)92 else 24)-(if(which==2)40 else 8)).coerceIn(0,max)}
-                        AlertDialog.Builder(a).setTitle(opts[which]).setView(bar).setPositiveButton(a.getString(R.string.studio_text_145)){_,_->p.edit().putInt(key,bar.progress+if(which==2)40 else 8).apply();changed()}.show()}
+                        AlertDialog.Builder(a).setTitle(opts[which]).setView(FlowUi.padded(bar)).setPositiveButton(a.getString(R.string.studio_text_145)){_,_->p.edit().putInt(key,bar.progress+if(which==2)40 else 8).apply();changed()}.show()}
                     3->{val names=arrayOf("Champagne","Cyan","Emerald","Violet","White");val colors=intArrayOf(0xffdfc393.toInt(),0xff68d9f3.toInt(),0xff58dba4.toInt(),0xffb59aff.toInt(),Color.WHITE)
                         AlertDialog.Builder(a).setTitle(a.getString(R.string.studio_text_143)).setItems(names){_,n->p.edit().putInt("smart_accent_$id",colors[n]).apply();changed()}.show()}
                 }
@@ -561,12 +560,12 @@ internal object SmartWidgets {
         button("Open system alarms"){runCatching{a.startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS))}}
         button("Focus duration"){val vals=arrayOf("25","5","15","45","60");AlertDialog.Builder(a).setTitle(a.getString(R.string.studio_text_156)).setItems(vals){_,i->p.edit().putInt("smart_focus_minutes",vals[i].toInt()).apply();focusAction(a,"reset");changed()}.show()}
         fun editText(title:String,key:String,def:String){val input=EditText(a).apply{setText(p.getString(key,def));filters=arrayOf(android.text.InputFilter.LengthFilter(240))}
-            AlertDialog.Builder(a).setTitle(title).setView(input).setPositiveButton(a.getString(R.string.studio_text_163)){_,_->p.edit().putString(key,input.text.toString()).apply();changed()}.show()}
+            AlertDialog.Builder(a).setTitle(title).setView(FlowUi.padded(input)).setPositiveButton(a.getString(R.string.studio_text_163)){_,_->p.edit().putString(key,input.text.toString()).apply();changed()}.show()}
         button("World Clock timezone"){editText("ZoneId, e.g. Asia/Kuching","smart_world_zone",ZoneId.systemDefault().id)}
         // [BARU] Keep the existing manual settings path dormant until a dated source is supported.
         button(if(StudioLocale.ms(a))"Jadual solat hari ini (manual)" else "Prayer timetable for today (manual)"){
             val input=EditText(a).apply{hint="Subuh 05:45, Zohor 13:15";setText(if(p.getString("smart_prayer_date","")==LocalDate.now().toString())p.getString("smart_prayer_schedule","") else "");filters=arrayOf(android.text.InputFilter.LengthFilter(240))}
-            AlertDialog.Builder(a).setTitle(if(StudioLocale.ms(a))"Masukkan waktu rasmi hari ini" else "Enter today’s official times").setView(input)
+            AlertDialog.Builder(a).setTitle(if(StudioLocale.ms(a))"Masukkan waktu rasmi hari ini" else "Enter today’s official times").setView(FlowUi.padded(input))
                 .setPositiveButton(android.R.string.ok){_,_->p.edit().putString("smart_prayer_schedule",input.text.toString()).putString("smart_prayer_date",LocalDate.now().toString()).apply();changed()}
                 .setNegativeButton(android.R.string.cancel,null).show()
         }
@@ -574,7 +573,7 @@ internal object SmartWidgets {
         button("Signature"){editText("Signature","smart_signature","Your signature")}
         if(!advancedOnly)button(if(StudioLocale.ms(a))"Teks widget lutsinar" else "Transparent widget text"){editGlassText(a,changed)}
         button("Countdown"){val input=EditText(a).apply{hint=a.getString(R.string.studio_text_156);inputType=android.text.InputType.TYPE_CLASS_NUMBER}
-            AlertDialog.Builder(a).setTitle(a.getString(R.string.studio_text_161)).setView(input).setPositiveButton(a.getString(R.string.studio_text_162)){_,_->input.text.toString().toIntOrNull()?.coerceIn(1,525600)?.let{p.edit().putLong("smart_countdown_end",System.currentTimeMillis()+it*60000L).apply();changed()}}.show()}
+            AlertDialog.Builder(a).setTitle(a.getString(R.string.studio_text_161)).setView(FlowUi.padded(input)).setPositiveButton(a.getString(R.string.studio_text_162)){_,_->input.text.toString().toIntOrNull()?.coerceIn(1,525600)?.let{p.edit().putLong("smart_countdown_end",System.currentTimeMillis()+it*60000L).apply();changed()}}.show()}
         AlertDialog.Builder(a).setTitle(a.getString(R.string.studio_text_134)).setView(sc).setPositiveButton(a.getString(R.string.studio_text_146),null).show()
     }
     fun importPhoto(a:Activity,data:Intent?,changed:()->Unit){
