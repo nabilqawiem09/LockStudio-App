@@ -60,6 +60,9 @@ internal object NativeLockSession {
 
     fun hasActivity(): Boolean = active?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
 
+    // [BARU] The lock screen exists but another app is in front of it.
+    fun isCovered(): Boolean = hasActivity() && active?.get()?.isCovered() == true
+
     fun attach(id: Long, activity: NativeLockActivity): Boolean {
         if (!valid(id) || (hasActivity() && active?.get() !== activity)) return false
         active = WeakReference(activity)
@@ -154,11 +157,15 @@ class NativeLockActivity : Activity() {
     // [BARU] A call Activity may appear just before the audio mode changes.
     private var resumed = false
     private var displacedAfterCall = false // [BARU]
+    private var covered = false // [BARU]
+    internal fun isCovered() = !resumed && !finished && !requesting
     private val checkStopped = Runnable {
         if (!resumed && !finished && !requesting && power.isInteractive) {
             if (NativeLockSession.callActive(this)) yieldForCall()
             else if (displacedAfterCall) { NativeLockSession.retryAfterCall(); yieldForCall() }
-            else closeWithoutUnlock()
+            // [BARU] An app such as the camera is above the lock screen. Stay stopped
+            // beneath it, so that Android returns here when that app closes.
+            else covered = true
         }
     }
     private val tick = object : Runnable {
@@ -169,7 +176,7 @@ class NativeLockActivity : Activity() {
                 // redrawing the covered decorative UI at every state poll.
                 // [BARU] Do not redraw hidden native chrome during other system UI.
                 if(!requesting&&resumed&&drawing?.isShown==true)drawing?.invalidate()
-                handler.postDelayed(this, if(requesting)100L else 300L)
+                handler.postDelayed(this, if(requesting)100L else if(covered)1000L else 300L)
             }
         }
     }
@@ -680,7 +687,8 @@ class NativeLockActivity : Activity() {
     // Never revive a session after a user-initiated authentication request.
     internal fun yieldForCall() {
         if (finished) return
-        if (requesting || !enabled() || !keyguard.isKeyguardLocked ||
+        // [BARU] After a call taken above another app, that app keeps the screen.
+        if (requesting || covered || !enabled() || !keyguard.isKeyguardLocked ||
             !NativeLockSession.detachForCall(this)) {
             closeWithoutUnlock()
             return
@@ -705,6 +713,7 @@ class NativeLockActivity : Activity() {
         super.onResume()
         applyScreenshotPolicy()
         resumed = true
+        covered = false
         handler.removeCallbacks(checkStopped)
         beginTick()
     }

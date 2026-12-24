@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Paint
 import android.graphics.RectF
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
@@ -223,6 +224,66 @@ class LockscreenAccessibilityService : AccessibilityService() {
         }
     }
 
+    // [BARU] Leaving the camera with the home gesture shows Android's lock screen, not
+    // ours. Android only reports whether a camera is in use, never what it sees.
+    private val camerasInUse = mutableSetOf<String>()
+    private var cameraReleasedAt = 0L
+    private var appWindowAt = 0L
+    private var cameraListening = false
+    private val homePackage by lazy {
+        packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    }
+    private val cameraUse = object : CameraManager.AvailabilityCallback() {
+        override fun onCameraUnavailable(cameraId: String) {
+            camerasInUse.add(cameraId)
+            cameraReleasedAt = 0L
+            handler.removeCallbacks(returnAfterCamera)
+        }
+
+        override fun onCameraAvailable(cameraId: String) {
+            if (!camerasInUse.remove(cameraId) || camerasInUse.isNotEmpty()) return
+            cameraReleasedAt = SystemClock.elapsedRealtime()
+            handler.removeCallbacks(returnAfterCamera)
+            handler.postDelayed(returnAfterCamera, CoverReturnPolicy.SETTLE_MS)
+        }
+    }
+    private val returnAfterCamera = Runnable {
+        if (CoverReturnPolicy.cameraLeft(appWindowAt, cameraReleasedAt, SystemClock.elapsedRealtime()))
+            returnToFront()
+    }
+
+    private fun listenForCamera() {
+        if (cameraListening) return
+        try {
+            getSystemService(CameraManager::class.java).registerAvailabilityCallback(cameraUse, handler)
+            cameraListening = true
+        } catch (error: Exception) {
+            Log.w("LockStudioNative", "Camera use listener unavailable", error)
+        }
+    }
+
+    private fun stopListeningForCamera() {
+        if (!cameraListening) return
+        cameraListening = false
+        runCatching { getSystemService(CameraManager::class.java).unregisterAvailabilityCallback(cameraUse) }
+        camerasInUse.clear()
+        cameraReleasedAt = 0L
+        appWindowAt = 0L
+    }
+
+    // Reorders the existing Activity of this lock cycle; it never starts a new session.
+    private fun returnToFront() {
+        val id = NativeLockSession.token
+        if (!connected || !armedForWake || dismissedForCycle || !nativeMode() ||
+            !prefs.getBoolean("overlay_enabled", false) || !NativeLockSession.valid(id) ||
+            !NativeLockSession.isCovered() || !power.isInteractive ||
+            !keyguard.isKeyguardLocked || NativeLockSession.callActive(this)) return
+        appWindowAt = 0L
+        cameraReleasedAt = 0L
+        openNativeLock(id)
+    }
+
     private fun startCallWatch() {
         handler.removeCallbacks(callWatch)
         if (modeListener == null) callQuietSince = 0L
@@ -255,6 +316,10 @@ class LockscreenAccessibilityService : AccessibilityService() {
         }
         lastNativeLaunchAt = now
         if(root!=null)removeOverlay() // [BARU] Native and decorative overlays must not coexist.
+        openNativeLock(id)
+    }
+
+    private fun openNativeLock(id: Long) {
         try {
             startActivity(Intent(this, NativeLockActivity::class.java).apply {
                 putExtra("lock_session", id)
@@ -374,6 +439,9 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 handler.removeCallbacks(callWatch)
                 if (modeListener == null) callQuietSince = 0L
                 removeOverlay()
+                handler.removeCallbacks(returnAfterCamera)
+                appWindowAt = 0L
+                cameraReleasedAt = 0L
                 NativeLockSession.clear()
                 // [BARU] Apply scheduled profile off the UI thread before arming.
                 if(armedForWake&&prefs.getString("wallpaper_rotation","off")!="off"){
@@ -431,6 +499,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
             prefs.registerOnSharedPreferenceChangeListener(listener)
             recoveryConnected=true // [BARU]
             listenForCallMode() // [BARU]
+            listenForCamera() // [BARU]
             warmArtwork()
             BootRecovery.recover(this)
             // [BARU] Recover if Android rebinds our service after the display
@@ -835,6 +904,15 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 return
             }
         }
+        // [BARU] Tell an app opened above the lock screen from Android's own windows.
+        // Again only the package name is used, and only its time is kept.
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && armedForWake) {
+            val pkg = event.packageName?.toString()
+            if (pkg != null && pkg == homePackage) {
+                if (appWindowAt > 0L) returnToFront()
+            } else if (pkg != null && pkg != packageName && pkg != "com.android.systemui" && pkg != "android")
+                appWindowAt = SystemClock.elapsedRealtime()
+        }
         // Only query Android's own keyguard state to stop drawing after unlock.
         if (root != null && !keyguard.isKeyguardLocked) {
             // [BARU] Still requires both Android lock states to be clear.
@@ -874,6 +952,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
         NativeLockSession.clear()
         connected = false
         stopListeningForCallMode() // [BARU]
+        stopListeningForCamera() // [BARU]
         recoveryConnected=false // [BARU]
         armedForWake = false
         cacheGeneration++

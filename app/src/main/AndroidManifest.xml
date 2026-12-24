@@ -35,6 +35,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- [BARU] Recognise the home screen after an app above the lock screen closes. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
     <application android:label="@string/app_name"
         android:icon="@android:drawable/ic_menu_gallery"
