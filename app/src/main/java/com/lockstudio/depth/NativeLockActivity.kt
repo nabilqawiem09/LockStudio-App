@@ -521,42 +521,24 @@ class NativeLockActivity : Activity() {
     private var pendingNotificationReply = false
     private var pendingReplyText: String? = null
     private var pendingReplyPost: Long? = null
-    private var replyDialog: android.app.AlertDialog? = null
+    private var replyDialog: android.app.Dialog? = null
 
     private fun composeLockReply(entry: LockNotificationService.Companion.Entry) {
         if (requesting || finished || !power.isInteractive || !hasWindowFocus()) return
         if (entry.redacted || entry.replyLabel == null) return
         if (LockNotificationService.lockEntries().none { it.key == entry.key && it.postTime == entry.postTime && !it.redacted }) return
-        val input = android.widget.EditText(this).apply {
-            hint = "Tulis balasan"
-            maxLines = 5
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            filters = arrayOf(android.text.InputFilter.LengthFilter(2000))
-            isSaveEnabled = false
-        }
         replyDialog?.dismiss()
-        replyDialog = android.app.AlertDialog.Builder(this)
-            .setTitle(StudioLocale.t(this,"Balas")+" • "+entry.title.ifBlank{entry.app})
-            .setMessage("Sahkan Android untuk menghantar balasan.")
-            .setView(input)
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Sahkan & hantar") { _, _ ->
-                val draft = input.text.toString().trim()
-                if (draft.isNotEmpty()) {
-                    // Wait for dialog/IME focus to return before requesting Keyguard.
-                    handler.postDelayed({
-                        if (!finished && power.isInteractive &&
-                            LockNotificationService.lockEntries().any { it.key == entry.key && it.postTime == entry.postTime && !it.redacted }) {
-                            requestUnlock(notificationsAfterUnlock = true, notificationKey = entry.key,
-                                replyText = draft, replyPost = entry.postTime)
-                        }
-                    }, 280L)
+        replyDialog = ReplySheet(this, entry, needsUnlock = true) { draft ->
+            // Wait for window and IME focus to return before requesting Keyguard.
+            handler.postDelayed({
+                if (!finished && power.isInteractive &&
+                    LockNotificationService.lockEntries().any { it.key == entry.key && it.postTime == entry.postTime && !it.redacted }) {
+                    requestUnlock(notificationsAfterUnlock = true, notificationKey = entry.key,
+                        replyText = draft, replyPost = entry.postTime)
                 }
-            }.create()
+            }, 280L)
+        }
         replyDialog?.show()
-        replyDialog?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        replyDialog?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        input.requestFocus()
     }
 
     private fun requestUnlock(cameraAfterUnlock: Boolean = false, notificationsAfterUnlock: Boolean = false,
