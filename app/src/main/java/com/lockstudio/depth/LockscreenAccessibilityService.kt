@@ -80,6 +80,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
     private var wakeAttempts = 0
     private var lastNativeLaunchAt = -5000L
     private var wakeGeneration = 0L
+    private var lastWindow: String? = null // [BARU] Package name only, never saved.
 
     // [BARU] Reuse decoded artwork when its saved revision has not changed.
     private var cachedArtwork: DepthStore.Layers? = null
@@ -329,6 +330,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
         } catch (error: Exception) {
             // A restricted launch leaves the original Pixel lock screen untouched.
             Log.w("LockStudioNative", "Lockscreen Activity launch not permitted", error)
+            LockDiary.note("launch refused: " + error.javaClass.simpleName)
         }
     }
 
@@ -384,6 +386,20 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 }
             }, delay)
         }
+        handler.postDelayed({ if (generation == wakeGeneration) noteWakeResult() }, 5500L)
+    }
+    // [BARU] Says why Android's own lock screen was left showing, for the problem report.
+    private fun noteWakeResult() {
+        if (!connected || !armedForWake || !power.isInteractive || !keyguard.isKeyguardLocked ||
+            !prefs.getBoolean("overlay_enabled", false)) return
+        LockDiary.note(when {
+            root != null || (NativeLockSession.hasActivity() && !NativeLockSession.isCovered()) -> "wake: shown"
+            NativeLockSession.isCovered() -> "wake: another app is above it"
+            NativeLockSession.callActive(this) || NativeLockSession.waitingForCallEnd -> "wake: waiting for a call"
+            dismissedForCycle || (nativeMode() && NativeLockSession.consumed) -> "wake: closed by the user or a restart"
+            nativeMode() && NativeLockSession.layers == null -> "wake: NOT SHOWN, wallpaper not loaded"
+            else -> "wake: NOT SHOWN after $wakeAttempts tries"
+        })
     }
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
@@ -434,6 +450,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 // [BARU] Prepare exclusively on a real screen-off broadcast.
                 armedForWake = prefs.getBoolean("overlay_enabled", false)
                 dismissedForCycle = false
+                LockDiary.note("screen off")
                 wakeGeneration++
                 handler.removeCallbacks(showAfterWake)
                 handler.removeCallbacks(callWatch)
@@ -498,6 +515,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
             receiver = screenReceiver
             prefs.registerOnSharedPreferenceChangeListener(listener)
             recoveryConnected=true // [BARU]
+            AccessGuard.connected(this)
             listenForCallMode() // [BARU]
             listenForCamera() // [BARU]
             warmArtwork()
@@ -896,7 +914,8 @@ class LockscreenAccessibilityService : AccessibilityService() {
         // foreground package name is read here, never window content.
         if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             val pkg = event.packageName?.toString()
-            if (pkg != null && pkg != packageName &&
+            if (pkg != null) lastWindow = pkg
+            if (pkg != null && pkg != packageName && !keyguard.isKeyguardLocked &&
                 BankShield.isEnabled(this) && BankShield.isBankPackage(this, pkg)) {
                 // [BARU] Only turn ourselves off if we can turn ourselves back on
                 // afterwards. Turning off needs no permission, but re-enabling needs
@@ -905,7 +924,8 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 // automatic way back. In that case we do nothing and keep the lock
                 // screen working; the Bank Shield screen shows that setup is incomplete.
                 if (BankShield.canWriteSecureSettings(this)) {
-                    prefs.edit().putBoolean(BankShield.PREF_PAUSED_BY_US, true).apply()
+                    BankShield.markPaused(this, true)
+                    LockDiary.note("bank shield: paused at once")
                     runCatching { BankShield.start(this) } // ensure the re-enabler is running
                     runCatching { disableSelf() }
                 }
@@ -933,13 +953,10 @@ class LockscreenAccessibilityService : AccessibilityService() {
         }
     }
 
+    // [BARU] Android asks for spoken or vibrating feedback to stop. This service gives
+    // none, and the request says nothing about the lock, so the lock screen stays.
     override fun onInterrupt() {
-        handler.removeCallbacks(callWatch)
-        NativeLockSession.clear()
-        armedForWake = false
-        dismissedForCycle = true
-        handler.removeCallbacks(showAfterWake)
-        removeOverlay()
+        LockDiary.note("accessibility interrupt ignored")
     }
 
     // [BARU] Release only the inactive prewarm reference under severe memory pressure.
@@ -982,6 +999,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        AccessGuard.unbound(this, lastWindow)
         cleanUp()
         return super.onUnbind(intent)
     }

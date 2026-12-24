@@ -48,8 +48,8 @@ android {
         // [BARU] Auto Fit/widget parity update remains compatible with stable signing.
         // [BARU] Conversation tap-to-expand and inbox notification reading.
         // [BARU] Single-source Now Bar parity for live and preview rendering.
-        versionCode = 179 // [BARU]
-        versionName = "16.0.25-beta1" // [BARU] Bank shield never disables accessibility without the re-enable grant.
+        versionCode = 180 // [BARU]
+        versionName = "16.0.26-beta1" // [BARU] Bank shield fix, problem report, accessibility guard.
     }
     // [BARU] Optional owner-managed stable signing credentials from Actions secrets.
     // Never store a private signing key in repository source or APK.

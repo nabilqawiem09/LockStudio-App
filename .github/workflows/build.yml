@@ -42,6 +42,42 @@ jobs:
           python3 prepare_assets.py
       - name: Test and build
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 1
+
+  # The lock screen on real Android versions: bank app, call, update and crash.
+  device:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        android: ['36', '37.0']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-apk
+      - name: Allow hardware acceleration
+        run: sudo chmod 666 /dev/kvm
+      - name: Start emulator
+        run: ./scripts/start_emulator.sh ${{ matrix.android }}
+      - name: Test the lock screen
+        run: python3 scripts/device_test.py app-debug.apk results
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: results-${{ matrix.android }}
+          path: |
+            results
+            emulator.log
+          retention-days: 3
 
   # Only a maintainer can start this, and only from main.
   publish:

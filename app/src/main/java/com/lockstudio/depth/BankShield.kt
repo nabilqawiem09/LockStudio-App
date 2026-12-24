@@ -139,11 +139,25 @@ internal object BankShield {
 
     // ---- Service lifecycle helpers ----------------------------------------
 
-    fun start(context: Context) {
-        if (!isEnabled(context) || !canWriteSecureSettings(context)) return
-        runCatching {
-            context.startForegroundService(Intent(context, BankShieldService::class.java))
-        }.onFailure { Log.w("BankShield", "start failed", it) }
+    fun start(context: Context): Boolean {
+        if (!isEnabled(context) || !canWriteSecureSettings(context)) return false
+        return runCatching {
+            context.startForegroundService(Intent(context, BankShieldService::class.java)) != null
+        }.onFailure { Log.w("BankShield", "start failed", it) }.getOrDefault(false)
+    }
+
+    // [BARU] Set before switching off, so that a pause is never mistaken for the user's choice.
+    @Volatile private var pausedAt = 0L
+    fun pausedForMs(): Long = android.os.SystemClock.elapsedRealtime() - pausedAt
+    fun markPaused(context: Context, paused: Boolean) {
+        if (paused) pausedAt = android.os.SystemClock.elapsedRealtime()
+        DepthStore.prefs(context).edit().putBoolean(PREF_PAUSED_BY_US, paused).commit()
+    }
+
+    /** Never leave a pause without something that ends it. */
+    fun recoverPause(context: Context) {
+        if (start(context) || !canWriteSecureSettings(context)) return
+        if (accessibilityEnabled(context) || enableAccessibility(context)) markPaused(context, false)
     }
 
     fun stop(context: Context) {

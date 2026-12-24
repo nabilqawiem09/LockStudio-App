@@ -51,6 +51,8 @@ internal object IntelligentStudio {
         }
         val repair=StudioSettingsUi.section(root,t(a,"Diagnostik & pemulihan","Diagnostics & recovery"))
         StudioSettingsUi.row(repair,t(a,"Semak dan pulihkan servis","Check and recover services")){BootRecovery.show(a)}
+        StudioSettingsUi.row(repair,t(a,"Kongsi laporan masalah","Share a problem report")){LockDiary.show(a)} // [BARU]
+        StudioSettingsUi.row(repair,t(a,"Hidupkan semula Accessibility automatik","Switch accessibility back on automatically")){AccessGuard.show(a)} // [BARU]
         StudioSettingsUi.row(repair,t(a,"Laporan prestasi","Performance report")){
             AlertDialog.Builder(a).setMessage(LockPerformance.report(a)).setPositiveButton(android.R.string.ok,null).show()
         }
