@@ -10,7 +10,9 @@ mkdir -p "$ANDROID_AVD_HOME"
 (yes || true) 2> /dev/null | "$tools/sdkmanager" --licenses > /dev/null 2>&1 || true
 "$tools/sdkmanager" emulator platform-tools "$image" > /dev/null
 echo no | "$tools/avdmanager" create avd --force --name lockstudio --package "$image" --device pixel_6
-"$ANDROID_HOME/emulator/emulator" -version | head -n1
+# Name every system library the runner image lacks, not only the first one.
+qemu="$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64-headless"
+LD_LIBRARY_PATH="$ANDROID_HOME/emulator/lib64:$ANDROID_HOME/emulator/lib64/qt/lib" ldd "$qemu" | grep 'not found' || true
 nohup "$ANDROID_HOME/emulator/emulator" -avd lockstudio -no-window -no-audio -no-boot-anim \
   -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
 emulator=$!

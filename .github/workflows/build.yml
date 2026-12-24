@@ -66,6 +66,10 @@ jobs:
           name: test-apk
       - name: Allow hardware acceleration
         run: sudo chmod 666 /dev/kvm
+      - name: Install the emulator's system libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpulse0 libnss3 libxkbfile1 libxcomposite1 libxcursor1 libxi6 libxtst6 libxdamage1 libgl1 > /dev/null
       - name: Start emulator
         run: ./scripts/start_emulator.sh ${{ matrix.android }}
       - name: Test the lock screen
