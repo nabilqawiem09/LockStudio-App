@@ -21,8 +21,10 @@ internal object BankShieldPolicy {
     }
 
     // Android's own dialogs, such as a permission request, open above the bank app.
-    fun isSystemDialog(pkg: String?) = pkg == "android" || pkg == "com.android.systemui" ||
-        pkg?.endsWith(".permissioncontroller") == true
+    // So does the lock screen itself. Neither means that the bank was left.
+    fun isAbove(pkg: String?, activity: String?) = pkg == "android" || pkg == "com.android.systemui" ||
+        pkg?.endsWith(".permissioncontroller") == true ||
+        activity == "com.lockstudio.depth.NativeLockActivity" || activity == "com.lockstudio.depth.KeyguardUnlockActivity"
 
     private fun resume(accessOn: Boolean, paused: Boolean) =
         if (!paused) Act.NONE else if (accessOn) Act.CLEAR else Act.RESUME
