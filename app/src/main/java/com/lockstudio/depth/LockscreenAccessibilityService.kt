@@ -898,9 +898,17 @@ class LockscreenAccessibilityService : AccessibilityService() {
             val pkg = event.packageName?.toString()
             if (pkg != null && pkg != packageName &&
                 BankShield.isEnabled(this) && BankShield.isBankPackage(this, pkg)) {
-                prefs.edit().putBoolean(BankShield.PREF_PAUSED_BY_US, true).apply()
-                runCatching { BankShield.start(this) } // ensure the re-enabler is running
-                runCatching { disableSelf() }
+                // [BARU] Only turn ourselves off if we can turn ourselves back on
+                // afterwards. Turning off needs no permission, but re-enabling needs
+                // WRITE_SECURE_SETTINGS. Without that grant (e.g. it was lost after a
+                // reinstall), disabling here would leave the lock screen dead with no
+                // automatic way back. In that case we do nothing and keep the lock
+                // screen working; the Bank Shield screen shows that setup is incomplete.
+                if (BankShield.canWriteSecureSettings(this)) {
+                    prefs.edit().putBoolean(BankShield.PREF_PAUSED_BY_US, true).apply()
+                    runCatching { BankShield.start(this) } // ensure the re-enabler is running
+                    runCatching { disableSelf() }
+                }
                 return
             }
         }
