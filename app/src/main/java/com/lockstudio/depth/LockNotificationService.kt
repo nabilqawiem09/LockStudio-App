@@ -130,6 +130,14 @@ class LockNotificationService : NotificationListenerService() {
                 SmartWidgets.Track(n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),service.notificationImage(n))
             }.getOrNull()
         }
+        /** The skip button on the app's own media notification, for sessions that do not announce one. */
+        internal fun mediaSkip(pkg:String,forward:Boolean):android.app.PendingIntent? = instance?.let { service ->
+            runCatching {
+                service.eligible(LockAppPrivacy.hidden(service.prefs),true)
+                    .firstOrNull { it.packageName==pkg && service.isMediaTransport(it.notification) }
+                    ?.notification?.actions?.firstOrNull { SkipWords.matches(it.title?.toString(),forward) }?.actionIntent
+            }.getOrNull()
+        }
         // [BARU] Only whether a call notification exists; null without notification access.
         internal fun callNotice(): Boolean? = instance?.takeIf { connected }?.let { service ->
             runCatching { service.activeNotifications?.any {

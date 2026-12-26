@@ -75,6 +75,50 @@ class LockLayoutTest {
         assertFalse(NowBarPolicy.canToggle(stopped,stopped))
     }
 
+    @Test fun playerFollowsTheTapUntilTheSessionAnswers(){
+        val playing=android.media.session.PlaybackState.STATE_PLAYING
+        val paused=android.media.session.PlaybackState.STATE_PAUSED
+        val buffering=android.media.session.PlaybackState.STATE_BUFFERING
+        val echo=PlaybackEcho<String>()
+        assertEquals(playing,echo.shown("a",playing,0L))
+        echo.toggle("a",paused,1000L)
+        assertEquals(paused,echo.shown("a",playing,1001L))
+        assertEquals(playing,echo.shown("b",playing,1001L))
+        // The app never agreed: its own state is shown again.
+        assertEquals(playing,echo.shown("a",playing,1000L+PlaybackEcho.HOLD_MS))
+        // Pause and play in quick succession: the late report of the pause does not flicker.
+        echo.toggle("a",playing,5000L);echo.reported("a",paused)
+        assertEquals(playing,echo.shown("a",paused,5100L))
+        echo.reported("a",playing)
+        assertEquals(paused,echo.shown("a",paused,5200L))
+        // Between two songs the player stays.
+        echo.skip("a",playing,9000L);echo.reported("a",playing)
+        assertEquals(playing,echo.shown("a",android.media.session.PlaybackState.STATE_STOPPED,9100L))
+        assertEquals(playing,echo.shown("a",buffering,99000L))
+    }
+
+    @Test fun skipButtonsAreFoundByName(){
+        assertTrue(SkipWords.matches("Next track",true))
+        assertTrue(SkipWords.matches("com.player.SKIP_TO_NEXT",true))
+        assertTrue(SkipWords.matches("Sebelumnya",false))
+        assertFalse(SkipWords.matches("Preview",false))
+        assertFalse(SkipWords.matches("Next",false))
+        assertFalse(SkipWords.matches(null,true))
+    }
+
+    @Test fun openedPlayerKeepsBelowTheFaces(){
+        for(d in listOf(1f,3f)){
+            assertEquals(300f*d to 456f*d,PlayerSpot.place(300f*d,630f*d,0f,d,false))
+            assertEquals(400f*d to 556f*d,PlayerSpot.place(300f*d,630f*d,400f*d,d,false))
+            // No room for the large card below the faces.
+            assertEquals(550f*d to 618f*d,PlayerSpot.place(300f*d,630f*d,550f*d,d,false))
+            assertEquals(538f*d to 630f*d,PlayerSpot.place(300f*d,630f*d,575f*d,d,true))
+            // A tall clock and no faces: use what is left, never less than the small card.
+            assertEquals(500f*d to 630f*d,PlayerSpot.place(500f*d,630f*d,0f,d,false))
+            assertEquals(562f*d to 630f*d,PlayerSpot.place(620f*d,630f*d,0f,d,false))
+        }
+    }
+
     // [BARU] A cached cover must disappear when its source is hidden or disabled.
     @Test fun albumArtHonorsPrivacyBeforeCacheReuse(){
         val hidden=setOf("private.player")
@@ -431,7 +475,7 @@ class LockLayoutTest {
         for(d in listOf(1f,2.5f,3.5f)){
             val h=900f*d
             assertEquals(202f*d,layout.nowBarWidth(360f*d,h,d,h*.80f),.01f)
-            assertEquals(224f*d,layout.nowBarWidth(480f*d,h,d,h*.80f),.01f)
+            assertEquals(272f*d,layout.nowBarWidth(480f*d,h,d,h*.80f),.01f)
             assertEquals(0f,layout.nowBarWidth(300f*d,h,d,h*.80f),0f)
             assertEquals(202f*d,layout.nowBarWidth(360f*d,h,d,h*.88f),.01f)
             val high=layout.nowBarVertical(h,d,h*.88f)!!
