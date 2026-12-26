@@ -293,7 +293,7 @@ internal class MultiStyleClockPainter {
         val safeBottom=morphBox?.bottom?:FreeClockLayers.region(context,w,h,cfg,notificationCountOverride).bottom
         val left=morphBox?.left?:w*0.055f; val right=morphBox?.right?:w*0.945f
         val maxWidth=right-left
-        val cx=morphBox?.centerX()?:(w*cfg.x).coerceIn(left+w*0.12f,right-w*0.12f)
+        val cx=morphBox?.centerX()?:ClockBalance.center(w*cfg.x,w).coerceIn(left+w*0.12f,right-w*0.12f)
         val wide=morphBox?.width()?:min(maxWidth,2f*min(cx-left,right-cx)).coerceAtLeast(w*0.20f)
         val maxH=(safeBottom-safeTop).coerceAtLeast(if(morphBox!=null)1f else h*0.1f) // [BARU] Respect the exact fitted height.
         val center=morphBox?.centerY()?:(h*cfg.y).coerceIn(safeTop+maxH*0.34f,safeBottom-maxH*0.34f)

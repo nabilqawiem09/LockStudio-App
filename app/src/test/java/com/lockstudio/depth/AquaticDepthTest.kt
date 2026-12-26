@@ -8,7 +8,7 @@ class AquaticDepthTest {
     private val w=64
     private val h=96
 
-    private class FakePrefs:SharedPreferences {
+    internal class FakePrefs:SharedPreferences {
         val map=LinkedHashMap<String,Any?>()
         override fun getAll():MutableMap<String,*> =LinkedHashMap(map)
         override fun getString(key:String,default:String?)=map[key] as? String?:default

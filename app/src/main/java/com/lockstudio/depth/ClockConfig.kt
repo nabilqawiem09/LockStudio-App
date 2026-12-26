@@ -130,7 +130,7 @@ internal object ClockPresets {
     // Only clock settings are exported/restored. No private notification data.
     // [BARU] Keep the independent regular fit switch in presets, undo and redo.
     private val regularFit=ClockFitPolicy.key(false)
-    private val keys=setOf(regularFit,"magazine_auto_fit","master_dual_tone","master_hour_color","master_minute_color","magazine_font","magazine_scale","signature_scale","hyper_depth_policy","xmorph_tilt_x","xmorph_tilt_y","xmorph_compact","clock_style","clock_theme","position","position_x","size","clock_stretch","clock_curve","adaptive_auto_height",
+    internal val keys=setOf(regularFit,"magazine_auto_fit","master_dual_tone","master_hour_color","master_minute_color","magazine_font","magazine_scale","signature_scale","hyper_depth_policy","xmorph_tilt_x","xmorph_tilt_y","xmorph_compact","clock_style","clock_theme","position","position_x","size","clock_stretch","clock_curve","adaptive_auto_height",
         "color","date","format","depth","depth_mode","smart_depth_protection","glass_clock","master_font","master_weight","master_width", // [BARU]
         "master_tracking","master_spacing","master_rotation","master_auto_color","master_gradient","master_accent","master_material","optical_previous_material", // [BARU] Restore toggle history with Undo and presets.
         "master_glass","master_blur","master_refraction","master_highlight","master_shadow","master_depth",

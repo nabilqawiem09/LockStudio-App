@@ -54,7 +54,7 @@ internal object FreeClockLayers {
         val width=(w*(if(graffiti).82f else .58f)*config.size).coerceIn(w*0.24f,w*0.86f)
         val x=((config.x-0.10f)/0.80f).coerceIn(0f,1f)
         val y=((config.y-0.12f)/0.68f).coerceIn(0f,1f)
-        val l=w*0.055f+(w*0.89f-width)*x
+        val l=ClockBalance.left(w*0.055f+(w*0.89f-width)*x,width,w)
         val t=top+(bottom-top-height)*y
         return RectF(l,t,l+width,t+height)
     }
@@ -65,14 +65,15 @@ internal object FreeClockLayers {
         val auth=h*FingerprintLocation.y(c)
         val normal=min(h*0.73f,auth-h*0.045f).coerceAtLeast(h*0.58f)
         // [BARU] Manual Tall preferences must not disable Magazine's accessory budget.
-        // [BARU] Manual editor and live surfaces share the same room. Auto fit
-        // may reserve cards; manual geometry may deliberately overlap the subject.
+        // Without widgets a manual clock may use the whole height. The editor asks with [manual] for
+        // the room it will have once a drag has switched Auto Fit off, or each drag would shrink it.
         val mode=MultiStyleDepthClockView.depthMode(p)
         val placed=contour?:WidgetPlacement.base(c,w,h)
         val lift=placed.lift
         val widgetsAside=contour!=null&&contour.middle.isEmpty()
-        if(manual||((!p.getBoolean("smart_layout",true)||
-            (ClockFitPolicy.extended(mode)&&!p.getBoolean(ClockFitPolicy.key(mode),true)))&&SmartWidgets.selected(c).isEmpty()))return normal-lift
+        val free=manual||!p.getBoolean("smart_layout",true)||
+            (ClockFitPolicy.extended(mode)&&!p.getBoolean(ClockFitPolicy.key(mode),true))
+        if(free&&SmartWidgets.selected(c).isEmpty())return normal-lift
         // [BARU] Reserve space for widgets and actual notification entries.
         val density=c.resources.displayMetrics.density
         val widgets=!widgetsAside&&(placed.middle.isNotEmpty()||WidgetPlacement.reservesMiddle(c,h))
@@ -225,6 +226,14 @@ internal object FreeClockLayers {
     }
 }
 
+/** A clock that stands almost in the middle of the screen is meant to stand exactly there. */
+internal object ClockBalance {
+    private const val BAND=.045f
+    fun near(center:Float,w:Float)=kotlin.math.abs(center-w/2f)<=w*BAND
+    fun center(x:Float,w:Float)=if(near(x,w))w/2f else x
+    fun left(left:Float,width:Float,w:Float)=center(left+width/2f,w)-width/2f
+}
+
 // [BARU] The editor inverts the same travel and size limits used by the renderer.
 internal class ClockSpace(val w:Float,val h:Float,val bottom:Float,val tall:Boolean,size:Float,duo:Boolean){
     private val minX=w*.055f
@@ -241,11 +250,11 @@ internal class ClockSpace(val w:Float,val h:Float,val bottom:Float,val tall:Bool
     }
     fun height(stretch:Float)=if(tall)low+(high-low)*((stretch-.60f)/5.40f).coerceIn(0f,1f)
         else (baseHeight*(stretch.coerceAtMost(3f)/1.25f)).coerceIn(low,high)
-    fun left(x:Float,width:Float)=minX+(w*.89f-width)*((x-.10f)/.80f).coerceIn(0f,1f)
+    fun left(x:Float,width:Float)=ClockBalance.left(minX+(w*.89f-width)*((x-.10f)/.80f).coerceIn(0f,1f),width,w)
     fun top(y:Float,height:Float)=minY+(bottom-minY-height)*((y-.12f)/.68f).coerceIn(0f,1f)
     fun xAt(left:Float,width:Float,previous:Int):Int{
         val travel=w*.89f-width
-        return if(travel<1f)previous else (10+80*((left-minX)/travel).coerceIn(0f,1f)).roundToInt()
+        return if(travel<1f)previous else if(ClockBalance.near(left+width/2f,w))50 else (10+80*((left-minX)/travel).coerceIn(0f,1f)).roundToInt()
     }
     fun yAt(top:Float,height:Float,previous:Int):Int{
         val travel=bottom-minY-height

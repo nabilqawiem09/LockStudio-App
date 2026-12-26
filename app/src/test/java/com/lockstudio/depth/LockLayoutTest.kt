@@ -174,7 +174,7 @@ class LockLayoutTest {
             val space=ClockSpace(1344f*scale,2992f*scale,(if(tall)2100f else 1250f)*scale,tall,.85f,duo)
             val width=space.width(.86f)
             val height=space.height(1.25f)
-            for(x in 10..90)assertEquals(x,space.xAt(space.left(x/100f,width),width,50))
+            for(x in 10..90){val left=space.left(x/100f,width);assertEquals(if(ClockBalance.near(left+width/2f,space.w))50 else x,space.xAt(left,width,50))}
             for(y in 12..80)assertEquals(y,space.yAt(space.top(y/100f,height),height,27))
             assertEquals(86,space.widthAt(width))
             assertEquals(125,space.stretchAt(height))
