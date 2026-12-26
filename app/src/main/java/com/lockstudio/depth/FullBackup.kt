@@ -20,7 +20,7 @@ internal object BackupFormat {
     const val MAX_FILE = 300L * 1024 * 1024
     const val MAX_TOTAL = 1024L * 1024 * 1024
     private const val ID = "[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}"
-    private const val LAYER = "(background|foreground|scene|portrait|spatial|focus|human|edited_mask)\\.png"
+    private const val LAYER = "((background|foreground|scene|portrait|spatial|focus|human|edited_mask)\\.png|(photo|sharp)\\.jpg)"
     private val single = Regex("depth_layers\\.bin|cinematic_frames\\.bin|master_clock\\.gif|" +
         "smart_widget_photo\\.png|clock_layer_image\\.png|widget_image_[a-z0-9_]{1,40}\\.jpg")
     private val profile = Regex("wallpaper_profiles/$ID/($LAYER|profile\\.json)")
@@ -152,6 +152,10 @@ internal object FullBackup {
         for (name in listOf("background.png", "foreground.png") + dir.list().orEmpty()) {
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(File(dir, name).path, options)
+            if (name in PhotoQuality.files) {
+                require(options.outMimeType == "image/jpeg" && options.outWidth in 1..4096 && options.outHeight in 1..4096)
+                continue
+            }
             require(options.outMimeType == "image/png" && options.outWidth in 1..4096 && options.outHeight in 1..4096)
             val current = options.outWidth to options.outHeight
             require(size == null || size == current)

@@ -34,7 +34,9 @@ import kotlin.math.min
 // [BARU] Both layers are persisted in one atomic file so they cannot mismatch.
 internal object DepthStore {
     // [BARU] Optional pre-rendered portrait; original source and AI masks stay intact.
-    data class Layers(val background: Bitmap, val foreground: Bitmap, val scene: Bitmap?=null, val portrait:Bitmap?=null, val spatial:Bitmap?=null,val focus:Bitmap?=null,val human:Bitmap?=null,val editedMask:Bitmap?=null) // [BARU] Independent human and edited alpha layers.
+    data class Layers(val background: Bitmap, val foreground: Bitmap, val scene: Bitmap?=null, val portrait:Bitmap?=null, val spatial:Bitmap?=null,val focus:Bitmap?=null,val human:Bitmap?=null,val editedMask:Bitmap?=null,
+        /** The picture at the chosen level, only for drawing: its pixels may live in graphics memory. */ val sharp:Bitmap?=null,
+        /** Where [sharp] may cover [portrait]. */ val detail:Bitmap?=null) // [BARU] Independent human and edited alpha layers.
 
     fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences("depth_settings", Context.MODE_PRIVATE)
@@ -53,7 +55,7 @@ internal object DepthStore {
     private fun activeFile(context: Context) =
         AtomicFile(File(context.filesDir, "active_depth_layers"))
 
-    private fun activeDirectory(context: Context): File? {
+    fun activeDirectory(context: Context): File? {
         val name = try {
             activeFile(context).openRead().bufferedReader(Charsets.UTF_8).use { it.readText().trim() }
         } catch (_: java.io.FileNotFoundException) {
@@ -63,8 +65,9 @@ internal object DepthStore {
         return File(context.filesDir, name)
     }
 
+    // The large picture comes from [photo] for a new wallpaper, and otherwise stays the same.
     @Synchronized
-    fun save(context: Context, layers: Layers) {
+    fun save(context: Context, layers: Layers, photo: File? = null, newPicture: Boolean = false) {
         require(layers.background.width == layers.foreground.width &&
             layers.background.height == layers.foreground.height)
         val previous = activeDirectory(context)
@@ -88,6 +91,14 @@ internal object DepthStore {
             layers.focus?.let{require(it.width==layers.background.width&&it.height==layers.background.height);writePng(it,"focus.png")} // [BARU]
             layers.human?.let{require(it.width==layers.background.width&&it.height==layers.background.height);writePng(it,"human.png")}
             layers.editedMask?.let{require(it.width==layers.background.width&&it.height==layers.background.height);writePng(it,"edited_mask.png")}
+            (if (newPicture) photo else previous)?.let { from ->
+                for (name in PhotoQuality.files) {
+                    val file = File(from, name)
+                    if (file.isFile) file.inputStream().use { input ->
+                        FileOutputStream(File(directory, name)).use { output -> input.copyTo(output); output.fd.sync() }
+                    }
+                }
+            }
             val atomic = activeFile(context)
             val output = atomic.startWrite()
             try {
@@ -108,7 +119,7 @@ internal object DepthStore {
     @Synchronized fun copyProfileLayers(context:Context,target:File){
         if(activeDirectory(context)==null)ensurePngLayers(context,requireNotNull(load(context)))
         val source=requireNotNull(activeDirectory(context))
-        WallpaperProfiles.layerNames.forEach{name->
+        WallpaperProfiles.fileNames.forEach{name->
             val f=File(source,name)
             if(f.isFile)f.copyTo(File(target,name))
         }
@@ -118,7 +129,7 @@ internal object DepthStore {
         val target=File(context.filesDir,"depth-"+UUID.randomUUID().toString())
         check(target.mkdir())
         try{
-            for(name in WallpaperProfiles.layerNames){
+            for(name in WallpaperProfiles.fileNames){
                 val input=File(source,name)
                 if(input.isFile)input.inputStream().use{stream->
                     FileOutputStream(File(target,name)).use{output->stream.copyTo(output);output.fd.sync()}
@@ -186,7 +197,8 @@ internal object DepthStore {
             val focus=BitmapFactory.decodeFile(File(directory,"focus.png").absolutePath,options)?.takeIf{it.width==background.width&&it.height==background.height}
             val human=BitmapFactory.decodeFile(File(directory,"human.png").absolutePath,options)?.takeIf{it.width==background.width&&it.height==background.height}
             val edited=BitmapFactory.decodeFile(File(directory,"edited_mask.png").absolutePath,options)?.takeIf{it.width==background.width&&it.height==background.height}
-            Layers(background, foreground,scene,portrait,spatial,focus,human,edited)
+            val sharp=PhotoQuality.load(directory,background)
+            Layers(background, foreground,scene,portrait,spatial,focus,human,edited,sharp,if(sharp!=null)PhotoQuality.detail(background,portrait) else null)
         }
     } catch (error: Exception) {
         Log.w("DepthStore", "Cannot load PNG wallpaper", error)
@@ -233,6 +245,7 @@ internal object DepthStore {
 // [BARU] One renderer serves the activity preview and the wallpaper engine.
 internal class DepthRenderer {
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val detailPaint=Paint(Paint.FILTER_BITMAP_FLAG).apply{xfermode=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)}
     // [BARU] Reuse stable graphics objects, including the depth blend operation.
     private val depthCutout=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
     private var emptyGradient:LinearGradient?=null
@@ -340,7 +353,20 @@ internal class DepthRenderer {
                 canvas.drawBitmap(spatial,null,cropRect,imagePaint)
                 canvas.drawBitmap(layers.focus?:layers.foreground,null,nearRect,imagePaint)
                 dst=nearRect
-            }else canvas.drawBitmap(image, null, dst, imagePaint)
+            }else{
+                val sharp=PhotoQuality.drawable(canvas,layers,dw,dh)
+                val detail=layers.detail
+                if(image===layers.background)canvas.drawBitmap(sharp?:image, null, cropRect, imagePaint)
+                else{
+                    canvas.drawBitmap(image, null, cropRect, imagePaint)
+                    if(sharp!=null&&detail!=null){
+                        val layer=canvas.saveLayer(0f,0f,w,h,null)
+                        canvas.drawBitmap(sharp,null,cropRect,imagePaint)
+                        canvas.drawBitmap(detail,null,cropRect,detailPaint)
+                        canvas.restoreToCount(layer)
+                    }
+                }
+            }
             }finally{imagePaint.colorFilter=null}
         } else {
             if(emptyGradient==null||gradientWidth!=w||gradientHeight!=h){
@@ -952,7 +978,10 @@ internal object AutoSceneDepth {
 internal object WallpaperProfiles {
     const val EXPORT=643
     const val IMPORT=644
+    private const val PHOTO_BYTES=40000000L
     val layerNames=listOf("background.png","foreground.png","scene.png","portrait.png","spatial.png","focus.png","human.png","edited_mask.png")
+    val fileNames=layerNames+PhotoQuality.files
+    fun directories(c:Context)=profiles(c)
     private val strings=setOf("wallpaper_filter","magazine_font","hyper_depth_policy","clock_style","clock_theme","format","depth_mode","master_font","master_material","master_motion","primary_zone","secondary_zone","magazine_title","magazine_subtitle","magazine_edition","signature_text","custom_title","master_layers","gif_builtin","gif_previous_clock","depth_mask_source","scenic_depth_points","scene_depth_labels","smart_widget_order","smart_global_material","transparent_widget_text","smart_signature",NamedBattery.STYLE,"smart_world_zone","chrome_theme",GlassNumerals.KEY)
     private val bools=setOf("master_dual_tone","date","depth","clock_autofit","magazine_auto_fit","smart_depth_protection","adaptive_auto_height","smart_layout","glass_clock","master_auto_color","master_gradient","master_shadow","master_seconds","master_animate","master_low_power","master_parallax","master_dissolve","custom_date","custom_analog","custom_battery","custom_text","custom_zone","gif_play","gif_overlay_enabled","xmorph_compact","scenic_depth_use_manual","portrait_enabled","portrait_auto","portrait_protect","portrait_spatial","portrait_smart_preset","portrait_auto_depth","widgets_transparent","smart_music_allowed","widget_battery","widget_date","widget_alarm")+AquaticPolicy.booleanKeys // [BARU]
     private val ints=setOf("wallpaper_filter_strength","master_hour_color","master_minute_color","magazine_scale","signature_scale","position","position_x","size","clock_stretch","clock_curve","color","master_weight","master_width","master_tracking","master_spacing","master_rotation","master_accent","master_glass","master_blur","master_refraction","master_highlight","master_depth","master_speed","master_parallax_strength","xmorph_tilt_x","xmorph_tilt_y","custom_rotation","custom_scale","portrait_strength","portrait_height","portrait_smooth","scene_mask_schema","portrait_protection_schema","smart_focus_minutes")+AquaticPolicy.intKeys // [BARU]
@@ -991,6 +1020,15 @@ internal object WallpaperProfiles {
             if(name=="background.png"){width=options.outWidth;height=options.outHeight}
             require(options.outWidth==width&&options.outHeight==height)
             if(decode){val image=requireNotNull(BitmapFactory.decodeFile(f.path));image.recycle()}
+        }
+        for(name in PhotoQuality.files){
+            val f=File(dir,name)
+            if(!f.isFile)continue
+            require(f.length() in 8L..PHOTO_BYTES)
+            val options=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            BitmapFactory.decodeFile(f.path,options)
+            require(options.outMimeType=="image/jpeg"&&options.outWidth in 1..PhotoQuality.MAX_EDGE&&options.outHeight in 1..PhotoQuality.MAX_EDGE)
+            require(PhotoQuality.sameShape(options.outWidth,options.outHeight,width,height))
         }
     }
     @Synchronized private fun save(c:Context,name:String):File{
@@ -1213,7 +1251,7 @@ internal object WallpaperProfiles {
                     val id=DepthStore.prefs(a).getString("wallpaper_export_pending","")
                     val dir=requireNotNull(profiles(a).firstOrNull{it.name==id});validate(dir)
                     java.util.zip.ZipOutputStream(requireNotNull(a.contentResolver.openOutputStream(uri))).use{zip->
-                        for(name in layerNames+listOf("profile.json")){
+                        for(name in fileNames+listOf("profile.json")){
                             val f=File(dir,name);if(!f.isFile)continue
                             zip.putNextEntry(java.util.zip.ZipEntry(name));f.inputStream().use{it.copyTo(zip)};zip.closeEntry()
                         }
@@ -1222,16 +1260,16 @@ internal object WallpaperProfiles {
                     require(profiles(a).size<12){"12 profile limit"}
                     val dir=File(base(a),UUID.randomUUID().toString());check(dir.mkdir())
                     try{
-                        val allowed=(layerNames+listOf("profile.json")).toSet();val seen=mutableSetOf<String>()
+                        val allowed=(fileNames+listOf("profile.json")).toSet();val seen=mutableSetOf<String>()
                         var total=0L
                         java.util.zip.ZipInputStream(requireNotNull(a.contentResolver.openInputStream(uri))).use{zip->
                             while(true){
                                 val entry=zip.nextEntry?:break
                                 require(!entry.isDirectory&&entry.name in allowed&&seen.add(entry.name))
-                                val limit=if(entry.name=="profile.json")65536L else 20000000L
+                                val limit=if(entry.name=="profile.json")65536L else if(entry.name in PhotoQuality.files)PHOTO_BYTES else 20000000L
                                 File(dir,entry.name).outputStream().use{out->
                                     val buffer=ByteArray(16384);var count=0L
-                                    while(true){val n=zip.read(buffer);if(n<0)break;count+=n;total+=n;require(count<=limit&&total<=100000000L);out.write(buffer,0,n)}
+                                    while(true){val n=zip.read(buffer);if(n<0)break;count+=n;total+=n;require(count<=limit&&total<=100000000L+PHOTO_BYTES*2);out.write(buffer,0,n)}
                                 }
                                 zip.closeEntry()
                             }

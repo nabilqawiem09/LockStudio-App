@@ -171,6 +171,8 @@ wake()
 unlock()
 sh(f"am start -W -n {APP}/.MainActivity")
 time.sleep(3)
+check("the wallpaper is brought to the chosen size",
+      wait(lambda: "sharp.jpg" in sh(f"run-as {APP} ls files/{LAYER}"), 40))
 enable()
 check("accessibility service starts", wait(bound, 20))
 home()
