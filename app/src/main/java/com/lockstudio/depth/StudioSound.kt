@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -12,6 +13,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.widget.*
+
+// [BARU] Each sound has its own volume. Until it is moved it follows the shared volume of older versions.
+internal object SoundVolume {
+    fun key(event:String)="sound_volume_$event"
+    fun of(p:SharedPreferences,event:String)=p.getInt(key(event),p.getInt("sound_volume",60)).coerceIn(0,100)
+}
 
 // [BARU] Every sound is original and synthesised by generate_sounds.py at build time.
 // Use the identical audio asset for the real event and its Test Sound button.
@@ -61,9 +68,9 @@ internal object StudioSound {
         "message_send"->"sound_message_send"
         else->"sound_unknown"
     }
-    private fun enabled(p:android.content.SharedPreferences,event:String)=
+    private fun enabled(p:SharedPreferences,event:String)=
         p.getBoolean(preferenceKey(event),event in listOf("unlock","lock","swipe")||(event=="wireless"&&p.getBoolean("sound_charge",false)))
-    private fun resource(p:android.content.SharedPreferences,event:String):Int=when(event){
+    private fun resource(p:SharedPreferences,event:String):Int=when(event){
         "unlock"->R.raw.tone_unlock
         "charge"->if(p.getBoolean("sound_charge_legacy",false))R.raw.tone_charge_chord else R.raw.tone_charge
         "wireless"->R.raw.tone_wireless
@@ -100,7 +107,7 @@ internal object StudioSound {
                 if(event in listOf("lock","notification","message_receive")&&!prefs.getBoolean("overlay_enabled",false))return@Runnable
             }
             if(!allowed(c))return@Runnable
-            val volume=prefs.getInt("sound_volume",60).coerceIn(0,100)
+            val volume=SoundVolume.of(prefs,event)
             if(volume==0)return@Runnable
             val now=SystemClock.elapsedRealtime()
             if(!preview){
@@ -150,6 +157,32 @@ internal object StudioSound {
         // [BARU] Same grouped card language as the Widget Studio.
         var card=root
         fun group(ms:String,en:String){card=StudioSettingsUi.section(root,t(ms,en))}
+        // [BARU] Hear the new level as soon as the slider is released.
+        fun volume(event:String,title:String){
+            val name=t("Kelantangan","Volume")
+            val start=SoundVolume.of(p,event)
+            val value=TextView(a).apply{text="$name: $start%"}
+            card.addView(value)
+            card.addView(SeekBar(a).apply{
+                max=100;progress=start;contentDescription="$name, $title"
+                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onProgressChanged(b:SeekBar?,v:Int,fromUser:Boolean){value.text="$name: $v%";if(fromUser)p.edit().putInt(SoundVolume.key(event),v).apply()}
+                    override fun onStartTrackingTouch(b:SeekBar?){}
+                    override fun onStopTrackingTouch(b:SeekBar?){play(a,event,true)}
+                })
+            })
+        }
+        fun test(event:String,label:String){
+            card.addView(Button(a).apply{
+                text=label
+                isAllCaps=false
+                setOnClickListener{
+                    if(!allowed(a))Toast.makeText(a,t("Matikan mod senyap / Jangan Ganggu dan naikkan volume sistem.","Disable silent / Do Not Disturb and raise system volume."),Toast.LENGTH_SHORT).show()
+                    else if(SoundVolume.of(p,event)==0)Toast.makeText(a,t("Naikkan kelantangan dahulu","Increase volume first"),Toast.LENGTH_SHORT).show()
+                    else play(a,event,true)
+                }
+            })
+        }
         fun choice(event:String,title:String,detail:String){
             val key=preferenceKey(event)
             card.addView(Switch(a).apply{minHeight=dp(48);showText=false;
@@ -157,15 +190,8 @@ internal object StudioSound {
                 setOnCheckedChangeListener{_,v->p.edit().putBoolean(key,v).apply()}
             })
             card.addView(TextView(a).apply{text=detail;textSize=12f;setPadding(0,0,0,dp(8))})
-            card.addView(Button(a).apply{
-                text=t("Uji","Test")+" "+title
-                isAllCaps=false
-                setOnClickListener{
-                    if(!allowed(a))Toast.makeText(a,t("Matikan mod senyap / Jangan Ganggu dan naikkan volume sistem.","Disable silent / Do Not Disturb and raise system volume."),Toast.LENGTH_SHORT).show()
-                    else if(p.getInt("sound_volume",60)==0)Toast.makeText(a,t("Naikkan kelantangan dahulu","Increase volume first"),Toast.LENGTH_SHORT).show()
-                    else play(a,event,true)
-                }
-            })
+            volume(event,title)
+            test(event,t("Uji","Test")+" "+title)
             card.addView(Space(a),LinearLayout.LayoutParams(1,dp(12)))
         }
         root.addView(TextView(a).apply{text=t("Koleksi bunyi","Sound collection");textSize=19f})
@@ -186,17 +212,9 @@ internal object StudioSound {
             text=t("Bezakan bunyi mesej masuk","Use separate received-message sound");isChecked=p.getBoolean("sound_distinguish_messages",true)
             setOnCheckedChangeListener{_,v->p.edit().putBoolean("sound_distinguish_messages",v).apply()}
         })
-        card.addView(Button(a).apply{text=t("Uji mesej masuk","Test Receive Message");isAllCaps=false;setOnClickListener{play(a,"message_receive",true)}})
+        volume("message_receive",t("Mesej masuk","Receive Message"))
+        test("message_receive",t("Uji mesej masuk","Test Receive Message"))
         choice("message_send",t("Balasan dihantar","Send Message"),t("Apabila tindakan balas diterima aplikasi asal, bukan pengesahan mesej sampai.","When the source app accepts the reply action, not delivery confirmation."))
-        group("Kelantangan","Volume")
-        val value=TextView(a).apply{text=t("Kelantangan","Volume")+": "+p.getInt("sound_volume",60)+"%"}
-        card.addView(value)
-        val slider=SeekBar(a).apply{max=100;progress=p.getInt("sound_volume",60).coerceIn(0,100)}
-        slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-            override fun onProgressChanged(b:SeekBar?,v:Int,fromUser:Boolean){value.text=t("Kelantangan","Volume")+": $v%";if(fromUser)p.edit().putInt("sound_volume",v).apply()}
-            override fun onStartTrackingTouch(b:SeekBar?){};override fun onStopTrackingTouch(b:SeekBar?){}
-        })
-        card.addView(slider)
         root.addView(TextView(a).apply{text=t("Bunyi mematuhi mod senyap dan Jangan Ganggu. Bunyi kunci dan pengecasan memerlukan servis LockStudio aktif. Matikan bunyi sistem yang bertindih secara manual jika perlu.","Sounds respect silent and Do Not Disturb modes. Lock and charging sounds require the LockStudio service. Manually disable overlapping system sounds if desired.");textSize=12f})
         AlertDialog.Builder(a).setTitle(t("Studio bunyi","Sound Studio")).setView(scroll)
             .setPositiveButton(android.R.string.ok,null).show()
