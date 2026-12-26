@@ -273,8 +273,8 @@ internal class DepthRenderer {
     val renderedClockBox=RectF() // [BARU] Actual resize-handle geometry.
     private var magazineInkBottom:Float?=null // [BARU] Separate visible-ink geometry from drag/resize state.
     fun accessoryClockBottom():Float?=magazineInkBottom?:renderedClockBox.takeIf{!it.isEmpty}?.bottom
-    /** Where the widgets go when Contour moves them; null keeps them below the clock. */
-    var widgetPlace:FreeClockLayers.WidgetPlace?=null
+    /** Where the last frame left room for the widgets. */
+    var widgetArrangement:WidgetArrangement?=null
         private set
     var widgetsBelowClock=false
     private val layoutMask=android.graphics.Path()
@@ -306,8 +306,9 @@ internal class DepthRenderer {
         val w = width.toFloat()
         val h = height.toFloat()
         renderedClockBox.setEmpty();magazineInkBottom=null // [BARU]
-        widgetPlace=null
+        widgetArrangement=null
         if (w <= 0 || h <= 0) return
+        widgetArrangement=WidgetPlacement.base(context,w,h)
         val notificationCount=FreeClockLayers.notificationCount(context,notificationCountOverride) // [BARU] Stable geometry per frame.
         val prefs = DepthStore.prefs(context)
         canvas.drawColor(Color.rgb(15, 24, 43))
@@ -474,11 +475,11 @@ internal class DepthRenderer {
         var magazineProfile:MagazineContourLayout?=null
         var magazineFrame:MagazineContourLayout.Frame?=null
         if(contourActive&&iosFace&&sampleStyle==null&&!widgetsBelowClock&&prefs.getBoolean("smart_layout",true))
-            FreeClockLayers.widgetPlace(context,w,h)?.let{place->
-                val limit=FreeClockLayers.adaptiveBottom(context,h,notificationCountOverride=notificationCount,widgetsAside=true)
-                val profile=contourProfile(place.clock,limit)
+            WidgetPlacement.contour(context,w,h).let{place->
+                val limit=FreeClockLayers.adaptiveBottom(context,w,h,notificationCountOverride=notificationCount,contour=place)
+                val profile=contourProfile(h*.095f,limit)
                 val frame=contourFrame(profile)
-                if(frame!=null){magazineProfile=profile;magazineFrame=frame;widgetPlace=place}
+                if(frame!=null){magazineProfile=profile;magazineFrame=frame;widgetArrangement=place}
             }
         if(contourActive&&magazineFrame==null){
             magazineProfile=contourProfile(h*.095f,magazineSpace?.bottom?:FreeClockLayers.region(context,w,h,config,notificationCount).bottom)
@@ -982,11 +983,11 @@ internal object WallpaperProfiles {
     val layerNames=listOf("background.png","foreground.png","scene.png","portrait.png","spatial.png","focus.png","human.png","edited_mask.png")
     val fileNames=layerNames+PhotoQuality.files
     fun directories(c:Context)=profiles(c)
-    private val strings=setOf("wallpaper_filter","magazine_font","hyper_depth_policy","clock_style","clock_theme","format","depth_mode","master_font","master_material","master_motion","primary_zone","secondary_zone","magazine_title","magazine_subtitle","magazine_edition","signature_text","custom_title","master_layers","gif_builtin","gif_previous_clock","depth_mask_source","scenic_depth_points","scene_depth_labels","smart_widget_order","smart_global_material","transparent_widget_text","smart_signature",NamedBattery.STYLE,"smart_world_zone","chrome_theme",GlassNumerals.KEY)
+    private val strings=setOf("wallpaper_filter","magazine_font","hyper_depth_policy","clock_style","clock_theme","format","depth_mode","master_font","master_material","master_motion","primary_zone","secondary_zone","magazine_title","magazine_subtitle","magazine_edition","signature_text","custom_title","master_layers","gif_builtin","gif_previous_clock","depth_mask_source","scenic_depth_points","scene_depth_labels","smart_widget_order","smart_global_material",WidgetPlacement.GLOBAL,"transparent_widget_text","smart_signature",NamedBattery.STYLE,"smart_world_zone","chrome_theme",GlassNumerals.KEY)
     private val bools=setOf("master_dual_tone","date","depth","clock_autofit","magazine_auto_fit","smart_depth_protection","adaptive_auto_height","smart_layout","glass_clock","master_auto_color","master_gradient","master_shadow","master_seconds","master_animate","master_low_power","master_parallax","master_dissolve","custom_date","custom_analog","custom_battery","custom_text","custom_zone","gif_play","gif_overlay_enabled","xmorph_compact","scenic_depth_use_manual","portrait_enabled","portrait_auto","portrait_protect","portrait_spatial","portrait_smart_preset","portrait_auto_depth","widgets_transparent","smart_music_allowed","widget_battery","widget_date","widget_alarm")+AquaticPolicy.booleanKeys // [BARU]
     private val ints=setOf("wallpaper_filter_strength","master_hour_color","master_minute_color","magazine_scale","signature_scale","position","position_x","size","clock_stretch","clock_curve","color","master_weight","master_width","master_tracking","master_spacing","master_rotation","master_accent","master_glass","master_blur","master_refraction","master_highlight","master_depth","master_speed","master_parallax_strength","xmorph_tilt_x","xmorph_tilt_y","custom_rotation","custom_scale","portrait_strength","portrait_height","portrait_smooth","scene_mask_schema","portrait_protection_schema","smart_focus_minutes")+AquaticPolicy.intKeys // [BARU]
     internal fun type(k:String):Int=when{
-        k in strings||k.matches(Regex("smart_(shape|material)_[a-z_]+"))->1
+        k in strings||k.matches(Regex("smart_(shape|material|place)_[a-z_]+"))->1
         k in bools->2
         k in ints||k.matches(Regex("smart_(opacity|radius|accent)_[a-z_]+"))->3
         else->0

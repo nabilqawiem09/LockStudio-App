@@ -95,14 +95,16 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
         clock.render(canvas,context,layers,w.toInt(),h.toInt(),animateClock=false,notificationCountOverride=NotificationStackPolicy.previewCount) // [BARU]
         val layout=LockLayout.current(context) // [BARU] Preview reflects the selected visual profile.
         val authY=h*FingerprintLocation.y(context)
-        val end=if(layout==LockLayout.ORBIT)layout.accessoryBottom(h,authY,d,StudioV16.clearance(context),p.getBoolean("now_bar",true)) else h*.74f
+        val selected=StudioV16.widgetIds(context,SmartWidgets.selected(context)) // [BARU] Reflect locked private widget visibility.
+        val examples=if(mode==5&&exampleId!=null)listOfNotNull(exampleId) else selected
+        // One example is shown on its own below the clock.
+        val plan=(clock.widgetArrangement?:WidgetPlacement.base(context,w,h)).takeIf{layout==LockLayout.ORBIT&&examples==selected&&mode!=3}
+        val end=(if(layout==LockLayout.ORBIT)layout.accessoryBottom(h,authY,d,StudioV16.clearance(context),p.getBoolean("now_bar",true)) else h*.74f)-(plan?.lift?:0f)
         val standardTop=FreeClockLayers.accessoryTop(context,w,h,end,p.getBoolean("glass_notifications",true),NotificationStackPolicy.previewCount) // [BARU]
         val inkBottom=clock.accessoryClockBottom() // [BARU] Match the live Magazine's real ink.
         val actualTop=if(layout==LockLayout.ORBIT&&p.getBoolean("smart_layout",true)&&inkBottom!=null)
             max(h*.095f,inkBottom) else standardTop
         val top=actualTop+layout.accessoryGapDp*d // [BARU] Same fitted-clock policy as live chrome.
-        val selected=StudioV16.widgetIds(context,SmartWidgets.selected(context)) // [BARU] Reflect locked private widget visibility.
-        val examples=if(mode==5&&exampleId!=null)listOfNotNull(exampleId) else selected
         var widgetBottom=0f
         if(layout==LockLayout.ORBIT){
             // [BARU] One bounded allocation in both editor and dashboard preview.
@@ -110,11 +112,8 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
             val dots=StudioV16.dots(context) // [BARU] Same compact mode as runtime.
             val transparent=p.getBoolean("notifications_transparent",false /* [BARU] */)
             val limit=layout.widgetLimit(end,d,enabled,dots,transparent,NotificationStackPolicy.previewCount) // [BARU] Match live three-card reservation.
-            val place=clock.widgetPlace?.takeIf{examples.size==selected.size} // [BARU] Contour moves the widgets.
-            if(examples.isNotEmpty()&&mode!=3){
-                val drawn=widgets.draw(canvas,w,h,place?.bottom?:limit,layers?.background,false,sampleTop=place?.top?:top,sampleIds=examples,bare=place?.strip==true)
-                widgetBottom=if(place?.strip==true)0f else drawn
-            }
+            if(examples.isNotEmpty()&&mode!=3)
+                widgetBottom=widgets.draw(canvas,w,h,limit,layers?.background,false,sampleTop=top,sampleIds=examples,arrangement=plan)
             if(enabled){ // [BARU] Same stack and overflow count as the editor/live chrome.
                 if(dots)layout.sampleNotificationTop(top-layout.accessoryGapDp*d,widgetBottom,end,d,true,transparent)?.let{y->OrbitChromePreview.dots(canvas,w,y,d,paint)}
                 else IosNotificationCard.drawSampleStack(context,canvas,layout.sideMarginDp*d,w-layout.sideMarginDp*d,max(top-layout.accessoryGapDp*d,widgetBottom)+layout.accessoryGapDp*d,end,transparent,notificationOptics,layers?.background,w,h,NotificationFold.headBottom(context,layers,w,h)) // [BARU]

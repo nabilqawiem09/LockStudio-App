@@ -69,9 +69,9 @@ internal enum class LockLayout(val id:String, val sideMarginDp:Float, val cardRa
 
     // [BARU] Use the live row budget for the automatic clock and Magazine extension.
     fun clockLimit(height:Float,authY:Float,density:Float,normal:Float,widgets:Boolean,
-        notifications:Boolean,dots:Boolean,transparent:Boolean,clearanceDp:Float=0f,notificationCount:Int=2,reserveNowBar:Boolean=false,widgetCount:Int=1):Float { // [BARU]
-        if(!widgets&&!notifications&&(!reserveNowBar||nowBarVertical(height,density,authY)?.first?.let{it<authY}!=true))return normal
-        val bottom=accessoryBottom(height,authY,density,clearanceDp,reserveNowBar)
+        notifications:Boolean,dots:Boolean,transparent:Boolean,clearanceDp:Float=0f,notificationCount:Int=2,reserveNowBar:Boolean=false,widgetCount:Int=1,lift:Float=0f):Float { // [BARU]
+        if(!widgets&&!notifications&&lift<=0f&&(!reserveNowBar||nowBarVertical(height,density,authY)?.first?.let{it<authY}!=true))return normal
+        val bottom=accessoryBottom(height,authY,density,clearanceDp,reserveNowBar)-lift
         val limit=widgetLimit(bottom,density,notifications,dots,transparent,notificationCount) // [BARU]
         // A paged card needs a 56 dp body and 24 dp controls, plus the clock gap.
         val widgetRoom=if(widgets)maxOf(CompactWidgetPolicy.rowBudgetDp(widgetCount)*density,height*.10f)+accessoryGapDp*density else 0f
