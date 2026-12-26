@@ -193,6 +193,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         barSurface(canvas,0xf01a202c.toInt())
         album?.let{albumFill(canvas,capsule,capsule.height()/2f,it)}
         val accent=album?.accent?:barTint(0xffa5d4ff.toInt())
+        if(dancing)rhythmWave(canvas,capsule,capsule.height()/2f,capsule.height()*.62f,accent,album)
         p.color=accent
         // [BARU] Actual cover art in the compact Now Bar.
         if(art!=null&&!art.isRecycled){
@@ -334,7 +335,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         return StudioV16Policy.progress(pos,duration)
     }
     fun previewBar(canvas:Canvas,w:Float,h:Float,authY:Float,bg:Bitmap?=null){
-        barBackdrop(bg,w,h);screenWave=false
+        barBackdrop(bg,w,h)
         val prefs=DepthStore.prefs(c)
         if(!prefs.getBoolean("now_bar",true)||!capsuleBounds(w,h,authY))return
         // [BARU] Permission alone is not a playing session. Match the live Now Bar
@@ -347,9 +348,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         if(chosen.id=="media"){
             rhythm.update(true,false,SystemClock.elapsedRealtime()) // A still pose in the editor.
             val actions=previewMedia?.playbackState?.actions?:0L
-            screenColours=album(SmartWidgets.track(c,previewMedia).art);screenWave=true
             drawPlayer(canvas,chosen.title,true,actions and (PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PAUSE)!=0L,false,previewMedia?.let{mediaProgress(it)},
-                album=screenColours) // Only its colours, so the switch has a visible effect here too.
+                album=album(SmartWidgets.track(c,previewMedia).art)) // Only its colours, so the switch has a visible effect here too.
         }else drawStatus(canvas,chosen,false)
 
     }
@@ -562,11 +562,11 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val corner=(min(radius,min(area.width(),area.height())/2f)-rim).coerceAtLeast(0f)
         val saved=canvas.save()
         canvas.clipPath(Path().apply{addRoundRect(inner,corner,corner,Path.Direction.CW)})
-        waves(canvas,inner,height,accent,album?.glow?:accent,if(album!=null)1f else .45f,1f)
+        waves(canvas,inner,height,accent,album?.glow?:accent,if(album!=null)1f else .45f)
         canvas.restoreToCount(saved)
     }
-    private fun waves(canvas:Canvas,area:RectF,height:Float,crest:Int,body:Int,strength:Float,size:Float){
-        val cycles=(area.width()/dp(150f*size)).coerceIn(1.2f,4f)
+    private fun waves(canvas:Canvas,area:RectF,height:Float,crest:Int,body:Int,strength:Float){
+        val cycles=(area.width()/dp(150f)).coerceIn(1.2f,4f)
         val points=(area.width()/dp(5f)).toInt().coerceIn(24,120)
         fun tone(color:Int,alpha:Float)=color and 0xffffff or ((alpha.coerceIn(0f,1f)*255f).toInt() shl 24)
         for(layer in 0 until MusicRhythm.WAVES){
@@ -589,7 +589,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             p.shader=null;p.style=Paint.Style.STROKE;p.strokeJoin=Paint.Join.ROUND
             val light=strength*(.45f+.55f*rhythm.energy)*(1f-layer*.2f)
             for((width,alpha) in crestGlow){
-                p.strokeWidth=dp(width*size);p.color=tone(crest,alpha*light)
+                p.strokeWidth=dp(width);p.color=tone(crest,alpha*light)
                 canvas.drawPath(crestPath,p)
             }
         }
@@ -597,15 +597,6 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         rhythmFrame()
     }
     private val crestGlow=listOf(9f to .07f,6f to .10f,3.5f to .16f,1.3f to .75f)
-    // The waves at the bottom of the screen use what the last frame found out about the song.
-    private var screenWave=false
-    private var screenColours:AlbumColours?=null
-    /** Waves behind the Now Bar, from the bottom edge of the screen to just above it. */
-    fun drawScreenWave(canvas:Canvas,w:Float,h:Float){
-        if(!screenWave||!rhythmOn())return
-        val accent=screenColours?.accent?:barTint(0xffa5d4ff.toInt())
-        waves(canvas,RectF(0f,0f,w,h),h*.17f,accent,screenColours?.glow?:accent,if(screenColours!=null)1f else .5f,1.9f)
-    }
     /** Colours a finished surface and leaves its bright rim free. */
     private fun albumFill(canvas:Canvas,area:RectF,radius:Float,colours:AlbumColours){
         val rim=dp(1.2f)
@@ -615,7 +606,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         p.color=colours.fill and 0xffffff or ((AlbumColours.FILL_ALPHA*255f).toInt() shl 24)
         canvas.drawRoundRect(inner,corner,corner,p)
     }
-    fun stop(){expandedPlayer=false;screenWave=false;screenColours=null;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;echo.clear();watch(null);invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumRead=null} // [BARU] Drop wallpaper and album references on detach.
+    fun stop(){expandedPlayer=false;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;echo.clear();watch(null);invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumRead=null} // [BARU] Drop wallpaper and album references on detach.
     fun clear(){compactPlayer=false;statusBarVisible=false;barCount=0;barArea.setEmpty();hits.clear();swipeRect.setEmpty();seekRect.setEmpty();drawnMedia=null}
     fun hit(x:Float,y:Float)=hits.firstOrNull{it.first.contains(x,y)}?.second
     fun action(x:Float,y:Float){
@@ -1107,7 +1098,6 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
 
     fun draw(canvas:Canvas,w:Float,h:Float,bottomLimit:Float,bg:Bitmap?,interactive:Boolean=true,sampleId:String?=null,sampleTop:Float?=null,sampleMaterial:String?=null,sampleShape:String?=null,sampleIds:List<String>?=null,barAuthY:Float?=null,arrangement:WidgetArrangement?=null):Float {
         clear()
-        if(interactive)screenWave=false // The editor sets its own in previewBar.
         barBackdrop(bg,w,h)
         val requested=SmartWidgets.selected(c)
         // [BARU] Continue fetching opted-in weather and observing steps even when
@@ -1143,7 +1133,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 val canToggle=((playback?.actions?:0L) and mask)!=0L
                 // [BARU] Prefer real display metadata and fall back to standard session metadata.
                 val track=SmartWidgets.track(c,controller)
-                drawnMedia=controller;compactPlayer=true;screenWave=true;screenColours=album(track.art)
+                drawnMedia=controller;compactPlayer=true
                 drawPlayer(canvas,track.title,playing,canToggle,true,mediaProgress(controller),track.artist,track.art,album(track.art))
             }else{
                 drawStatus(canvas,chosen,true);statusBarVisible=true
