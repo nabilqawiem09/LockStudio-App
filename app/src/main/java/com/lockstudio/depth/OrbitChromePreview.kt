@@ -70,9 +70,9 @@ internal object LockShortcutPicker {
 internal object OrbitChromePreview {
     // [BARU] Installed app icons are decoded once, never on every animation frame.
     private val appIcons=android.util.LruCache<String,Bitmap>(24)
-    fun icon(context:Context,canvas:Canvas,key:String,x:Float,cy:Float,density:Float,paint:Paint){
+    fun icon(context:Context,canvas:Canvas,key:String,x:Float,cy:Float,density:Float,paint:Paint,selected:Boolean=false){
         fun dp(value:Float)=value*density
-        paint.reset();paint.isAntiAlias=true;paint.color=Color.WHITE;paint.style=Paint.Style.STROKE
+        paint.reset();paint.isAntiAlias=true;paint.color=if(selected)WallpaperPalette.now?.card?:Color.WHITE else WallpaperPalette.now?.ink?:Color.WHITE;paint.style=Paint.Style.STROKE
         paint.strokeWidth=dp(2f);paint.strokeCap=Paint.Cap.ROUND;paint.strokeJoin=Paint.Join.ROUND
         if(!LockShortcutPolicy.visible(key))return // [BARU]
         LockShortcutPolicy.appPackage(key)?.let{pkg->
@@ -141,7 +141,7 @@ internal object OrbitChromePreview {
             val id=LockShortcutPolicy.read(context,left) // [BARU]
             if(!LockShortcutPolicy.visible(id))continue
             val x=if(left)inset else w-inset
-            paint.reset();paint.isAntiAlias=true;paint.color=0xc2222936.toInt()
+            paint.reset();paint.isAntiAlias=true;paint.color=WallpaperPalette.now?.let{it.card and 0xe0ffffff.toInt()}?:0xc2222936.toInt()
             canvas.drawCircle(x,cy,radius,paint) // [BARU] Same shape as live.
             icon(context,canvas,id,x,cy,density,paint)
         }

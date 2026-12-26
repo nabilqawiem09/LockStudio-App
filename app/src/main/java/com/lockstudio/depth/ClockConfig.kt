@@ -25,8 +25,12 @@ internal data class ClockConfig(
     val dualTone:Boolean=false,val hourColor:Int=Color.WHITE,val minuteColor:Int=0xffdfc393.toInt(),
     val magazineFont:String="preset",val magazineScale:Float=1f,val signatureScale:Float=1f, // [BARU]
     val materialOverride:String?=null, // [BARU] Isolated material preview; never persisted.
-    val layout:LockLayout=LockLayout.ORBIT // [BARU] Shared layout.
+    val layout:LockLayout=LockLayout.ORBIT, // [BARU] Shared layout.
+    val quiet:Int?=null // Date and small text when the colours come from the wallpaper.
 ) {
+    /** The same clock in the colours of the wallpaper. */
+    fun colouredBy(palette:PaletteColours)=copy(theme="auto",adaptiveColor=false,color=palette.clock,accent=palette.clockAccent,
+        hourColor=palette.clock,minuteColor=palette.clockAccent,quiet=palette.clockQuiet)
     companion object {
         val fonts=listOf("preset","sans-serif","sans-serif-medium","sans-serif-light",
             "sans-serif-thin","sans-serif-condensed","sans-serif-black","serif","monospace","cursive")

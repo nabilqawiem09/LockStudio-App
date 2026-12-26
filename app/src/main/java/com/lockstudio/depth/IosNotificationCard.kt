@@ -46,14 +46,14 @@ internal object IosNotificationCard {
             entry.copy(chatMessages=messages)
         }
     }
-    fun primary(light:Boolean)=if(light)0xff17171b.toInt() else Color.WHITE
-    fun secondary(light:Boolean)=if(light)0xff505056.toInt() else 0xb3ffffff.toInt()
-    fun bodyColor(light:Boolean)=if(light)0xff36363b.toInt() else 0xe6ffffff.toInt()
-    fun timeColor(light:Boolean)=if(light)0xff626268.toInt() else 0x80ffffff.toInt()
+    fun primary(light:Boolean)=WallpaperPalette.now?.ink(light)?:if(light)0xff17171b.toInt() else Color.WHITE
+    fun secondary(light:Boolean)=WallpaperPalette.now?.quiet(light)?:if(light)0xff505056.toInt() else 0xb3ffffff.toInt()
+    fun bodyColor(light:Boolean)=WallpaperPalette.now?.ink(light)?:if(light)0xff36363b.toInt() else 0xe6ffffff.toInt()
+    fun timeColor(light:Boolean)=WallpaperPalette.now?.quiet(light)?:if(light)0xff626268.toInt() else 0x80ffffff.toInt()
     // [BARU] Frosted oval uses the cached real wallpaper, not a fake blur or opaque panel.
     // [BARU] Expanded readers use a stronger tint; missing wallpaper retains the matte fallback.
     fun readerRowColor(light:Boolean)=if(light)0x48ffffff else 0x48101925
-    private fun capsuleFill(light:Boolean)=if(light)0xf3f2f4f8.toInt() else 0xe3222936.toInt()
+    fun capsuleFill(light:Boolean)=WallpaperPalette.now?.let{it.card(light) and 0xf0ffffff.toInt()}?:if(light)0xf3f2f4f8.toInt() else 0xe3222936.toInt()
     fun surface(c:Context,canvas:Canvas,r:RectF,expanded:Boolean=false,
                 optics:OpticalBackdrop?=null,wallpaper:Bitmap?=null,screenW:Float=0f,screenH:Float=0f){
         if(r.width()<=0f||r.height()<=0f)return
@@ -64,7 +64,9 @@ internal object IosNotificationCard {
         val frosted=optics?.draw(canvas,wallpaper,screenW,screenH,r,radius,22f*d,0f,
             saturation=1.10f,rim=0f,reduced=true)==true // [BARU] No costly refraction; reuse bounded blur cache.
         // [BARU] One shared wallpaper blur with readable expanded-message contrast.
-        p.color=if(frosted){
+        val palette=WallpaperPalette.now
+        p.color=if(frosted&&palette!=null)palette.card(light) and 0xffffff or ((if(expanded)0xe6 else 0xcc) shl 24)
+        else if(frosted){
             if(expanded)if(light)0xdfeef2fa.toInt() else 0xd0171d29.toInt()
             else if(light)0xbfeef2fa.toInt() else 0xaa171d29.toInt()
         }else capsuleFill(light)
@@ -190,7 +192,7 @@ internal object IosNotificationCard {
     }
     // [BARU] Both previews use the same compact stack budget as the lockscreen.
     fun drawSampleStack(c:Context,canvas:Canvas,left:Float,right:Float,topLimit:Float,bottom:Float,transparent:Boolean,
-                        optics:OpticalBackdrop?=null,wallpaper:Bitmap?=null,screenW:Float=0f,screenH:Float=0f){ // [BARU]
+                        optics:OpticalBackdrop?=null,wallpaper:Bitmap?=null,screenW:Float=0f,screenH:Float=0f,headBottom:Float=0f){ // [BARU]
         val d=c.resources.displayMetrics.density
         val sampleCount=NotificationStackPolicy.previewCount // [BARU] Match the three-card live maximum.
         val plan=NotificationStackPolicy.plan((bottom-topLimit)/d,sampleCount,transparent)
@@ -198,6 +200,11 @@ internal object IosNotificationCard {
         val top=bottom-plan.heightDp*d
         val header=RectF(left,if(plan.rows==0)bottom-NotificationStackPolicy.summaryDp*d else top,right,if(plan.rows==0)bottom else top+(plan.headerDp-3f)*d)
         if(header.top<48f*d||header.height()<=0f)return
+        if(NotificationFoldPolicy.folds(plan.rows,header.top,headBottom)){
+            NotificationFold.draw(c,canvas,NotificationFold.card(left,right,bottom,d),0f,StudioLocale.t(c,"Live preview"),
+                StudioLocale.t(c,"Example message • not a real notification"),List(sampleCount){null to "LockStudio"},sampleCount,transparent,optics,wallpaper,screenW,screenH)
+            return
+        }
         val hidden=sampleCount-plan.rows // [BARU] No background behind the summary.
         val title=if(ms)"$sampleCount notifikasi" else "$sampleCount notifications"
         val hint=if(hidden>0)if(ms)" · +$hidden lagi ›" else " · +$hidden more ›" else if(ms)" · Lihat semua ›" else " · View all ›"

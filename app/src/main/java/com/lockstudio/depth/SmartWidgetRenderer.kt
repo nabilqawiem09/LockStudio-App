@@ -27,7 +27,7 @@ internal class PremiumCardMaterial(private val context:Context) {
         if(LockLayout.current(context)==LockLayout.ORBIT){
             p.reset();p.isAntiAlias=true
             if(style=="Frost"&&bg!=null&&!bg.isRecycled)optics.draw(c,bg,w,h,r,radius,18f*density,0f,1.0f,0f,reduced=true) // [BARU]
-            p.color=if(light)0xfff0f3f8.toInt() else 0xff171c24.toInt()
+            p.color=WallpaperPalette.now?.card(light)?:if(light)0xfff0f3f8.toInt() else 0xff171c24.toInt()
             p.alpha=((opacity.coerceIn(40,100)*(if(style=="Deep")2.55f else if(style=="Frost")1.45f else 1.98f)).roundToInt()).coerceIn(0,255)
             c.drawRoundRect(r,radius,radius,p)
             return
@@ -77,7 +77,7 @@ internal object NotificationLooks {
     // [BARU] Single GlassLock notification design; only the color theme is selectable.
     // [BARU] Only the two approved standard materials. Unknown/old variants normalize safely.
     fun material(c:Context)=if(DepthStore.prefs(c).getString("notification_glass_material","liquid")=="frosted")"frosted" else "liquid"
-    fun light(c:Context)=when(DepthStore.prefs(c).getString("smart_notification_theme","dark")){"light"->true;"system"->StudioAppearance.light(c);else->false}
+    fun light(c:Context)=WallpaperPalette.now?.light?:when(DepthStore.prefs(c).getString("smart_notification_theme","dark")){"light"->true;"system"->StudioAppearance.light(c);else->false}
     fun configure(a:Activity,changed:()->Unit){
         val p=DepthStore.prefs(a)
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(20,12,20,12)}
@@ -152,13 +152,18 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         return true
     }
 
+    // The Now Bar follows the wallpaper colours when that switch is on.
+    private fun barFill(usual:Int)=WallpaperPalette.now?.let{it.card and 0xf0ffffff.toInt()}?:usual
+    private fun barInk()=WallpaperPalette.now?.ink?:Color.WHITE
+    private fun barTint(usual:Int)=WallpaperPalette.now?.accent?:usual
+    private fun barTrack(usual:Int)=WallpaperPalette.now?.let{it.ink and 0x33ffffff}?:usual
     // [BARU] Keep the center label independent of the play/pause touch target.
     private fun drawPlayer(canvas:Canvas,title:String,playing:Boolean,canToggle:Boolean,live:Boolean,progress:Float?=null,artist:String="",art:Bitmap?=null){ // [BARU] Real progress in the compact player.
         val cy=capsule.centerY()
         val end=capsule.right-if(canToggle)dp(48f) else dp(12f)
-        p.reset();p.isAntiAlias=true;p.color=0xf01a202c.toInt()
+        p.reset();p.isAntiAlias=true;p.color=barFill(0xf01a202c.toInt())
         canvas.drawRoundRect(capsule,dp(24f),dp(24f),p)
-        val accent=0xffa5d4ff.toInt()
+        val accent=barTint(0xffa5d4ff.toInt())
         p.color=accent
         // [BARU] Actual cover art in the compact Now Bar.
         if(art!=null&&!art.isRecycled){
@@ -174,12 +179,12 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             canvas.drawRoundRect(x,cy-half,x+dp(2.5f),cy+half,dp(1f),dp(1f),p)
         }
         val start=capsule.left+dp(if(art!=null)43f else 38f)
-        label(canvas,title,start,cy+dp(if(artist.isNotBlank()) -5f else if(progress!=null)1f else 5f),14f,Color.WHITE,end-start)
+        label(canvas,title,start,cy+dp(if(artist.isNotBlank()) -5f else if(progress!=null)1f else 5f),14f,barInk(),end-start)
         if(artist.isNotBlank())label(canvas,artist,start,cy+dp(7f),10f,accent,end-start) // [BARU] Real artist subtitle.
         // [BARU] Progress appears only if the session supplies position and duration.
         if(progress!=null&&end-start>dp(12f)){
             val y=cy+dp(if(artist.isNotBlank()) 13f else 9f);val right=end-dp(5f)
-            p.color=0xff394b60.toInt()
+            p.color=barTrack(0xff394b60.toInt())
             canvas.drawRoundRect(start,y,right,y+dp(2f),dp(1f),dp(1f),p)
             p.color=accent
             canvas.drawRoundRect(start,y,start+(right-start)*progress,y+dp(2f),dp(1f),dp(1f),p)
@@ -189,7 +194,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         if(!canToggle)return
         val x=capsule.right-dp(24f)
         canvas.drawCircle(x,cy,dp(17f),p)
-        p.color=0xff102036.toInt()
+        p.color=WallpaperPalette.now?.card?:0xff102036.toInt()
         if(playing){
             for(i in -1..1 step 2)canvas.drawRoundRect(x+dp(i*4f-1.6f),cy-dp(6f),x+dp(i*4f+1.6f),cy+dp(6f),dp(1f),dp(1f),p)
         }else{
@@ -258,19 +263,20 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         return items
     }
     private fun drawStatus(canvas:Canvas,item:BarItem,live:Boolean){
-        p.reset();p.isAntiAlias=true;p.color=0xef1b222b.toInt()
+        val tint=barTint(item.color)
+        p.reset();p.isAntiAlias=true;p.color=barFill(0xef1b222b.toInt())
         canvas.drawRoundRect(capsule,dp(24f),dp(24f),p)
-        p.color=item.color
-        if(item.glyph.isNotBlank()&&item.glyph!="•")label(canvas,item.glyph,capsule.left+dp(19f),capsule.centerY()+dp(7f),23f,item.color,dp(32f),true)
+        p.color=tint
+        if(item.glyph.isNotBlank()&&item.glyph!="•")label(canvas,item.glyph,capsule.left+dp(19f),capsule.centerY()+dp(7f),23f,tint,dp(32f),true)
         else canvas.drawCircle(capsule.left+dp(18f),capsule.centerY(),dp(5f),p)
         val x=capsule.left+dp(if(item.id=="navigation")36f else 30f);val width=(capsule.right-x-dp(if(item.id in listOf("focus","countdown"))48f else 20f)).coerceAtLeast(dp(20f))
-        label(canvas,item.title,x,capsule.centerY()-dp(2f),12f,Color.WHITE,width)
-        label(canvas,item.detail,x,capsule.centerY()+dp(13f),11f,item.color,width)
-        if(barCount>1&&item.id !in listOf("focus","countdown"))label(canvas,"›",capsule.right-dp(13f),capsule.centerY()+dp(5f),17f,Color.WHITE,dp(20f),true)
+        label(canvas,item.title,x,capsule.centerY()-dp(2f),12f,barInk(),width)
+        label(canvas,item.detail,x,capsule.centerY()+dp(13f),11f,tint,width)
+        if(barCount>1&&item.id !in listOf("focus","countdown"))label(canvas,"›",capsule.right-dp(13f),capsule.centerY()+dp(5f),17f,barInk(),dp(20f),true)
         if(live&&item.id in listOf("focus","countdown")){
             val action=RectF(capsule.right-dp(44f),capsule.top,capsule.right,capsule.bottom)
-            p.color=0x33ffffff;canvas.drawCircle(action.centerX(),action.centerY(),dp(15f),p)
-            label(canvas,if(item.id=="focus")"Ⅱ" else "■",action.centerX(),action.centerY()+dp(5f),14f,Color.WHITE,action.width(),true)
+            p.color=barTrack(0x33ffffff);canvas.drawCircle(action.centerX(),action.centerY(),dp(15f),p)
+            label(canvas,if(item.id=="focus")"Ⅱ" else "■",action.centerX(),action.centerY()+dp(5f),14f,barInk(),action.width(),true)
             hits.add(action to if(item.id=="focus")"focus_start" else "countdown_stop")
         }
         if(live&&barCount>1)hits.add(RectF(capsule) to "now_cycle")
@@ -313,17 +319,17 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
 
     fun drawCharging(canvas:Canvas,w:Float,h:Float,authY:Float,percent:Int,progress:Float):Boolean {
         if(compactPlayer || statusBarVisible || !DepthStore.prefs(c).getBoolean("now_activity_charging",true) || percent !in 0..100 || !capsuleBounds(w,h,authY))return false
-        p.reset();p.isAntiAlias=true;p.color=0xf0182c24.toInt()
+        p.reset();p.isAntiAlias=true;p.color=barFill(0xf0182c24.toInt())
         canvas.drawRoundRect(capsule,dp(24f),dp(24f),p)
         val cx=capsule.centerX()
         val cy=capsule.centerY()
-        val ink=0xff9cf5bb.toInt()
+        val ink=barTint(0xff9cf5bb.toInt())
         val status=if(percent==100){if(StudioLocale.ms(c))"Penuh" else "Full"}
             else if(StudioLocale.ms(c))"Mengecas" else "Charging"
         label(canvas,"$status  $percent%",cx,cy+dp(1f),14f,ink,capsule.width()-dp(20f),true)
         val left=capsule.left+dp(22f)
         val width=capsule.width()-dp(44f)
-        p.color=0xff425b4c.toInt()
+        p.color=barTrack(0xff425b4c.toInt())
         canvas.drawRoundRect(left,cy+dp(9f),left+width,cy+dp(12f),dp(2f),dp(2f),p)
         p.color=ink
         canvas.drawRoundRect(left,cy+dp(9f),left+width*progress*percent/100f,cy+dp(12f),dp(2f),dp(2f),p)
@@ -431,16 +437,18 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         return if(count==0)0f else sum/count
     }
     private fun colorMode()=DepthStore.prefs(c).getString("widget_color_mode","auto")
-    private fun selectedColor(bg:Bitmap?,fallback:Int):Int=when(colorMode()){
+    private fun selectedColor(bg:Bitmap?,fallback:Int):Int=WallpaperPalette.now?.accent?:when(colorMode()){
         "manual"->runCatching{Color.parseColor("#"+DepthStore.prefs(c).getString("widget_manual_color","FFFFFF"))}.getOrDefault(Color.WHITE)
         "classic"->fallback
         else->{sampleWidgetColor(bg);wallpaperHue}
     }
     private fun widgetLight(bg:Bitmap?):Boolean{
+        WallpaperPalette.now?.let{return it.light}
         if(colorMode()=="auto"&&bg!=null){sampleWidgetColor(bg);return wallpaperLight}
         return NotificationLooks.light(c)
     }
     private fun widgetInk(bg:Bitmap?,light:Boolean):Int{
+        WallpaperPalette.now?.let{return it.ink}
         val base=if(light)0xff17181c.toInt() else Color.WHITE
         if(colorMode()=="classic")return base
         val chosen=selectedColor(bg,base)
@@ -695,8 +703,9 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         if(visible.isEmpty()&&tallId==null)return 0f
         val rowCount=if(tallId==null)visible.size else CompactWidgetPolicy.TALL_ROWS
         val rowHeight=min(dp(ROW_DP),(room-gap*(rowCount-1))/rowCount).coerceAtLeast(1f)
-        val baseInk=if(colorMode()=="classic")Color.WHITE else widgetInk(bg,widgetLight(bg))
-        val baseMuted=if(colorMode()!="classic"&&widgetLight(bg))0xff363b45.toInt() else 0xffdce2ea.toInt()
+        val baseInk=if(colorMode()=="classic"&&WallpaperPalette.now==null)Color.WHITE else widgetInk(bg,widgetLight(bg))
+        val palette=WallpaperPalette.now
+        val baseMuted=palette?.quiet(palette.light)?:if(colorMode()!="classic"&&widgetLight(bg))0xff363b45.toInt() else 0xffdce2ea.toInt()
         var darkInk=false // [BARU] A bare tile over a light part of the picture.
         fun word(value:String,x:Float,y:Float,size:Float,color:Int,maxW:Float,center:Boolean=true){
             text.reset();text.isAntiAlias=true;text.textSize=dp(size);text.color=color
@@ -773,13 +782,13 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 // [BARU] Without a tile behind it, the text follows the brightness of the picture under it.
                 val open=bare&&!custom
                 darkInk=open&&brightness(bg,RectF(r.left+r.width()*.2f,r.top,r.right-r.width()*.2f,r.bottom),w,h)>.68f
-                val chosen=open&&colorMode()=="manual"
-                val ink=if(custom)Color.WHITE else if(chosen)baseInk else if(open)(if(darkInk)0xff15171b.toInt() else Color.WHITE) else baseInk
-                val muted=if(custom)0xffe4eaf0.toInt() else if(open)(if(darkInk)0xff2b3038.toInt() else 0xffe9edf2.toInt()) else baseMuted
+                val chosen=open&&palette==null&&colorMode()=="manual"
+                val ink=if(custom)Color.WHITE else if(chosen)baseInk else if(open)(palette?.ink(darkInk)?:if(darkInk)0xff15171b.toInt() else Color.WHITE) else baseInk
+                val muted=if(custom)0xffe4eaf0.toInt() else if(open)(palette?.quiet(darkInk)?:if(darkInk)0xff2b3038.toInt() else 0xffe9edf2.toInt()) else baseMuted
                 if(custom&&WidgetPhotoStudio.photoOnly(id))continue
                 val cx=r.centerX();val inner=(r.width()-dp(5f)).coerceAtLeast(1f)
                 val tint=selectedColor(bg,prefs.getInt("smart_accent_$id",when(id){"activity"->0xffa7d8ff.toInt();"weather","forecast"->0xffa7d8ff.toInt();else->0xffe4cda9.toInt()}))
-                val accent=if(darkInk&&!chosen)Color.rgb(Color.red(tint)*3/10,Color.green(tint)*3/10,Color.blue(tint)*3/10) else tint
+                val accent=if(open&&palette!=null)palette.accent(darkInk) else if(darkInk&&!chosen)Color.rgb(Color.red(tint)*3/10,Color.green(tint)*3/10,Color.blue(tint)*3/10) else tint
                 val short=rowHeight<dp(55f)
                 val valueSize=if(short)12f else 15f
                 val title=when(id){"rain"->if(StudioLocale.ms(c))"Hujan (maks.)" else "Rain (max)";"uv"->"UV max";"wind"->if(StudioLocale.ms(c))"Angin" else "Wind";"humidity"->if(StudioLocale.ms(c))"Kelembapan" else "Humidity";"sunrise"->if(StudioLocale.ms(c))"Matahari terbit" else "Sunrise";"sunset"->if(StudioLocale.ms(c))"Matahari terbenam" else "Sunset";"feels"->if(StudioLocale.ms(c))"Rasa seperti" else "Feels like";"aqi"->"US AQI";"weather"->if(StudioLocale.ms(c))"Cuaca" else "Weather";"activity"->if(StudioLocale.ms(c))"Langkah" else "Steps";"calendar"->if(StudioLocale.ms(c))"Kalendar" else "Calendar";"glass_circle"->if(StudioLocale.ms(c))"Jam" else "Time";"glass_rect","glass_inline"->"";else->StudioLocale.t(c,data.title)}
@@ -948,7 +957,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             if(bottom<=0f||footer<=0f)return bottom
             val center=w/2f
             val y=bottom+footer*0.68f
-            val ink=if(NotificationLooks.light(c))0xff17181c.toInt() else Color.WHITE
+            val ink=WallpaperPalette.now?.ink?:if(NotificationLooks.light(c))0xff17181c.toInt() else Color.WHITE
             label(canvas,"‹",center-dp(67f),y,18f,ink,dp(40f),true)
             label(canvas,"${pageIndex+1} / ${pages.size}",center,y,11f,ink,dp(80f),true)
             label(canvas,"›",center+dp(67f),y,18f,ink,dp(40f),true)
