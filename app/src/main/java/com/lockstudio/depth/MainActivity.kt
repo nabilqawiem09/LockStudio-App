@@ -1093,6 +1093,8 @@ class MainActivity : Activity() {
         toggle(if(StudioLocale.ms(this))"Ikon aplikasi sahaja" else "App icons only","notification_dot_mode",false)
         label(if(StudioLocale.ms(this))"Ikon kecil tanpa bingkai. Tekan untuk buka atau tutup kad; leret ikon untuk aplikasi lain. Privasi Android kekal." else "Small frameless icons. Tap to expand or collapse a card; swipe icons for more apps. Android privacy still applies.",12f)
         toggle(local("Kad lutsinar","Transparent cards"),"notifications_transparent",false) // [BARU]
+        toggle(local("Kad liquid glass","Liquid glass cards"),LiquidCardGlass.KEY,true)
+        label(local("Kad dan senarai notifikasi jadi kaca jernih yang membengkokkan wallpaper di tepi. Bila dimatikan, kad kembali gelap seperti dulu.","Notification cards and the open list become clear glass that bends the wallpaper at its edge. Turn this off for the earlier, denser cards."),12f)
         // [BARU] Cards follow the shared matte surface and transparency switch.
         choice(local("Tema notifikasi","Notification theme"),"smart_notification_theme","dark",listOf("dark","light","system"),listOf(local("Gelap","Dark"),local("Cerah","Light"),local("Sistem","System")))
         toggle(local("Kumpulkan notifikasi","Group notifications"),"smart_notification_group",true)

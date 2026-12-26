@@ -320,7 +320,7 @@ internal class GlassLockChrome(private val context: Context) {
     }
 
     private val ink get() = WallpaperPalette.now?.ink?:if(NotificationLooks.light(context))0xff17181c.toInt() else 0xfff9f9fc.toInt()
-    private val subInk get() = WallpaperPalette.now?.let{it.quiet(it.light)}?:if(NotificationLooks.light(context))0xff454b55.toInt() else 0xffd0d4dc.toInt()
+    private val subInk get() = if(LiquidCardGlass.on(context))LiquidCardGlass.quiet(NotificationLooks.light(context)) else WallpaperPalette.now?.let{it.quiet(it.light)}?:if(NotificationLooks.light(context))0xff454b55.toInt() else 0xffd0d4dc.toInt()
     fun contentGesture(x:Float,y:Float):Int=when {
         dotArea.contains(x,y)->4 // [BARU] Dot swipes only navigate, never dismiss messages or unlock.
         scrollArea.contains(x,y)->3
@@ -714,8 +714,7 @@ internal class GlassLockChrome(private val context: Context) {
             val row=RectF(scrollArea.left,y,scrollArea.right-dp(3f),y+rowH)
             if(row.bottom<=scrollArea.top||row.top>=scrollArea.bottom)continue
             paint.reset();paint.isAntiAlias=true
-            paint.color=IosNotificationCard.readerRowColor(light) // [BARU]
-            canvas.drawRoundRect(row,dp(15f),dp(15f),paint)
+            IosNotificationCard.readerRow(context,canvas,row,dp(15f),light)
             val avatar=RectF(row.left+dp(10f),y+dp(16f),row.left+dp(43f),y+dp(49f))
             paint.color=if(light)0xffd2dee5.toInt() else 0xff44576b.toInt()
             canvas.drawOval(avatar,paint)
@@ -920,8 +919,8 @@ internal class GlassLockChrome(private val context: Context) {
                     if(index>0){prevHit.set(pagerRight-dp(112f),top+dp(58f),pagerRight-dp(76f),top+dp(86f));label(canvas,"‹",prevHit.centerX(),top+dp(77f),21f,subInk,true)}
                     if(index+1<dotEntries.size){nextHit.set(pagerRight-dp(36f),top+dp(58f),pagerRight,top+dp(86f));label(canvas,"›",nextHit.centerX(),top+dp(77f),21f,subInk,true)}
                     label(canvas,"${index+1}/${dotEntries.size}",pagerRight-dp(56f),top+dp(74f),11f,subInk,true,dp(40f))
-                    label(canvas,detail,left+dp(15f),top+dp(74f),11f,IosNotificationCard.secondary(light),maxWidth=(width-dp(120f)).coerceAtLeast(1f))
-                }else label(canvas,detail,left+dp(15f),top+dp(74f),11f,IosNotificationCard.secondary(light),maxWidth=width)
+                    label(canvas,detail,left+dp(15f),top+dp(74f),11f,subInk,maxWidth=(width-dp(120f)).coerceAtLeast(1f))
+                }else label(canvas,detail,left+dp(15f),top+dp(74f),11f,subInk,maxWidth=width)
                 paint.reset();paint.isAntiAlias=true;paint.color=lineColor;paint.strokeWidth=dp(1f)
                 canvas.drawLine(left+dp(15f),bodyTop-dp(6f),right-dp(15f),bodyTop-dp(6f),paint)
             }
@@ -937,8 +936,7 @@ internal class GlassLockChrome(private val context: Context) {
             for(row in rows){
                 val box=RectF(bubbleLeft,rowY,bubbleRight,rowY+row.height)
                 if(box.bottom>=bodyTop&&box.top<=bodyEnd){
-                    paint.reset();paint.isAntiAlias=true;paint.color=IosNotificationCard.readerRowColor(light) // [BARU]
-                    canvas.drawRoundRect(box,dp(14f),dp(14f),paint) // [BARU] Inner rows do not double-blur wallpaper.
+                    IosNotificationCard.readerRow(context,canvas,box,dp(14f),light) // [BARU] Inner rows do not double-blur wallpaper.
                     val nameX=box.left+dp(11f)
                     val usable=(box.width()-dp(22f)).coerceAtLeast(1f)
                     val timeWidth=if(row.time.isNotBlank())min(dp(112f),usable*0.48f) else 0f
@@ -977,9 +975,9 @@ internal class GlassLockChrome(private val context: Context) {
             val mid=card.centerX()
             fun footerButton(rect:RectF,title:String,primary:Boolean){
                 val visual=RectF(rect.left+dp(5f),rect.top+dp(5f),rect.right-dp(5f),rect.bottom-dp(5f))
-                paint.reset();paint.isAntiAlias=true
-                paint.color=if(primary)if(light)0x220078ff else 0x3377b4ff else if(light)0x14717179 else 0x22ffffff
-                canvas.drawRoundRect(visual,dp(12f),dp(12f),paint)
+                val fill=if(primary)if(light)0x220078ff else 0x3377b4ff else if(light)0x14717179 else 0x22ffffff
+                if(LiquidCardGlass.on(context))LiquidCardGlass.row(context,canvas,visual,dp(12f),light,fill)
+                else{paint.reset();paint.isAntiAlias=true;paint.color=fill;canvas.drawRoundRect(visual,dp(12f),dp(12f),paint)}
                 label(canvas,title,visual.centerX(),visual.centerY()+dp(5f),13f,if(primary)if(light)0xff005bbb.toInt() else 0xffb4d6ff.toInt() else IosNotificationCard.primary(light),true,visual.width()-dp(10f))
             }
             if(item.replyLabel!=null){

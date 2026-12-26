@@ -91,8 +91,10 @@ internal object NotificationFold {
             val edge = RectF(card.left + dp(11f * level), card.top, card.right - dp(11f * level), card.bottom + dp(5.5f * level))
             canvas.save()
             canvas.clipRect(edge.left, card.bottom + dp(5.5f * (level - 1)) - dp(if (level == 1) 14f else 0f), edge.right, edge.bottom)
-            paint.color = IosNotificationCard.capsuleFill(light) and 0xffffff or ((if (level == 1) 150 else 90) shl 24)
-            canvas.drawRoundRect(edge, dp(29f), dp(29f), paint)
+            if (!LiquidCardGlass.on(context) || !LiquidCardGlass.draw(context, canvas, wallpaper, w, h, edge, dp(29f), false, light)) {
+                paint.color = IosNotificationCard.capsuleFill(light) and 0xffffff or ((if (level == 1) 150 else 90) shl 24)
+                canvas.drawRoundRect(edge, dp(29f), dp(29f), paint)
+            }
             canvas.restore()
         }
         val top = RectF(card).apply { offset(shift, 0f) }
