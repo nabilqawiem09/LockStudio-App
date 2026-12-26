@@ -130,7 +130,7 @@ internal object OrbitChromePreview {
         }
         }
 
-    fun shortcuts(context:Context,canvas:Canvas,w:Float,h:Float,paint:Paint){
+    fun shortcuts(context:Context,canvas:Canvas,w:Float,h:Float,paint:Paint,wallpaper:Bitmap?=null){
         val profile=LockLayout.current(context)
         if(profile!=LockLayout.ORBIT)return
         val density=context.resources.displayMetrics.density
@@ -141,8 +141,10 @@ internal object OrbitChromePreview {
             val id=LockShortcutPolicy.read(context,left) // [BARU]
             if(!LockShortcutPolicy.visible(id))continue
             val x=if(left)inset else w-inset
-            paint.reset();paint.isAntiAlias=true;paint.color=WallpaperPalette.now?.let{it.card and 0xe0ffffff.toInt()}?:0xc2222936.toInt()
-            canvas.drawCircle(x,cy,radius,paint) // [BARU] Same shape as live.
+            if(!LiquidCardGlass.control(context,canvas,wallpaper,w,h,RectF(x-radius,cy-radius,x+radius,cy+radius),radius)){
+                paint.reset();paint.isAntiAlias=true;paint.color=WallpaperPalette.now?.let{it.card and 0xe0ffffff.toInt()}?:0xc2222936.toInt()
+                canvas.drawCircle(x,cy,radius,paint) // [BARU] Same shape as live.
+            }
             icon(context,canvas,id,x,cy,density,paint)
         }
     }

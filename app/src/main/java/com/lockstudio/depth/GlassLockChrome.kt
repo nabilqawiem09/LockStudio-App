@@ -635,6 +635,7 @@ internal class GlassLockChrome(private val context: Context) {
     }
 
     private fun glass(canvas: Canvas, box: RectF, radius: Float, selected: Boolean = false) {
+        if(!selected&&LiquidCardGlass.control(context,canvas,wallpaper,surfaceW,surfaceH,box,radius))return
         // [BARU] Circular shortcut uses one fill; no optical shader allocation.
         if(layout==LockLayout.ORBIT){
             paint.reset();paint.isAntiAlias=true;paint.color=WallpaperPalette.now?.let{if(selected)it.accent else it.card and 0xe0ffffff.toInt()}?:if(selected)0xff64769c.toInt() else 0xc2222936.toInt()
@@ -708,7 +709,11 @@ internal class GlassLockChrome(private val context: Context) {
         val total=entries.size*(rowH+gap)-gap
         stackScrollMax=(total-scrollArea.height()).coerceAtLeast(0f)
         stackScroll=stackScroll.coerceIn(0f,stackScrollMax)
-        canvas.save();canvas.clipRect(scrollArea)
+        // Rows fade out where the list continues instead of being cut in half.
+        val fade=dp(26f)
+        val above=min(fade,stackScroll);val below=min(fade,stackScrollMax-stackScroll)
+        val rows=if(above>0f||below>0f)canvas.saveLayer(scrollArea,null) else canvas.save()
+        canvas.clipRect(scrollArea)
         for((index,e) in entries.withIndex()){
             val y=scrollArea.top+index*(rowH+gap)-stackScroll
             val row=RectF(scrollArea.left,y,scrollArea.right-dp(3f),y+rowH)
@@ -745,7 +750,9 @@ internal class GlassLockChrome(private val context: Context) {
             }else label(canvas,"›",row.right-dp(23f),y+dp(45f),19f,subInk,true)
             if(!moving){val target=RectF(row);if(target.intersect(scrollArea))cardHits.add(target to e)}
         }
-        canvas.restore()
+        if(above>0f)fadeEdge(canvas,scrollArea.top,scrollArea.top+above)
+        if(below>0f)fadeEdge(canvas,scrollArea.bottom,scrollArea.bottom-below)
+        canvas.restoreToCount(rows)
         if(stackScrollMax>0f){
             val track=scrollArea.height()
             val len=(track*track/total).coerceIn(dp(8f),track.coerceAtLeast(dp(8f)))
@@ -754,6 +761,14 @@ internal class GlassLockChrome(private val context: Context) {
             canvas.drawRoundRect(RectF(box.right-dp(4f),y,box.right-dp(2f),y+len),dp(1f),dp(1f),paint)
         }
         canvas.restoreToCount(save)
+    }
+    /** Erases the current layer towards [edge]; [inner] stays opaque. */
+    private fun fadeEdge(canvas:Canvas,edge:Float,inner:Float){
+        paint.reset()
+        paint.xfermode=android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT)
+        paint.shader=LinearGradient(0f,edge,0f,inner,0xf0000000.toInt(),0,Shader.TileMode.CLAMP)
+        canvas.drawRect(scrollArea.left,min(edge,inner),scrollArea.right,max(edge,inner),paint)
+        paint.reset()
     }
     // [BARU] Use the real fitted clock boundary instead of a guessed region.
     private var actualClockBottom:Float?=null
@@ -787,6 +802,7 @@ internal class GlassLockChrome(private val context: Context) {
         // [BARU] Collapsed dot mode renders only one symbol per app. Keep app
         // icons above the opened reader, and reserve a usable card below them.
         var readerTop=min(topLimit,(bottom-dp(340f)).coerceAtLeast(dp(72f)))
+        if(!dots&&!photoOnly)readerTop=NotificationFoldPolicy.readerTop(readerTop,headBottom,bottom,density)
         if(dots){
             val apps=raw.groupBy{appIdentity(it)}.values.map{it.first()}
             val selectedApp=dotApp
@@ -1021,7 +1037,7 @@ internal class GlassLockChrome(private val context: Context) {
             // tappable summary still makes every alert discoverable above auth.
             val summary=RectF(left,bottom-dp(NotificationStackPolicy.summaryDp),right,bottom)
             if(summary.top<dp(48f))return
-            IosNotificationCard.summary(context,canvas,summary,header) // [BARU] Text only, original hit area remains.
+            IosNotificationCard.summary(context,canvas,summary,header,wallpaper,w,h) // [BARU] Text only, original hit area remains.
             contentArea.set(summary);moreHit.set(summary)
             return
         }
@@ -1038,7 +1054,7 @@ internal class GlassLockChrome(private val context: Context) {
         }
         if(headerH>0f){
             val summary=RectF(left,top-headerH,right,top-dp(3f))
-            IosNotificationCard.summary(context,canvas,summary,header) // [BARU] Frame-free count and overflow.
+            IosNotificationCard.summary(context,canvas,summary,header,wallpaper,w,h) // [BARU] Frame-free count and overflow.
             moreHit.set(left,top-headerH,right,top)
         }
         var y=top
@@ -1135,7 +1151,9 @@ internal class GlassLockChrome(private val context: Context) {
         val reserved=layout.widgetLimit(bottom,density,cards,dotMode(),prefs.getBoolean("notifications_transparent",false),cardCount)
         // Without widgets below the clock no room is kept there, so the opened player may cover its lower edge.
         val lowest=bottom-dp(CompactWidgetPolicy.rowBudgetDp(1)+if(cards)56f else 0f)
-        val top=(accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp)).let{if(smartWidgets.playerOpen&&plan.middle.isEmpty())min(it,lowest) else it}
+        val top=(accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp)).let{if(smartWidgets.playerOpen&&plan.middle.isEmpty())min(it,lowest) else it}.let{
+            // The opened player stands below the faces, as low as the cards allow.
+            if(smartWidgets.playerOpen&&headBottom>0f&&!dotMode())max(it,min(headBottom,bottom-dp(SmartWidgetRenderer.PLAYER_DP+if(cards)56f else 0f))) else it}
         val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
         val limit=max(reserved,min(top+dp(CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(cards)dp(56f) else 0f))) // [BARU] Preserve a widget row before notification overflow.
         val drawn=smartWidgets.draw(canvas,w,h,limit,wallpaper,interactive,sampleTop=top,barAuthY=if(interactive)authY else null,arrangement=plan) // [BARU]
@@ -1159,7 +1177,7 @@ internal class GlassLockChrome(private val context: Context) {
         // a second charging capsule/animation that the editor preview never shows.
         if(!NowBarPolicy.allowChargingSurface(smartWidgets.mediaBarVisible()))return
         val p=if(animate)((now-chargeAt)/450f).coerceIn(0f,1f) else 1f
-        if(enabled&&smartWidgets.drawCharging(canvas,w,h,authY,chargePercent,p)){
+        if(enabled&&smartWidgets.drawCharging(canvas,w,h,authY,chargePercent,p,wallpaper)){
             if(p<1f)requestStudioAnimationFrame(view)
             return
         }
@@ -1206,8 +1224,8 @@ internal class GlassLockChrome(private val context: Context) {
                 if(dots)layout.sampleNotificationTop(start,widgetBottom,bottom,density,true,transparent)?.let{top->OrbitChromePreview.dots(canvas,w,top,density,paint)}
                 else IosNotificationCard.drawSampleStack(context,canvas,dp(layout.sideMarginDp),w-dp(layout.sideMarginDp),max(start,widgetBottom)+dp(layout.accessoryGapDp),bottom,transparent,notificationOptics,wallpaper,w,h,NotificationFold.headBottom(context,artwork,w,h)) // [BARU]
             }
-            OrbitChromePreview.shortcuts(context,canvas,w,h,paint)
-            smartWidgets.previewBar(canvas,w,h,authY) // [BARU]
+            OrbitChromePreview.shortcuts(context,canvas,w,h,paint,wallpaper)
+            smartWidgets.previewBar(canvas,w,h,authY,wallpaper) // [BARU]
             fingerprintEffects.draw(canvas,view,w/2,authY)
             paint.reset();paint.isAntiAlias=true;paint.color=0xe6ffffff.toInt()
             canvas.drawRoundRect(RectF(w/2-dp(25f),h-dp(13f),w/2+dp(25f),h-dp(9f)),dp(3f),dp(3f),paint)

@@ -905,7 +905,7 @@ class MainActivity : Activity() {
         sectionStart(2,"04  /  APPEARANCE", this@MainActivity.getString(R.string.studio_text_113), this@MainActivity.getString(R.string.studio_text_052))
         group(local("Kesan lockscreen","Lock screen effects"))
         toggle(local("Notifikasi tak tutup muka","Keep faces clear of notifications"),LockEffects.FOLD,false)
-        label(local("Bila kad menutup muka dalam gambar, semua dilipat jadi satu. Tekan untuk buka senarai.","When cards would cover a face in the picture, they fold into one. Tap it for the list."),12f)
+        label(local("Bila kad menutup muka dalam gambar, semua dilipat jadi satu dan senarainya dibuka di bawah muka. Widget Auto pun turun dekat cap jari.","When cards would cover a face in the picture, they fold into one and the list opens below the faces. Auto widgets move near the fingerprint too."),12f)
         toggle(local("Semua warna ikut wallpaper","All colors from the wallpaper"),LockEffects.PALETTE,false)
         label(local("Jam, kad, widget dan butang guna satu set warna dari gambar. Warna pilihan kau kembali bila dimatikan.","Clock, cards, widgets and buttons share one set of colors from the picture. Your own colors return when this is off."),12f)
         toggle(local("Cahaya naik masa mengecas","Rising light while charging"),LockEffects.CHARGE,false)
@@ -1093,8 +1093,8 @@ class MainActivity : Activity() {
         toggle(if(StudioLocale.ms(this))"Ikon aplikasi sahaja" else "App icons only","notification_dot_mode",false)
         label(if(StudioLocale.ms(this))"Ikon kecil tanpa bingkai. Tekan untuk buka atau tutup kad; leret ikon untuk aplikasi lain. Privasi Android kekal." else "Small frameless icons. Tap to expand or collapse a card; swipe icons for more apps. Android privacy still applies.",12f)
         toggle(local("Kad lutsinar","Transparent cards"),"notifications_transparent",false) // [BARU]
-        toggle(local("Kad liquid glass","Liquid glass cards"),LiquidCardGlass.KEY,true)
-        label(local("Kad dan senarai notifikasi jadi kaca jernih yang membengkokkan wallpaper di tepi. Bila dimatikan, kad kembali gelap seperti dulu.","Notification cards and the open list become clear glass that bends the wallpaper at its edge. Turn this off for the earlier, denser cards."),12f)
+        toggle(local("Liquid glass","Liquid glass"),LiquidCardGlass.KEY,true)
+        label(local("Notifikasi, widget, butang dan Now Bar jadi kaca jernih yang membengkokkan wallpaper di tepi. Bila dimatikan, semuanya kembali gelap seperti dulu.","Notifications, widgets, buttons and the Now Bar become clear glass that bends the wallpaper at its edge. Turn this off for the earlier, denser look."),12f)
         // [BARU] Cards follow the shared matte surface and transparency switch.
         choice(local("Tema notifikasi","Notification theme"),"smart_notification_theme","dark",listOf("dark","light","system"),listOf(local("Gelap","Dark"),local("Cerah","Light"),local("Sistem","System")))
         toggle(local("Kumpulkan notifikasi","Group notifications"),"smart_notification_group",true)

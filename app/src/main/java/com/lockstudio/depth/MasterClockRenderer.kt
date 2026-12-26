@@ -268,6 +268,7 @@ internal class MultiStyleClockPainter {
         }
         // [BARU] Sample the displayed clock area instead of one fixed wallpaper point.
         val localLuma=HyperFusion.luma(displayedLumaProxy?:frosted, opticalCrop, fittedClock?:RectF(w*.12f,h*(cfg.y-.12f).coerceAtLeast(.08f),w*.88f,h*(cfg.y+.12f).coerceAtMost(.75f)),w,h)?:sampleLuma
+        val captionProxy=displayedLumaProxy?:frosted
         val light=when(cfg.theme){"light"->true;"dark"->false;else->if(background!=null)localLuma>0.52f else StudioAppearance.light(context)}
         val primary=if(cfg.adaptiveColor || cfg.theme!="auto") if(light)0xff17181c.toInt() else 0xfff5f5f7.toInt() else cfg.color
         val secondary=cfg.quiet?:if(light)0xff575b65.toInt() else 0xffc8cbd5.toInt()
@@ -361,7 +362,15 @@ internal class MultiStyleClockPainter {
             val m=text.measureText(value);if(m>maxW&&m>0f)text.textSize*=maxW/m
             val b=y-(text.ascent()+text.descent())/2f
             val tw=text.measureText(value)
+            // The date may lie on a darker or brighter part of the picture than the digits.
+            if(color==secondary&&background!=null&&cfg.theme=="auto"&&captionProxy!=null)
+                HyperFusion.luma(captionProxy,opticalCrop,RectF(x-tw/2f,b+text.ascent(),x+tw/2f,b+text.descent()),w,h)?.let{ground->
+                    val tone=CaptionInk.on(color,ground)
+                    text.color=tone
+                    if(tone!=color)text.setShadowLayer(px*.22f,0f,0f,if(ground>.5f)0x99ffffff.toInt() else 0x99000000.toInt())
+                }
             canvas.drawText(value,x-tw/2f,b,text)
+            text.clearShadowLayer()
             inkScratch.set(x-tw/2f,b+text.ascent(),x+tw/2f,b+text.descent())
             readabilityRegion.union(inkScratch) // [BARU]
         }

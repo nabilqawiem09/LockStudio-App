@@ -84,7 +84,7 @@ internal object IosNotificationCard {
         }
     }
     // [BARU] Bare, contrast-protected text keeps its original tappable bounds.
-    fun summary(c:Context,canvas:Canvas,r:RectF,label:String){
+    fun summary(c:Context,canvas:Canvas,r:RectF,label:String,wallpaper:Bitmap?=null,screenW:Float=0f,screenH:Float=0f){
         if(r.width()<=0f||r.height()<=0f)return
         val d=c.resources.displayMetrics.density
         val p=TextPaint(Paint.ANTI_ALIAS_FLAG).apply{
@@ -92,6 +92,14 @@ internal object IosNotificationCard {
             setShadowLayer(2f*d,0f,.75f*d,0xee000000.toInt())
         }
         val value=TextUtils.ellipsize(label,p,(r.width()-12f*d).coerceAtLeast(1f),TextUtils.TruncateAt.END)
+        // A small pill keeps the line readable over faces and busy pictures.
+        val half=min(r.width(),p.measureText(value.toString())+24f*d)/2f
+        val tall=min(r.height(),24f*d)/2f
+        val pill=RectF(r.centerX()-half,r.centerY()-tall,r.centerX()+half,r.centerY()+tall)
+        if(!DepthStore.prefs(c).getBoolean("notifications_transparent",false)&&LiquidCardGlass.on(c)&&
+            LiquidCardGlass.draw(c,canvas,wallpaper,screenW,screenH,pill,tall,false,NotificationLooks.light(c))){
+            p.clearShadowLayer();p.color=primary(NotificationLooks.light(c))
+        }
         canvas.drawText(value.toString(),r.centerX(),r.centerY()-(p.ascent()+p.descent())/2f,p)
     }
     fun bind(c:Context,view:View,n:LockNotificationService.Companion.Entry){
@@ -216,7 +224,7 @@ internal object IosNotificationCard {
         val hidden=sampleCount-plan.rows // [BARU] No background behind the summary.
         val title=if(ms)"$sampleCount notifikasi" else "$sampleCount notifications"
         val hint=if(hidden>0)if(ms)" · +$hidden lagi ›" else " · +$hidden more ›" else if(ms)" · Lihat semua ›" else " · View all ›"
-        summary(c,canvas,header,title+hint) // [BARU] Same text-only summary as live.
+        summary(c,canvas,header,title+hint,wallpaper,screenW,screenH) // [BARU] Same text-only summary as live.
         var y=top+plan.headerDp*d
         for(i in 0 until plan.rows){
             val r=RectF(left,y,right,y+plan.rowDp*d)

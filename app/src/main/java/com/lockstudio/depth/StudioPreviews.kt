@@ -118,8 +118,8 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
                 if(dots)layout.sampleNotificationTop(top-layout.accessoryGapDp*d,widgetBottom,end,d,true,transparent)?.let{y->OrbitChromePreview.dots(canvas,w,y,d,paint)}
                 else IosNotificationCard.drawSampleStack(context,canvas,layout.sideMarginDp*d,w-layout.sideMarginDp*d,max(top-layout.accessoryGapDp*d,widgetBottom)+layout.accessoryGapDp*d,end,transparent,notificationOptics,layers?.background,w,h,NotificationFold.headBottom(context,layers,w,h)) // [BARU]
             }
-            OrbitChromePreview.shortcuts(context,canvas,w,h,paint)
-            widgets.previewBar(canvas,w,h,authY) // [BARU]
+            OrbitChromePreview.shortcuts(context,canvas,w,h,paint,layers?.background)
+            widgets.previewBar(canvas,w,h,authY,layers?.background) // [BARU]
         }else{
             if(examples.isNotEmpty()&&mode!=3)widgetBottom=widgets.draw(canvas,w,h,end-86*d,layers?.background,false,sampleTop=top,sampleIds=examples)
             if(p.getBoolean("glass_notifications",true)){

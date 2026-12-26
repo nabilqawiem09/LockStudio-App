@@ -10,6 +10,15 @@ internal enum class WidgetPlace(val id:String){
     companion object{fun parse(value:String?)=entries.firstOrNull{it.id==value}?:AUTO}
 }
 
+/** Free of Android APIs for JVM tests. */
+internal object FaceClearance {
+    /** The band between the clock and the cards, where the AUTO widgets normally stand. */
+    private const val FROM=.28f
+    private const val TO=.60f
+    fun widgetsCover(faceTop:Float,faceBottom:Float,height:Float)=
+        height>0f&&faceBottom>faceTop&&faceBottom>height*FROM&&faceTop<height*TO
+}
+
 /** Widget rows near the fingerprint. [strip] is the bare space between it and the Now Bar. */
 internal class WidgetBand(val ids:List<String>,val top:Float,val bottom:Float,val strip:Boolean)
 
@@ -31,8 +40,17 @@ internal object WidgetPlacement {
     private fun ids(c:Context)=StudioV16.widgetIds(c,SmartWidgets.selected(c))
     private fun separate(c:Context,h:Float)=h>=MIN_HEIGHT_DP*c.resources.displayMetrics.density
 
+    /** AUTO widgets leave the faces of the picture on screen uncovered. Main thread only. */
+    private var aside=false
+    /** Call before the clock is measured, so that it uses the room the widgets give up. */
+    fun keepClear(c:Context,w:Float,h:Float,faces:Pair<Float,Float>?) {
+        aside=faces!=null&&separate(c,h)&&FaceClearance.widgetsCover(faces.first,faces.second,h)&&
+            strip(c,w,h,ids(c).filter{of(c,it)!=WidgetPlace.TOP})!=null
+    }
+    private fun near(c:Context,id:String)=when(of(c,id)){WidgetPlace.TOP->true;WidgetPlace.AUTO->!aside;WidgetPlace.BOTTOM->false}
+
     /** Widgets that stay between the clock and the cards. */
-    fun middle(c:Context,h:Float)=if(separate(c,h))ids(c).filter{of(c,it)!=WidgetPlace.BOTTOM} else ids(c)
+    fun middle(c:Context,h:Float)=if(separate(c,h))ids(c).filter{near(c,it)} else ids(c)
     /** The opened player also needs that room, unless the user moved every widget away. */
     fun reservesMiddle(c:Context,h:Float)=middle(c,h).isNotEmpty()||
         (ids(c).isEmpty()&&DepthStore.prefs(c).getBoolean("smart_music_allowed",false))
@@ -82,7 +100,7 @@ internal object WidgetPlacement {
     /** Choice for one widget, or for every widget when [id] is null. */
     fun choose(a:Activity,id:String?,title:String,changed:()->Unit){
         val ms=StudioLocale.ms(a)
-        val labels=arrayOf(if(ms)"Auto (ikut gaya jam)" else "Auto (follows the clock style)",
+        val labels=arrayOf(if(ms)"Auto (elak muka, ikut gaya jam)" else "Auto (avoids faces, follows the clock style)",
             if(ms)"Atas (terus di bawah jam)" else "Top (right below the clock)",if(ms)"Bawah (dekat cap jari)" else "Bottom (near the fingerprint)")
         val current=if(id!=null)of(a,id).ordinal else SmartWidgets.selected(a).map{of(a,it)}.distinct().singleOrNull()?.ordinal?:-1
         AlertDialog.Builder(a).setTitle(title).setSingleChoiceItems(labels,current){dialog,index->
