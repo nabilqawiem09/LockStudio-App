@@ -1107,7 +1107,7 @@ internal class GlassLockChrome(private val context: Context) {
         val reserved=layout.widgetLimit(bottom,density,cards,dotMode(),prefs.getBoolean("notifications_transparent",false),cardCount)
         val place=widgetPlace
         val top=place?.top?:(accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp))
-        val widgetCount=StudioV16.widgetIds(context,SmartWidgets.selected(context)).size
+        val widgetCount=SmartWidgets.spaceCount(context)
         val limit=max(reserved,min(top+dp(CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(cards)dp(56f) else 0f))) // [BARU] Preserve a widget row before notification overflow.
         val drawn=smartWidgets.draw(canvas,w,h,place?.bottom?:limit,wallpaper,interactive,sampleTop=top,barAuthY=if(interactive)authY else null,bare=place?.strip==true) // [BARU]
         widgetBottom=if(place?.strip==true)0f else drawn // [BARU] The strip is below the cards.
@@ -1168,7 +1168,7 @@ internal class GlassLockChrome(private val context: Context) {
             val dots=dotMode()
             val start=accessoryStart(w,h,bottom,false,NotificationStackPolicy.previewCount) // [BARU]
             val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,NotificationStackPolicy.previewCount)
-            val widgetCount=StudioV16.widgetIds(context,SmartWidgets.selected(context)).size
+            val widgetCount=SmartWidgets.spaceCount(context)
             val limit=max(reserved,min(start+dp(layout.accessoryGapDp+CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(enabled)dp(56f) else 0f))) // [BARU] Same compact row budget as live. Match live three-card reservation.
             val place=widgetPlace
             val drawn=smartWidgets.draw(canvas,w,h,place?.bottom?:limit,wallpaper,false,sampleTop=place?.top?:(start+dp(layout.accessoryGapDp)),bare=place?.strip==true)

@@ -1,6 +1,7 @@
 package com.lockstudio.depth
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // [BARU] Mixed capsule and small widgets preserve order and remain reachable.
@@ -46,5 +47,20 @@ class CompactWidgetPolicyTest {
             assertEquals(true,rows.size<=2)
         }
         assertEquals(listOf(listOf("calendar","battery")),CompactWidgetPolicy.visibleRows(ids.take(2),2){2})
+    }
+
+    // [BARU] A vertical photo capsule keeps every other card beside it, in at most two rows.
+    @Test fun verticalCapsuleKeepsOthersBesideIt(){
+        val weight={id:String->if(id=="calendar")2 else 1}
+        assertTrue(CompactWidgetPolicy.rowsBesideTall(emptyList(),4,weight).isEmpty())
+        assertEquals(listOf(listOf("battery","calendar")),CompactWidgetPolicy.rowsBesideTall(listOf("battery","calendar"),4,weight))
+        val rows=CompactWidgetPolicy.rowsBesideTall(listOf("battery","calendar","weather"),4,weight)
+        assertEquals(listOf("battery","calendar","weather"),rows.flatten())
+        assertTrue(rows.size<=CompactWidgetPolicy.TALL_ROWS)
+    }
+    @Test fun verticalCapsuleReservesTwoRows(){
+        assertEquals(136f,CompactWidgetPolicy.rowBudgetDp(CompactWidgetPolicy.spaceCount(1,true)),0f)
+        assertEquals(84f,CompactWidgetPolicy.rowBudgetDp(CompactWidgetPolicy.spaceCount(1,false)),0f)
+        assertEquals(4,CompactWidgetPolicy.spaceCount(4,true))
     }
 }

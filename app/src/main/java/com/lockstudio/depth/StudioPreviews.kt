@@ -145,7 +145,7 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
 }
 // [BARU] Visual picker; changing preview does not write preferences until the user chooses.
 internal fun chooseWidgetAppearance(a:Activity,id:String,shape:Boolean,changed:()->Unit){
-    val values=if(shape)SmartWidgets.shapes else SmartWidgets.materials
+    val values=if(shape)SmartWidgets.shapesFor(id) else SmartWidgets.materials
     val key=if(shape)"smart_shape_$id" else "smart_material_$id"
     val p=DepthStore.prefs(a)
     val scroll=ScrollView(a);val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(16,8,16,8)};scroll.addView(root)

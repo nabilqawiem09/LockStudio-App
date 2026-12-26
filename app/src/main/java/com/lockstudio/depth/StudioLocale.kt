@@ -293,6 +293,8 @@ internal object StudioLocale {
         "Import configuration" to "Import konfigurasi",
         "Reset clock settings" to "Set semula tetapan jam",
         "Restore" to "Pulihkan",
+        "Photo Capsule" to "Kapsul gambar",
+        "Vertical Capsule" to "Kapsul menegak",
         "Transparent Circular" to "Lutsinar bulat",
         "Transparent Rectangular" to "Lutsinar segi empat",
         "Transparent Inline" to "Lutsinar sebaris",

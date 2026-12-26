@@ -13,7 +13,7 @@ import android.widget.TextView
 
 // [BARU] Original LockStudio upgrade policies. Independent of Android APIs for JVM tests.
 internal object StudioV16Policy {
-    private val privateWidgets=setOf("calendar","reminder","signature","photo","stack","glass_rect","glass_inline")
+    private val privateWidgets=setOf("calendar","reminder","signature","photo","photo_fixed","stack","glass_rect","glass_inline")
     fun notificationDots(manual:Boolean,adaptive:Boolean,widthDp:Int,heightDp:Int):Boolean =
         manual || (adaptive && widthDp>0 && heightDp>0 && (widthDp<350 || heightDp<650))
     // Never override the operating system's right to suppress notifications.
