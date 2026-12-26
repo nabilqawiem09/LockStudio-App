@@ -327,7 +327,7 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
     }
     override fun onAttachedToWindow(){super.onAttachedToWindow();restartWakeMotion()}
     internal fun actualClockBottom():Float?=depthRenderer.accessoryClockBottom() // [BARU] Shared real ink placement.
-    internal fun widgetPlace()=depthRenderer.widgetPlace // [BARU] Set while Contour moves the widgets.
+    internal fun widgetArrangement()=depthRenderer.widgetArrangement
     internal fun keepWidgetsBelow(below:Boolean){
         if(depthRenderer.widgetsBelowClock!=below){depthRenderer.widgetsBelowClock=below;invalidate()}
     }

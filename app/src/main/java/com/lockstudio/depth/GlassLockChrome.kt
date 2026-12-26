@@ -758,10 +758,11 @@ internal class GlassLockChrome(private val context: Context) {
     }
     // [BARU] Use the real fitted clock boundary instead of a guessed region.
     private var actualClockBottom:Float?=null
-    private var widgetPlace:FreeClockLayers.WidgetPlace?=null // [BARU] Moved widgets, in Contour only.
+    private var arrangement:WidgetArrangement?=null // The clock and the widgets share one division per frame.
+    private var bottomLift=0f // Room taken by a widget row above the fingerprint.
     private fun accessoryStart(w:Float,h:Float,bottom:Float,cards:Boolean,notificationCountOverride:Int?=null):Float{ // [BARU]
         // [BARU] Skip redundant notification and widget reads when the renderer has measured the clock.
-        if(prefs.getBoolean("smart_layout",true))actualClockBottom?.let{return max(h*.095f,it)}
+        if(prefs.getBoolean("smart_layout",true))actualClockBottom?.let{return max(arrangement?.clockTop?:(h*.095f),it)}
         return FreeClockLayers.accessoryTop(context,w,h,bottom,cards,notificationCountOverride)
     }
     private fun cards(canvas: Canvas, w: Float, h: Float, authY: Float, entries:List<LockNotificationService.Companion.Entry>) {
@@ -779,7 +780,7 @@ internal class GlassLockChrome(private val context: Context) {
         val all=if(prefs.getBoolean("smart_notification_group",true))groups.values.flatten() else raw
         val listEntries=if(allListOpen)NotificationStackPolicy.readerEntries(all,listGroup){stackIdentity(it)} else all // [BARU] Recheck scope against current privacy-filtered notifications.
         val left=dp(layout.sideMarginDp); val right=w-left // [BARU]
-        val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true)) // [BARU]
+        val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true))-bottomLift // [BARU]
         val topLimit=max(accessoryStart(w,h,bottom,true)+dp(layout.accessoryGapDp),widgetBottom+dp(if(widgetBottom>0f)layout.accessoryGapDp else 0f))
         val available=bottom-topLimit
         // [BARU] Expanded reading may use additional space above the normal
@@ -1119,6 +1120,7 @@ internal class GlassLockChrome(private val context: Context) {
     // [BARU] Replace legacy widget row with independent, bounded widget cards.
     private fun widgets(canvas:Canvas,w:Float,h:Float,authY:Float,entries:List<LockNotificationService.Companion.Entry>,interactive:Boolean=true){
         widgetBottom=0f
+        bottomLift=0f
         smartWidgets.clear()
         // Expanded notification reading gets the full existing card region.
         if((expandedKey!=null||allListOpen||(dotMode()&&dotApp!=null))&&interactive){ // [BARU]
@@ -1128,15 +1130,18 @@ internal class GlassLockChrome(private val context: Context) {
         val cards=interactive&&prefs.getBoolean("glass_notifications",true)&&entries.isNotEmpty() // [BARU]
         val cardCount=NotificationStackPolicy.displayCount(entries.map{it.chatIdentity},entries.map{it.packageName},
             prefs.getBoolean("smart_notification_group",true)) // [BARU] Same grouped row count as cards().
-        val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true)) // [BARU]
+        val plan=arrangement?:WidgetPlacement.base(context,w,h)
+        bottomLift=plan.lift
+        val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true))-bottomLift // [BARU]
         // [BARU] Reserve the same row and layout gap as both previews.
         val reserved=layout.widgetLimit(bottom,density,cards,dotMode(),prefs.getBoolean("notifications_transparent",false),cardCount)
-        val place=widgetPlace
-        val top=place?.top?:(accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp))
-        val widgetCount=SmartWidgets.spaceCount(context)
+        // Without widgets below the clock no room is kept there, so the opened player may cover its lower edge.
+        val lowest=bottom-dp(CompactWidgetPolicy.rowBudgetDp(1)+if(cards)56f else 0f)
+        val top=(accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp)).let{if(smartWidgets.playerOpen&&plan.middle.isEmpty())min(it,lowest) else it}
+        val widgetCount=SmartWidgets.spaceCount(context,h)
         val limit=max(reserved,min(top+dp(CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(cards)dp(56f) else 0f))) // [BARU] Preserve a widget row before notification overflow.
-        val drawn=smartWidgets.draw(canvas,w,h,place?.bottom?:limit,wallpaper,interactive,sampleTop=top,barAuthY=if(interactive)authY else null,bare=place?.strip==true) // [BARU]
-        widgetBottom=if(place?.strip==true)0f else drawn // [BARU] The strip is below the cards.
+        val drawn=smartWidgets.draw(canvas,w,h,limit,wallpaper,interactive,sampleTop=top,barAuthY=if(interactive)authY else null,arrangement=plan) // [BARU]
+        widgetBottom=drawn
     }
 
     // [BARU] Static charging status is independent of animation preferences.
@@ -1183,22 +1188,21 @@ internal class GlassLockChrome(private val context: Context) {
         if(w<=0f || h<=0f) return
         actualClockBottom=(view as? MultiStyleDepthClockView)?.actualClockBottom()
         (view as? MultiStyleDepthClockView)?.keepWidgetsBelow(smartWidgets.playerOpen)
-        widgetPlace=(view as? MultiStyleDepthClockView)?.widgetPlace()
+        arrangement=(view as? MultiStyleDepthClockView)?.widgetArrangement()
         surfaceW=w;surfaceH=h;wallpaper=(view as? MultiStyleDepthClockView)?.layerProvider?.invoke()?.background // [BARU]
         // [BARU] Orbit editor preview matches real bounded accessory geometry.
         if(layout==LockLayout.ORBIT){
             val authY=h*FingerprintLocation.y(context)
-            val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true))
+            val plan=arrangement?:WidgetPlacement.base(context,w,h)
+            val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true))-plan.lift
             val enabled=prefs.getBoolean("glass_notifications",true)
             val transparent=prefs.getBoolean("notifications_transparent",false)
             val dots=dotMode()
             val start=accessoryStart(w,h,bottom,false,NotificationStackPolicy.previewCount) // [BARU]
             val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,NotificationStackPolicy.previewCount)
-            val widgetCount=SmartWidgets.spaceCount(context)
+            val widgetCount=SmartWidgets.spaceCount(context,h)
             val limit=max(reserved,min(start+dp(layout.accessoryGapDp+CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(enabled)dp(56f) else 0f))) // [BARU] Same compact row budget as live. Match live three-card reservation.
-            val place=widgetPlace
-            val drawn=smartWidgets.draw(canvas,w,h,place?.bottom?:limit,wallpaper,false,sampleTop=place?.top?:(start+dp(layout.accessoryGapDp)),bare=place?.strip==true)
-            widgetBottom=if(place?.strip==true)0f else drawn
+            widgetBottom=smartWidgets.draw(canvas,w,h,limit,wallpaper,false,sampleTop=start+dp(layout.accessoryGapDp),arrangement=plan)
             val artwork=(view as? MultiStyleDepthClockView)?.let{it.displayArtwork?:it.layerProvider()}
             if(enabled){ // [BARU] Sample stack matches the same live row/overflow policy.
                 if(dots)layout.sampleNotificationTop(start,widgetBottom,bottom,density,true,transparent)?.let{top->OrbitChromePreview.dots(canvas,w,top,density,paint)}
@@ -1251,7 +1255,7 @@ internal class GlassLockChrome(private val context: Context) {
         if(!LockEffects.on(context,LockEffects.CHARGE)||allListOpen||expandedKey!=null)return
         val percent=smartWidgets.barPercent()
         val y=authY-dp(74f)
-        if(percent<0||max(widgetBottom,actualClockBottom?:0f)>y-dp(48f))return
+        if(percent<0||bottomLift>0f||max(widgetBottom,actualClockBottom?:0f)>y-dp(48f))return
         val (level,detail)=SceneEffects.chargeText(context,percent)
         for((value,size,line) in listOf(Triple(level,44f,y),Triple(detail,13f,y+dp(20f)))){
             label(canvas,"",0f,0f,size,Color.WHITE,true)
@@ -1278,7 +1282,7 @@ internal class GlassLockChrome(private val context: Context) {
         val woke=(view as? MultiStyleDepthClockView)?.wakeSequence()
         actualClockBottom=(view as? MultiStyleDepthClockView)?.actualClockBottom()
         (view as? MultiStyleDepthClockView)?.keepWidgetsBelow(smartWidgets.playerOpen)
-        widgetPlace=(view as? MultiStyleDepthClockView)?.widgetPlace()
+        arrangement=(view as? MultiStyleDepthClockView)?.widgetArrangement()
         // [BARU] Dim mode is only a custom presentation, never native AOD.
         if(prefs.getBoolean("master_low_power",false)) { /* Keep authentication and other controls available. */ }
         val cy = layout.shortcutCenterY(h,density) // [BARU] Draw and hit targets share coordinates.

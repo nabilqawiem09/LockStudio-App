@@ -288,7 +288,7 @@ internal class MultiStyleClockPainter {
         val graffiti=style.collection==MultiStyleDepthClockView.Collection.GRAFFITI // [BARU]
         val ios=style.adjustable // [BARU]
         val morphBox=if(morph)fittedClock?:(if(adaptiveTall&&style.collection!=MultiStyleDepthClockView.Collection.ANALOG)FreeClockLayers.iosRegion(context,w,h,cfg,notificationCountOverride) else FreeClockLayers.morphRegion(context,w,h,cfg,notificationCountOverride)) else if(ios)fittedClock?:FreeClockLayers.iosRegion(context,w,h,cfg,notificationCountOverride) else null // [BARU] XM also honors auto fit.
-        val safeTop=morphBox?.top?:h*0.095f
+        val safeTop=morphBox?.top?:FreeClockLayers.clockTop(context,w,h)
         val safeBottom=morphBox?.bottom?:FreeClockLayers.region(context,w,h,cfg,notificationCountOverride).bottom
         val left=morphBox?.left?:w*0.055f; val right=morphBox?.right?:w*0.945f
         val maxWidth=right-left

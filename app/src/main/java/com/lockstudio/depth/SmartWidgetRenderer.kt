@@ -800,7 +800,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 }else if(named&&data.progress>=0f){
                     namedBattery(canvas,r,ink,muted,darkInk){s,x,y,size,color,room,center->word(s,x,y,size,color,room,center)}
                 }else if(rowHeight<dp(38f)){
-                    word(data.title,cx,r.top+rowHeight*0.37f,10f,accent,inner)
+                    word(title,cx,r.top+rowHeight*0.37f,10f,accent,inner)
                     word(if(id=="calendar")data.detail else data.value,cx,r.top+rowHeight*0.85f,11f,ink,inner)
                 }else if(id in personalIds){
                     // [BARU] No brand, decorative icon or secondary caption on personal text.
@@ -890,7 +890,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         return if(tallId!=null)top+tallHeight else y-gap
     }
 
-    fun draw(canvas:Canvas,w:Float,h:Float,bottomLimit:Float,bg:Bitmap?,interactive:Boolean=true,sampleId:String?=null,sampleTop:Float?=null,sampleMaterial:String?=null,sampleShape:String?=null,sampleIds:List<String>?=null,barAuthY:Float?=null,bare:Boolean=false):Float {
+    fun draw(canvas:Canvas,w:Float,h:Float,bottomLimit:Float,bg:Bitmap?,interactive:Boolean=true,sampleId:String?=null,sampleTop:Float?=null,sampleMaterial:String?=null,sampleShape:String?=null,sampleIds:List<String>?=null,barAuthY:Float?=null,arrangement:WidgetArrangement?=null):Float {
         clear()
         val requested=SmartWidgets.selected(c)
         // [BARU] Continue fetching opted-in weather and observing steps even when
@@ -931,17 +931,26 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 drawStatus(canvas,chosen,true);statusBarVisible=true
             }
         }
-        val ids=sampleIds?:if(sampleId!=null)listOf(sampleId) else if(mediaActive&&expandedPlayer)listOf("music")+regular.filter{it!="music"} else regular
+        val ids=sampleIds?.filter{arrangement==null||it in arrangement.middle}?:if(sampleId!=null)listOf(sampleId) else {
+            val near=if(arrangement==null)regular else regular.filter{it in arrangement.middle}
+            if(mediaActive&&expandedPlayer)listOf("music")+near.filter{it!="music"} else near
+        }
         val pm=c.getSystemService(android.os.PowerManager::class.java)
         // [BARU] A visible activity tile can acquire its first real sensor reading.
         steps.update(pm.isInteractive&&((!sample&&interactive&&requested.any{it=="activity"||it=="health"})||
             (sampleId=="activity"&&LockNotificationService.unlocked(c))))
+        // Widgets with a fixed place are drawn first; the rest keep the room below the clock.
+        arrangement?.bands?.forEach{band->
+            // The opened player already shows the music.
+            val placed=(sampleIds?:regular).filter{it in band.ids&&!(it=="music"&&expandedPlayer)}
+            transparentGrid(canvas,w,h,band.top,band.bottom,bg,placed,sample,interactive,controller,band.strip)
+        }
         if(ids.isEmpty()){cached=null;lastId="";return 0f}
         // Parent's existing clock allocation is authoritative. No clock engine change.
         val top=sampleTop?: (FreeClockLayers.accessoryTop(c,w,h,bottomLimit,false)+dp(8f))
         // [BARU] Global transparent mode defaults on; classic cards remain selectable.
         if(!expandedPlayer&&sampleMaterial==null&&sampleShape==null)
-            return transparentGrid(canvas,w,h,top,bottomLimit,bg,ids,sample,interactive,controller,bare)
+            return transparentGrid(canvas,w,h,top,bottomLimit,bg,ids,sample,interactive,controller)
         if(bottomLimit-top<dp(48f))return 0f
         // Group compact cards in threes; keep focus and music controls in their own page.
         val pages=mutableListOf<List<String>>()

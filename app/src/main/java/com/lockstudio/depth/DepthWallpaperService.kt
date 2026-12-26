@@ -260,8 +260,8 @@ internal class DepthRenderer {
     val renderedClockBox=RectF() // [BARU] Actual resize-handle geometry.
     private var magazineInkBottom:Float?=null // [BARU] Separate visible-ink geometry from drag/resize state.
     fun accessoryClockBottom():Float?=magazineInkBottom?:renderedClockBox.takeIf{!it.isEmpty}?.bottom
-    /** Where the widgets go when Contour moves them; null keeps them below the clock. */
-    var widgetPlace:FreeClockLayers.WidgetPlace?=null
+    /** Where the last frame left room for the widgets. */
+    var widgetArrangement:WidgetArrangement?=null
         private set
     var widgetsBelowClock=false
     private val layoutMask=android.graphics.Path()
@@ -293,8 +293,11 @@ internal class DepthRenderer {
         val w = width.toFloat()
         val h = height.toFloat()
         renderedClockBox.setEmpty();magazineInkBottom=null // [BARU]
-        widgetPlace=null
+        widgetArrangement=null
         if (w <= 0 || h <= 0) return
+        val placed=WidgetPlacement.base(context,w,h)
+        widgetArrangement=placed
+        val clockTop=placed.clockTop
         val notificationCount=FreeClockLayers.notificationCount(context,notificationCountOverride) // [BARU] Stable geometry per frame.
         val prefs = DepthStore.prefs(context)
         canvas.drawColor(Color.rgb(15, 24, 43))
@@ -448,14 +451,14 @@ internal class DepthRenderer {
         var magazineProfile:MagazineContourLayout?=null
         var magazineFrame:MagazineContourLayout.Frame?=null
         if(contourActive&&iosFace&&sampleStyle==null&&!widgetsBelowClock&&prefs.getBoolean("smart_layout",true))
-            FreeClockLayers.widgetPlace(context,w,h)?.let{place->
-                val limit=FreeClockLayers.adaptiveBottom(context,h,notificationCountOverride=notificationCount,widgetsAside=true)
-                val profile=contourProfile(place.clock,limit)
+            WidgetPlacement.contour(context,w,h)?.let{place->
+                val limit=FreeClockLayers.adaptiveBottom(context,w,h,notificationCountOverride=notificationCount,widgetsAside=true)
+                val profile=contourProfile(place.clockTop,limit)
                 val frame=contourFrame(profile)
-                if(frame!=null){magazineProfile=profile;magazineFrame=frame;widgetPlace=place}
+                if(frame!=null){magazineProfile=profile;magazineFrame=frame;widgetArrangement=place}
             }
         if(contourActive&&magazineFrame==null){
-            magazineProfile=contourProfile(h*.095f,magazineSpace?.bottom?:FreeClockLayers.region(context,w,h,config,notificationCount).bottom)
+            magazineProfile=contourProfile(clockTop,magazineSpace?.bottom?:FreeClockLayers.region(context,w,h,config,notificationCount).bottom)
             if(iosFace||magazineDigital)magazineFrame=contourFrame(magazineProfile)
         }
         var drawMagazineProfile=magazineProfile // [BARU] Reject impossible fitted frames without altering the original clock.
@@ -475,8 +478,8 @@ internal class DepthRenderer {
                     // [BARU] XM/Graffiti stays inside its reserved widget area.
                     val limit=space?.bottom?:original.bottom // [BARU]
                     // Auto uses a fixed top anchor rather than a stale dragged Y.
-                    val anchor=RectF(original.left,h*.095f,original.right,
-                        (h*.095f+original.height()).coerceAtMost(limit))
+                    val anchor=RectF(original.left,clockTop,original.right,
+                        (clockTop+original.height()).coerceAtMost(limit))
                     if(mask!=null){
                         fittedClock=depthReadability.extendManual(layoutMask,key,layoutCrop,anchor,w,h,limit,config.stretch)
                     }else if(fg!=null){
@@ -484,20 +487,20 @@ internal class DepthRenderer {
                     }
                 }else if(!creativeDepth&&automatic){ // [BARU] Standard may fit against the real matte, including manual contour.
                     fittedClock=when{
-                        mask!=null->depthReadability.fitManual(layoutMask,key,layoutCrop,original,w,h)
-                        fg!=null&&smartProtection->depthReadability.fitClock(fg,layoutCrop,original,w,h)
-                        fg!=null->depthReadability.placeClock(fg,layoutCrop,original,w,h)
+                        mask!=null->depthReadability.fitManual(layoutMask,key,layoutCrop,original,w,h,clockTop)
+                        fg!=null&&smartProtection->depthReadability.fitClock(fg,layoutCrop,original,w,h,clockTop)
+                        fg!=null->depthReadability.placeClock(fg,layoutCrop,original,w,h,clockTop)
                         else->null
                     }
                 }
             }
             // [BARU] Aquatic Auto Fit keeps the chosen size and lets the clock cross the water.
             if(aquatic&&automatic&&glassLook!=null){
-                val frame=AquaticPolicy.fitBox(fitWater,w,h,glassTime.length)
+                val frame=AquaticPolicy.fitBox(fitWater,w,h,glassTime.length,if(placed.top==null)0f else clockTop+h*.04f) // The date stands above the numerals.
                 fittedClock=RectF(frame[0],frame[1],frame[2],frame[3])
             }else if(aquatic&&automatic){
                 val limit=(space?:FreeClockLayers.clockSpace(context,w,h,config,notificationCountOverride=notificationCount)).bottom
-                val top=AquaticPolicy.fitTop(fitWater,original.height(),h*.095f,limit)
+                val top=AquaticPolicy.fitTop(fitWater,original.height(),clockTop,limit)
                 fittedClock=RectF(original.left,top,original.right,top+original.height())
             }
             if(fittedClock==null&&space!=null)fittedClock=original // [BARU] Reuse geometry for local color sampling too.
@@ -563,7 +566,7 @@ internal class DepthRenderer {
                 var inkBottom=clockInkRegion.bottom
                 val inkBounds=RectF()
                 for(ink in clockInk){ink.computeBounds(inkBounds,true);inkBottom=max(inkBottom,inkBounds.bottom)}
-                magazineInkBottom=inkBottom.coerceIn(h*.095f,renderedClockBox.bottom.coerceAtLeast(h*.095f))
+                magazineInkBottom=inkBottom.coerceIn(clockTop,renderedClockBox.bottom.coerceAtLeast(clockTop))
             }
             val target=dst
             if(depthActive&&clockLayer!=-1&&target!=null){
@@ -581,7 +584,7 @@ internal class DepthRenderer {
                 // height/position and existing mask editing remain available.
                 if(autoFit&&!follow&&!cachedFit&&!readable()&&!renderedClockBox.isEmpty){ // [BARU] Never refit an entire morphed run.
                     val initial=RectF(renderedClockBox)
-                    val topLimit=h*.095f
+                    val topLimit=clockTop
                     val minHeight=min(initial.height(),h*.09f)
                     // [BARU] Hybrid tries bounded sideways shifts and width reductions
                     // before sacrificing tall clock geometry. Auto/strict retain the legacy fit.
@@ -953,11 +956,11 @@ internal object WallpaperProfiles {
     const val EXPORT=643
     const val IMPORT=644
     val layerNames=listOf("background.png","foreground.png","scene.png","portrait.png","spatial.png","focus.png","human.png","edited_mask.png")
-    private val strings=setOf("wallpaper_filter","magazine_font","hyper_depth_policy","clock_style","clock_theme","format","depth_mode","master_font","master_material","master_motion","primary_zone","secondary_zone","magazine_title","magazine_subtitle","magazine_edition","signature_text","custom_title","master_layers","gif_builtin","gif_previous_clock","depth_mask_source","scenic_depth_points","scene_depth_labels","smart_widget_order","smart_global_material","transparent_widget_text","smart_signature",NamedBattery.STYLE,"smart_world_zone","chrome_theme",GlassNumerals.KEY)
+    private val strings=setOf("wallpaper_filter","magazine_font","hyper_depth_policy","clock_style","clock_theme","format","depth_mode","master_font","master_material","master_motion","primary_zone","secondary_zone","magazine_title","magazine_subtitle","magazine_edition","signature_text","custom_title","master_layers","gif_builtin","gif_previous_clock","depth_mask_source","scenic_depth_points","scene_depth_labels","smart_widget_order","smart_global_material",WidgetPlacement.GLOBAL,"transparent_widget_text","smart_signature",NamedBattery.STYLE,"smart_world_zone","chrome_theme",GlassNumerals.KEY)
     private val bools=setOf("master_dual_tone","date","depth","clock_autofit","magazine_auto_fit","smart_depth_protection","adaptive_auto_height","smart_layout","glass_clock","master_auto_color","master_gradient","master_shadow","master_seconds","master_animate","master_low_power","master_parallax","master_dissolve","custom_date","custom_analog","custom_battery","custom_text","custom_zone","gif_play","gif_overlay_enabled","xmorph_compact","scenic_depth_use_manual","portrait_enabled","portrait_auto","portrait_protect","portrait_spatial","portrait_smart_preset","portrait_auto_depth","widgets_transparent","smart_music_allowed","widget_battery","widget_date","widget_alarm")+AquaticPolicy.booleanKeys // [BARU]
     private val ints=setOf("wallpaper_filter_strength","master_hour_color","master_minute_color","magazine_scale","signature_scale","position","position_x","size","clock_stretch","clock_curve","color","master_weight","master_width","master_tracking","master_spacing","master_rotation","master_accent","master_glass","master_blur","master_refraction","master_highlight","master_depth","master_speed","master_parallax_strength","xmorph_tilt_x","xmorph_tilt_y","custom_rotation","custom_scale","portrait_strength","portrait_height","portrait_smooth","scene_mask_schema","portrait_protection_schema","smart_focus_minutes")+AquaticPolicy.intKeys // [BARU]
     internal fun type(k:String):Int=when{
-        k in strings||k.matches(Regex("smart_(shape|material)_[a-z_]+"))->1
+        k in strings||k.matches(Regex("smart_(shape|material|place)_[a-z_]+"))->1
         k in bools->2
         k in ints||k.matches(Regex("smart_(opacity|radius|accent)_[a-z_]+"))->3
         else->0

@@ -257,11 +257,10 @@ internal class DepthReadability{
         return maxOf(average/0.25f,worst/0.42f,(topCoverage/144f)/0.20f)
     }
 
-    private inline fun fit(original:RectF,h:Float,alphaAt:(Float,Float)->Int):RectF{
+    private inline fun fit(original:RectF,h:Float,topLimit:Float,alphaAt:(Float,Float)->Int):RectF{
         if(original.isEmpty||h<=0f)return RectF(original)
         val initial=score(original,alphaAt)
         if(initial<=1f)return RectF(original)
-        val topLimit=h*0.095f
         val minHeight=minOf(original.height(),h*0.09f)
         val candidate=RectF()
         val best=RectF(original)
@@ -293,24 +292,26 @@ internal class DepthReadability{
         return best
     }
 
-    fun fitClock(b:Bitmap,crop:RectF,original:RectF,w:Float,h:Float):RectF{
+    fun fitClock(b:Bitmap,crop:RectF,original:RectF,w:Float,h:Float,topLimit:Float=h*.095f):RectF{
         if(crop.isEmpty||original.isEmpty)return original
-        if(cachedFit(b,"",crop,original,w,h))return fitResult
+        val key="top:$topLimit"
+        if(cachedFit(b,key,crop,original,w,h))return fitResult
         val p=proxy(b)?:return original
-        val result=fit(original,h){x,y->
+        val result=fit(original,h,topLimit){x,y->
             val u=(x-crop.left)/crop.width();val v=(y-crop.top)/crop.height()
             if(u<0f||u>1f||v<0f||v>1f)0 else
                 p.alpha[(v*(edge-1)).roundToInt()*edge+(u*(edge-1)).roundToInt()]
         }
-        return saveFit(b,"",crop,original,w,h,result)
+        return saveFit(b,key,crop,original,w,h,result)
     }
 
-    fun fitManual(path:Path,key:String,crop:RectF,original:RectF,w:Float,h:Float):RectF{
+    fun fitManual(path:Path,maskKey:String,crop:RectF,original:RectF,w:Float,h:Float,topLimit:Float=h*.095f):RectF{
         if(crop.isEmpty||original.isEmpty)return original
+        val key="$maskKey:$topLimit"
         if(cachedFit(null,key,crop,original,w,h))return fitResult
         manualClip.set(0,0,w.roundToInt(),h.roundToInt())
         manualRegion.setPath(path,manualClip)
-        val result=fit(original,h){x,y->if(manualRegion.contains(x.roundToInt(),y.roundToInt()))255 else 0}
+        val result=fit(original,h,topLimit){x,y->if(manualRegion.contains(x.roundToInt(),y.roundToInt()))255 else 0}
         return saveFit(null,key,crop,original,w,h,result)
     }
 
@@ -387,9 +388,9 @@ internal class DepthReadability{
 
     // [BARU] Keep exact manual height in Standard; only choose
     // a slightly higher legal placement when the user allows auto fit.
-    fun placeClock(b:Bitmap,crop:RectF,original:RectF,w:Float,h:Float):RectF{
+    fun placeClock(b:Bitmap,crop:RectF,original:RectF,w:Float,h:Float,topLimit:Float=h*.095f):RectF{
         if(crop.isEmpty||original.isEmpty)return original
-        val key="place"
+        val key="place:$topLimit"
         if(cachedFit(b,key,crop,original,w,h))return fitResult
         val p=proxy(b)?:return original
         fun alphaAt(x:Float,y:Float):Int{
@@ -400,7 +401,7 @@ internal class DepthReadability{
         val best=RectF(original)
         var rank=score(original,::alphaAt)
         for(i in 1..8){
-            val top=maxOf(h*.095f,original.top-h*.0075f*i)
+            val top=maxOf(topLimit,original.top-h*.0075f*i)
             val candidate=RectF(original.left,top,original.right,top+original.height())
             val value=score(candidate,::alphaAt)+i*.04f
             if(value<rank){rank=value;best.set(candidate)}

@@ -108,7 +108,8 @@ internal object SmartWidgets {
     const val TALL="Vertical Capsule"
     fun shapesFor(id:String)=if(id==FIXED_PHOTO)listOf("Capsule",TALL) else shapes
     fun tall(c:Context,id:String)=id==FIXED_PHOTO&&shape(c,id)==TALL
-    fun spaceCount(c:Context)=StudioV16.widgetIds(c,selected(c)).let{ids->CompactWidgetPolicy.spaceCount(ids.size,ids.any{tall(c,it)})}
+    /** Room between the clock and the cards; widgets placed at the top or bottom need none there. */
+    fun spaceCount(c:Context,h:Float)=WidgetPlacement.middle(c,h).let{ids->CompactWidgetPolicy.spaceCount(ids.size,ids.any{tall(c,it)})}
     val materials=listOf("Soft","Deep","Frost") // [BARU] Matte surfaces, no lens effects.
     const val PHOTO_REQUEST=427
     fun selected(c:Context):List<String>{

@@ -956,6 +956,11 @@ class MainActivity : Activity() {
         val capacity=label(SmartWidgets.capacityLabel(this),14f)
         val widgetRefresh=mutableListOf<()->Unit>()
         widgetRefresh.add{capacity.text=SmartWidgets.capacityLabel(this)}
+        fun placesChanged(){tabPreview?.exampleId=null;tabPreview?.invalidate();preview.invalidate();updateWidgetTiles?.invoke()}
+        val placeTitle=local("Kedudukan semua widget","Position of all widgets")
+        val allPlaces=button(placeTitle){WidgetPlacement.choose(this,null,placeTitle){placesChanged()}}
+        widgetRefresh.add{FlowUi.row(allPlaces,placeTitle,WidgetPlacement.summary(this))}
+        label(local("Atas: di atas jam. Bawah: dekat cap jari. Setiap widget juga boleh dipilih sendiri di bawah.","Top: above the clock. Bottom: near the fingerprint. Each widget below also has its own choice."),12f)
         for(pair in SmartWidgets.catalog(this).chunked(2)){
             val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
             section.addView(FlowUi.bare(row))
@@ -974,6 +979,11 @@ class MainActivity : Activity() {
                 if(kind.id==NamedBatteryPolicy.ID)tile.addView(Button(this).apply{text=local("Nama / gaya","Name / style");textSize=12f
                     setOnClickListener{NamedBattery.configure(this@MainActivity){if(!isDestroyed){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()}}}
                 })
+                val placeButton=Button(this).apply{textSize=12f
+                    setOnClickListener{WidgetPlacement.choose(this@MainActivity,kind.id,StudioLocale.t(this@MainActivity,kind.title)){placesChanged()}}
+                }
+                tile.addView(placeButton)
+                widgetRefresh.add{placeButton.text=local("Kedudukan: ","Position: ")+WidgetPlacement.name(this,WidgetPlacement.of(this,kind.id))}
                 // [BARU] A real on/off switch rather than an Add/Remove button.
                 val apply=Switch(this).apply{textSize=12f;minHeight=dp(48);minimumHeight=dp(48);switchPadding=dp(6);setPadding(dp(6),0,dp(2),0)
                 }

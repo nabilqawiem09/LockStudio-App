@@ -37,9 +37,9 @@ internal object AquaticPolicy {
         (water-height/2f).coerceIn(top,(limit-height).coerceAtLeast(top))
 
     // Tall enough to stand in the water with its feet showing below the front edge.
-    fun fitBox(water:Float,w:Float,h:Float,characters:Int):FloatArray {
+    fun fitBox(water:Float,w:Float,h:Float,characters:Int,clockTop:Float=0f):FloatArray {
         val half=w*(if(characters>4).82f else .77f)/2f
-        val top=h*.135f
+        val top=maxOf(h*.135f,clockTop)
         val bottom=(water+h*.085f).coerceIn(top+h*.22f,h*.62f)
         return floatArrayOf(w/2f-half,top,w/2f+half,bottom)
     }
