@@ -960,6 +960,9 @@ class MainActivity : Activity() {
                 tile.addView(Button(this).apply{text=local("Gambar / crop","Image / crop");textSize=12f
                     setOnClickListener{WidgetPhotoStudio.choose(this@MainActivity,kind.id){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()}}
                 })
+                if(kind.id==NamedBatteryPolicy.ID)tile.addView(Button(this).apply{text=local("Nama / gaya","Name / style");textSize=12f
+                    setOnClickListener{NamedBattery.configure(this@MainActivity){if(!isDestroyed){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()}}}
+                })
                 // [BARU] A real on/off switch rather than an Add/Remove button.
                 val apply=Switch(this).apply{textSize=12f;minHeight=dp(48);minimumHeight=dp(48);switchPadding=dp(6);setPadding(dp(6),0,dp(2),0)
                 }

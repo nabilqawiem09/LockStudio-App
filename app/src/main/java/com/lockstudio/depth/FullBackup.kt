@@ -28,7 +28,7 @@ internal object BackupFormat {
 
     // State of this phone and this install, which must not travel with a backup.
     private val local = setOf("bank_shield_paused_by_us", "access_guard_known", "access_guard_user_off",
-        "access_guard_attempts", "boot_recovery_last_event", "wallpaper_export_pending", "widget_image_pending",
+        "access_guard_attempts", "boot_recovery_last_event", "wallpaper_export_pending", "widget_image_pending", "battery_named_asked",
         "smart_step_day", "smart_step_raw", "smart_step_observed")
 
     fun file(name: String) = single.matches(name) || profile.matches(name) || active.matches(name)

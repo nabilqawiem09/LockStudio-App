@@ -103,7 +103,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         private const val GRID_GAP=6f
         private val wideIds=setOf("glass_rect","glass_inline","signature")
         private fun gridColumns(usable:Float,density:Float)=if(usable>=280f*density)4 else if(usable>=205f*density)3 else 2
-        private fun gridWeight(c:Context,id:String)=if(id in wideIds||id in listOf("calendar","music","focus")||SmartWidgets.shape(c,id) in listOf("Capsule","Wide","Medium","Feature"))2 else 1
+        private fun gridWeight(c:Context,id:String)=if(id in wideIds||id in listOf("calendar","music","focus")||(if(id==NamedBatteryPolicy.ID)NamedBattery.wide(c) else SmartWidgets.shape(c,id) in listOf("Capsule","Wide","Medium","Feature")))2 else 1
         // [BARU] Width to height of the photo capsule, so the crop editor matches the lock screen.
         private const val TALL_RATIO=.6f
         fun photoTileAspect(c:Context,w:Float):Float {
@@ -502,6 +502,70 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         text.textAlign=if(center)Paint.Align.CENTER else Paint.Align.LEFT
         canvas.drawText(TextUtils.ellipsize(s,text,maxWidth.coerceAtLeast(0f),TextUtils.TruncateAt.END).toString(),x,y,text)
     }
+    /** Phone and connected devices under the user's own names, as rings or as a list. */
+    private fun namedBattery(canvas:Canvas,r:RectF,ink:Int,muted:Int,dark:Boolean,
+                             write:(String,Float,Float,Float,Int,Float,Boolean)->Unit){
+        val items=NamedBattery.items(c)
+        fun level(percent:Int)=when{percent<=15->if(dark)0xffb3261e.toInt() else 0xfff57373.toInt();percent<=30->if(dark)0xff9a5b00.toInt() else 0xffffbe65.toInt();else->if(dark)0xff16804c.toInt() else 0xff63dba1.toInt()}
+        val track=if(dark)0x4d15171b else 0x557f8796
+        fun value(item:NamedBattery.Item)=if(item.percent>=0)"${item.percent}%" else "—"
+        fun bolt(cx:Float,cy:Float,size:Float,color:Int){
+            p.reset();p.isAntiAlias=true;p.color=color
+            canvas.drawPath(Path().apply{
+                moveTo(cx+size*.16f,cy-size*.5f);lineTo(cx-size*.34f,cy+size*.08f);lineTo(cx-size*.03f,cy+size*.08f)
+                lineTo(cx-size*.16f,cy+size*.5f);lineTo(cx+size*.34f,cy-size*.1f);lineTo(cx+size*.03f,cy-size*.1f);close()
+            },p)
+        }
+        if(NamedBattery.list(c)){
+            val pad=dp(14f);val left=r.left+pad;val right=r.right-pad
+            val percentWidth=dp(34f)
+            // One device has room for its bar below; several share the height, one line each.
+            if(items.size==1){
+                val item=items[0];val size=min(14f,r.height()/dp(1f)*.25f)
+                val shift=if(item.charging)dp(size)*.95f else 0f
+                write(item.name,left,r.top+r.height()*.42f,size,ink,right-left-percentWidth-dp(6f)-shift,false)
+                write(value(item),right-percentWidth/2f,r.top+r.height()*.42f,size,ink,percentWidth,true)
+                if(item.charging)bolt(right-percentWidth-shift*.55f,r.top+r.height()*.42f-dp(size)*.35f,dp(size)*.85f,level(100))
+                bar(canvas,left,right,r.top+r.height()*.68f,min(dp(6f),r.height()*.11f),item.percent,level(item.percent),track)
+                return
+            }
+            val inset=r.height()*.08f;val line=(r.height()-inset*2)/items.size
+            val size=min(12f,line/dp(1f)*.62f)
+            val nameWidth=(right-left)*.42f
+            for((i,item) in items.withIndex()){
+                val cy=r.top+inset+line*(i+.5f);val base=cy+dp(size)*.36f
+                write(item.name,left,base,size,ink,nameWidth-dp(6f),false)
+                write(value(item),right-percentWidth/2f+dp(3f),base,size,ink,percentWidth,true)
+                val end=right-percentWidth-(if(items.any{it.charging})dp(10f) else dp(2f))
+                bar(canvas,left+nameWidth,end,cy,min(dp(5f),line*.3f),item.percent,level(item.percent),track)
+                if(item.charging)bolt(end+dp(6f),cy,dp(size)*.8f,level(100))
+            }
+            return
+        }
+        val cell=r.width()/items.size
+        for((i,item) in items.withIndex()){
+            val cx=r.left+cell*(i+.5f);val cy=r.top+r.height()*.40f
+            val rad=min(cell*.32f,r.height()*.31f).coerceAtLeast(1f)
+            p.reset();p.isAntiAlias=true;p.style=Paint.Style.STROKE;p.strokeCap=Paint.Cap.ROUND;p.strokeWidth=min(dp(3f),rad*.2f);p.color=track
+            canvas.drawCircle(cx,cy,rad,p)
+            if(item.percent>0){
+                p.color=level(item.percent)
+                canvas.drawArc(RectF(cx-rad,cy-rad,cx+rad,cy+rad),-90f,3.6f*item.percent,false,p)
+            }
+            val size=min(12f,rad/dp(1f)*.68f)
+            write(value(item),cx,cy+dp(size)*.36f,size,ink,rad*1.7f,true)
+            if(item.charging)bolt(cx,cy+rad*.68f,rad*.42f,level(100))
+            write(item.name,cx,r.top+r.height()*.93f,min(10f,r.height()/dp(1f)*.2f),muted,cell-dp(6f),true)
+        }
+    }
+    private fun bar(canvas:Canvas,left:Float,right:Float,cy:Float,height:Float,percent:Int,color:Int,track:Int){
+        if(right<=left)return
+        val box=RectF(left,cy-height/2f,right,cy+height/2f)
+        p.reset();p.isAntiAlias=true;p.color=track;canvas.drawRoundRect(box,height/2f,height/2f,p)
+        if(percent<=0)return
+        box.right=left+max(height,(right-left)*percent.coerceAtMost(100)/100f)
+        p.color=color;canvas.drawRoundRect(box,height/2f,height/2f,p)
+    }
     // [BARU] Small iOS-inspired cards with real values and differentiated symbols.
     private fun compactRow(canvas:Canvas,w:Float,h:Float,top:Float,limit:Float,bg:Bitmap?,ids:List<String>,
                            sample:Boolean,interactive:Boolean,paged:Boolean,materialOverride:String?,shapeOverride:String?):Float {
@@ -519,7 +583,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val gap=dp(if(orbit)10f else 8f)
         val available=w-dp(if(orbit)40f else 32f)-gap*(ids.size-1)
         // [BARU] Compact iOS-style row: circular battery/weather, wider calendar/date.
-        val weights=ids.map{if((shapeOverride?:SmartWidgets.shape(c,it)) in listOf("Capsule","Wide","Medium","Feature"))1.8f else 1f} // [BARU]
+        val weights=ids.map{if(it==NamedBatteryPolicy.ID)(if(NamedBattery.wide(c))2.4f else 1f) else if((shapeOverride?:SmartWidgets.shape(c,it)) in listOf("Capsule","Wide","Medium","Feature"))1.8f else 1f} // [BARU]
         val unit=min(dp(if(ids.size==1)90f else 68f),available/weights.sum())
         if(unit<dp(36f))return 0f
         val total=unit*weights.sum()+gap*(ids.size-1)
@@ -533,12 +597,13 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             val info=if(masked||id=="calendar"&&!sample)SmartWidgets.info(c,id) else if(sample&&id!="photo")StudioExampleData.info(c,id) else if(missing!=null&&id!="photo")SmartWidgets.Info(SmartWidgets.kinds.firstOrNull{it.id==id}?.title?:id,"—",missing) else if(old!=null&&now-old.first<1000L)old.second else SmartWidgets.info(c,id).also{compactCache[id]=now to it}
             val material=materialOverride?:SmartWidgets.material(c,id)
             val shape=shapeOverride?:SmartWidgets.shape(c,id)
-            val circle=shape=="Circle"
+            val named=id==NamedBatteryPolicy.ID
+            val circle=shape=="Circle"&&!named
             val cardW=if(shape==SmartWidgets.TALL)min(cell,height*TALL_RATIO) else if(circle)min(cell,height) else if(shape=="Square")min(cell,dp(78f)) else cell
             val center=slotLeft+cell/2
             slotLeft+=cell+gap
             val r=RectF(center-cardW/2,top,center+cardW/2,top+height)
-            val radius=if(circle)min(r.width(),r.height())/2f else if(shape=="Capsule"||shape==SmartWidgets.TALL)min(height,cardW)/2f else dp(prefs.getInt("smart_radius_$id",if(orbit)14 else 18).coerceIn(12,22).toFloat())
+            val radius=if(circle)min(r.width(),r.height())/2f else if(shape=="Capsule"||shape==SmartWidgets.TALL||named&&shape=="Circle")min(height,cardW)/2f else dp(prefs.getInt("smart_radius_$id",if(orbit)14 else 18).coerceIn(12,22).toFloat())
             val photoBackground=WidgetPhotoStudio.has(c,id)&&!StudioV16.hidePersonalWidgets(c)
             val ink=if(photoBackground)Color.WHITE else baseInk
             val muted=if(photoBackground)0xffe4eaf0.toInt() else baseMuted
@@ -570,7 +635,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             // [BARU] Use only the already selected wallpaper when no separate photo was imported.
             val custom=WidgetPhotoStudio.draw(c,canvas,id,r,radius) // [BARU]
             val photoArt=info.art?:if(id=="photo")bg else null
-            if(custom&&WidgetPhotoStudio.photoOnly(id)){ /* Image fills the entire capsule. */ }else if(id=="photo"&&photoArt!=null&&!photoArt.isRecycled){
+            if(named&&info.progress>=0f)namedBattery(canvas,r,ink,muted,false){s,x,y,size,color,room,center->label(canvas,s,x,y,size,color,room,center)}
+            else if(custom&&WidgetPhotoStudio.photoOnly(id)){ /* Image fills the entire capsule. */ }else if(id=="photo"&&photoArt!=null&&!photoArt.isRecycled){
                 val b=photoArt;val scale=max(r.width()/b.width,r.height()/b.height)
                 val bw=b.width*scale;val bh=b.height*scale
                 p.reset();p.isAntiAlias=true;p.isFilterBitmap=true
@@ -699,7 +765,9 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 val span=if(full||personalRow)1 else weight(id)
                 val slot=innerRow*span/units
                 val shape=SmartWidgets.shape(c,id)
-                val tileW=if(id in personalIds||id in listOf("calendar","music","focus")||bare&&!WidgetPhotoStudio.photoOnly(id))slot else if(shape=="Circle"||shape=="Square")min(slot,rowHeight) else slot
+                val named=id==NamedBatteryPolicy.ID
+                // A lone ring keeps a small tile even when the slot has room for more devices.
+                val tileW=if(named)(if(bare||NamedBattery.list(c)||NamedBattery.items(c).size>1)slot else min(slot,rowHeight*1.25f)) else if(id in personalIds||id in listOf("calendar","music","focus")||bare&&!WidgetPhotoStudio.photoOnly(id))slot else if(shape=="Circle"||shape=="Square")min(slot,rowHeight) else slot
                 val r=RectF(left+(slot-tileW)/2,y,left+(slot+tileW)/2,y+rowHeight)
                 left+=slot+gap
                 val masked=StudioV16.maskWidget(c,id)
@@ -727,6 +795,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                     word(if(id=="calendar")data.title else StudioLocale.t(c,data.title),cx,r.top+rowHeight*0.30f,10f,accent,inner)
                     word(if(id=="calendar")data.value else data.detail,cx,r.top+rowHeight*0.65f,12f,ink,inner)
                     if(id=="calendar")word(data.detail,cx,r.top+rowHeight*0.94f,10f,muted,inner)
+                }else if(named&&data.progress>=0f){
+                    namedBattery(canvas,r,ink,muted,darkInk){s,x,y,size,color,room,center->word(s,x,y,size,color,room,center)}
                 }else if(rowHeight<dp(38f)){
                     word(data.title,cx,r.top+rowHeight*0.37f,10f,accent,inner)
                     word(if(id=="calendar")data.detail else data.value,cx,r.top+rowHeight*0.85f,11f,ink,inner)
