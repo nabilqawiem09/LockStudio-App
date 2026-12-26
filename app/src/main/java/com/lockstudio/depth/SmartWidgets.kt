@@ -283,7 +283,26 @@ internal object SmartWidgets {
     class MediaFrame(val controller:MediaController){
         val sessionToken get()=controller.sessionToken
         val packageName get()=controller.packageName
-        val playbackState by lazy(LazyThreadSafetyMode.NONE){controller.playbackState}
+        /** The session's own report; [playbackState] is what the player shows. */
+        val reported by lazy(LazyThreadSafetyMode.NONE){controller.playbackState}
+        private var shown:Pair<Int,PlaybackState>?=null
+        fun show(state:Int){
+            val real=reported?:return
+            if(state==real.state)shown=null
+            else if(shown?.first!=state)shown=state to standIn(real,state)
+        }
+        val playbackState get()=shown?.second?:reported
+        private fun standIn(real:PlaybackState,state:Int):PlaybackState {
+            val now=SystemClock.elapsedRealtime()
+            val moving=real.state==PlaybackState.STATE_PLAYING&&real.lastPositionUpdateTime in 1L until now
+            val position=if(moving&&real.position>=0L)real.position+((now-real.lastPositionUpdateTime)*real.playbackSpeed).toLong() else real.position
+            val toggle=PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE
+            return PlaybackState.Builder(real).setState(state,position,0f,now)
+                .setActions(if(real.actions and toggle!=0L)real.actions or toggle else real.actions).build()
+        }
+        /** Whether the app offers to skip; a player at the end of its queue often does not. */
+        val canNext by lazy(LazyThreadSafetyMode.NONE){offersSkip(this,true)}
+        val canPrevious by lazy(LazyThreadSafetyMode.NONE){offersSkip(this,false)}
         val metadata by lazy(LazyThreadSafetyMode.NONE){runCatching{controller.metadata}.getOrNull()}
     }
     // [BARU] Shared metadata resolution for both music surfaces.
@@ -298,7 +317,8 @@ internal object SmartWidgets {
         val art=md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)?:md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)?:md?.getBitmap(MediaMetadata.METADATA_KEY_ART)?:md?.description?.iconBitmap?:fallback?.art
         return Track(title.take(90),artist.take(60),art)
     }
-    fun media(c:Context,pausedToken:android.media.session.MediaSession.Token?=null):MediaFrame? {
+    /** The playing session, or else the first one that is [retained] although it is not playing. */
+    fun media(c:Context,retained:(MediaFrame)->Boolean={false}):MediaFrame? {
         if(!DepthStore.prefs(c).getBoolean("smart_music_allowed",false))return null
         // [BARU] The system permission is authoritative; a reconnecting listener must not hide an active session.
         val listener=c.getSystemService(android.app.NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(c,LockNotificationService::class.java))
@@ -308,40 +328,63 @@ internal object SmartWidgets {
             // [BARU] Select a visible player before reading metadata or routing controls.
             val prefs=DepthStore.prefs(c)
             LockAppPrivacy.player(all.map{MediaFrame(it)},LockAppPrivacy.hidden(prefs),prefs.getString("smart_media_package",""),
-                {it.packageName},{it.playbackState?.state?:PlaybackState.STATE_NONE},
-                {pausedToken!=null&&it.sessionToken==pausedToken})
+                {it.packageName},{when{
+                    it.reported?.state==PlaybackState.STATE_PLAYING->PlaybackState.STATE_PLAYING
+                    retained(it)->PlaybackState.STATE_PAUSED
+                    else->PlaybackState.STATE_NONE
+                }},{true})
         }catch(_:Exception){null}
     }
     // [BARU] Seek only when the original active session advertises support.
     fun seek(c:Context,fraction:Float,token:android.media.session.MediaSession.Token){
         // [BARU] Resolve once and send to that same controller even if another app starts.
-        val m=media(c,token)?:return
+        val m=media(c){it.sessionToken==token}?:return
         val state=m.playbackState?:return
         val duration=m.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?:return
         val target=NowBarPolicy.seekTarget(m.sessionToken==token,
             state.actions and PlaybackState.ACTION_SEEK_TO!=0L,duration,fraction)?:return
         runCatching{m.controller.transportControls.seekTo(target)}
     }
+    private fun customSkip(state:PlaybackState?,forward:Boolean)=state?.customActions?.firstOrNull{
+        SkipWords.matches(it.action,forward)||SkipWords.matches(it.name?.toString(),forward)}
+    private fun offersSkip(m:MediaFrame,forward:Boolean):Boolean {
+        val state=m.reported?:return false
+        return state.actions and (if(forward)PlaybackState.ACTION_SKIP_TO_NEXT else PlaybackState.ACTION_SKIP_TO_PREVIOUS)!=0L||
+            customSkip(state,forward)!=null||LockNotificationService.mediaSkip(m.packageName,forward)!=null
+    }
+    /** The standard command, else the app's own button, else the standard command anyway: some apps obey it unannounced. */
+    private fun skip(m:MediaFrame,forward:Boolean){
+        val state=m.reported
+        val controls=m.controller.transportControls
+        val standard=if(forward)PlaybackState.ACTION_SKIP_TO_NEXT else PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        if(state==null||state.actions and standard==0L){
+            customSkip(state,forward)?.let{controls.sendCustomAction(it,null);return}
+            LockNotificationService.mediaSkip(m.packageName,forward)?.let{if(runCatching{it.send()}.isSuccess)return}
+        }
+        if(forward)controls.skipToNext() else controls.skipToPrevious()
+    }
     // [BARU] Send controls only to the exact displayed, still-authorized media session.
-    fun mediaAction(c:Context,action:String,token:android.media.session.MediaSession.Token?=null,displayed:Int?=null):Boolean{
-        val m=media(c,token)?:return false
-        if(token!=null&&m.sessionToken!=token)return false
-        val state=m.playbackState?:return false
-        fun supports(mask:Long)=state.actions and mask!=0L
+    // [displayed] is the state on screen: a Pause button only ever pauses, a Play button only ever plays.
+    fun mediaAction(c:Context,action:String,token:android.media.session.MediaSession.Token,displayed:Int?=null):Boolean{
+        val m=media(c){it.sessionToken==token}?:return false
+        if(m.sessionToken!=token)return false
+        val state=m.reported?:return false
+        val controls=m.controller.transportControls
         return try{when(action){
-            "prev"->if(supports(PlaybackState.ACTION_SKIP_TO_PREVIOUS)){m.controller.transportControls.skipToPrevious();true}else false
-            "next"->if(supports(PlaybackState.ACTION_SKIP_TO_NEXT)){m.controller.transportControls.skipToNext();true}else false
+            "prev"->{skip(m,false);true}
+            "next"->{skip(m,true);true}
             "play"->{
-                if(!NowBarPolicy.canToggle(displayed,state.state))return false // [BARU]
-                val playing=state.state==PlaybackState.STATE_PLAYING
-                val direct=if(playing)PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
-                if(supports(direct)){if(playing)m.controller.transportControls.pause() else m.controller.transportControls.play();true}
-                else if(supports(PlaybackState.ACTION_PLAY_PAUSE)){
+                val pause=displayed==PlaybackState.STATE_PLAYING
+                if(!pause&&displayed!=PlaybackState.STATE_PAUSED)return false
+                val direct=state.actions and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE)!=0L
+                if(pause&&state.state==PlaybackState.STATE_PAUSED)true // Already paused elsewhere.
+                else if(!direct&&state.actions and PlaybackState.ACTION_PLAY_PAUSE==0L)false
+                else if(!direct&&NowBarPolicy.canToggle(displayed,state.state)){
                     val key=android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                     val down=m.controller.dispatchMediaButtonEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,key))
                     val up=m.controller.dispatchMediaButtonEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,key))
                     down||up
-                }else false
+                }else{if(pause)controls.pause() else controls.play();true}
             }
             else->false
         }}catch(_:Exception){false}

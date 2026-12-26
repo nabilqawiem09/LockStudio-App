@@ -48,8 +48,8 @@ android {
         // [BARU] Auto Fit/widget parity update remains compatible with stable signing.
         // [BARU] Conversation tap-to-expand and inbox notification reading.
         // [BARU] Single-source Now Bar parity for live and preview rendering.
-        versionCode = 189 // [BARU]
-        versionName = "16.0.35-beta1" // [BARU] Undo and Reset in the live editor, centred clock.
+        versionCode = 190 // [BARU]
+        versionName = "16.0.36-beta1" // [BARU] Album picture and skip buttons in every player, instant pause, larger Now Bar.
     }
     // [BARU] Optional owner-managed stable signing credentials from Actions secrets.
     // Never store a private signing key in repository source or APK.

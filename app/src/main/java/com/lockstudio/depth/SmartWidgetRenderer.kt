@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.*
+import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.text.TextPaint
@@ -108,8 +109,6 @@ internal object NotificationLooks {
 internal class SmartWidgetRenderer(private val c:Context,private val surface:PremiumCardMaterial){
     companion object {
         private const val PLAYER_RADIUS=22f
-        /** Height of the opened player with its page row. */
-        const val PLAYER_DP=180f
         private const val ROW_DP=60f
         private const val GRID_GAP=6f
         private val wideIds=setOf("glass_rect","glass_inline","signature")
@@ -174,8 +173,12 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         p.reset();p.isAntiAlias=true
         if(barGlass)return
         p.color=barFill(usual)
-        canvas.drawRoundRect(capsule,dp(24f),dp(24f),p)
+        canvas.drawRoundRect(capsule,capsule.height()/2f,capsule.height()/2f,p)
     }
+    /** The contents grow with the capsule; a low one keeps them at their usual size. */
+    private fun bp(v:Float)=dp(v)*(capsule.height()/dp(48f)).coerceIn(1f,1.2f)
+    private fun barLabel(canvas:Canvas,s:String,x:Float,y:Float,size:Float,color:Int,maxWidth:Float,center:Boolean=false)=
+        label(canvas,s,x,y,bp(size)/dp(1f),color,maxWidth,center)
     private var barGlass=false
     private var barPicture:Bitmap?=null
     private var barScreenW=0f
@@ -185,47 +188,47 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     // [BARU] Keep the center label independent of the play/pause touch target.
     private fun drawPlayer(canvas:Canvas,title:String,playing:Boolean,canToggle:Boolean,live:Boolean,progress:Float?=null,artist:String="",art:Bitmap?=null){ // [BARU] Real progress in the compact player.
         val cy=capsule.centerY()
-        val end=capsule.right-if(canToggle)dp(48f) else dp(12f)
+        val end=capsule.right-if(canToggle)bp(48f) else bp(12f)
         barSurface(canvas,0xf01a202c.toInt())
         val accent=barTint(0xffa5d4ff.toInt())
         p.color=accent
         // [BARU] Actual cover art in the compact Now Bar.
         if(art!=null&&!art.isRecycled){
-            val rect=RectF(capsule.left+dp(7f),cy-dp(15f),capsule.left+dp(37f),cy+dp(15f))
+            val rect=RectF(capsule.left+bp(7f),cy-bp(15f),capsule.left+bp(37f),cy+bp(15f))
             canvas.save()
-            canvas.clipPath(Path().apply{addRoundRect(rect,dp(7f),dp(7f),Path.Direction.CW)})
+            canvas.clipPath(Path().apply{addRoundRect(rect,bp(7f),bp(7f),Path.Direction.CW)})
             p.isFilterBitmap=true
             canvas.drawBitmap(art,null,rect,p)
             canvas.restore()
         }else for(i in 0..3){
-            val x=capsule.left+dp(15f+i*4f)
-            val half=dp(if(!playing)2f else when(i){1->9f;2->6f;else->4f})
-            canvas.drawRoundRect(x,cy-half,x+dp(2.5f),cy+half,dp(1f),dp(1f),p)
+            val x=capsule.left+bp(15f+i*4f)
+            val half=bp(if(!playing)2f else when(i){1->9f;2->6f;else->4f})
+            canvas.drawRoundRect(x,cy-half,x+bp(2.5f),cy+half,bp(1f),bp(1f),p)
         }
-        val start=capsule.left+dp(if(art!=null)43f else 38f)
-        label(canvas,title,start,cy+dp(if(artist.isNotBlank()) -5f else if(progress!=null)1f else 5f),14f,barInk(),end-start)
-        if(artist.isNotBlank())label(canvas,artist,start,cy+dp(7f),10f,barDetail(accent),end-start) // [BARU] Real artist subtitle.
+        val start=capsule.left+bp(if(art!=null)43f else 38f)
+        barLabel(canvas,title,start,cy+bp(if(artist.isNotBlank()) -5f else if(progress!=null)1f else 5f),14f,barInk(),end-start)
+        if(artist.isNotBlank())barLabel(canvas,artist,start,cy+bp(7f),10f,barDetail(accent),end-start) // [BARU] Real artist subtitle.
         // [BARU] Progress appears only if the session supplies position and duration.
-        if(progress!=null&&end-start>dp(12f)){
-            val y=cy+dp(if(artist.isNotBlank()) 13f else 9f);val right=end-dp(5f)
+        if(progress!=null&&end-start>bp(12f)){
+            val y=cy+bp(if(artist.isNotBlank()) 13f else 9f);val right=end-bp(5f)
             p.color=barTrack(0xff394b60.toInt())
-            canvas.drawRoundRect(start,y,right,y+dp(2f),dp(1f),dp(1f),p)
+            canvas.drawRoundRect(start,y,right,y+bp(2f),bp(1f),bp(1f),p)
             p.color=accent
-            canvas.drawRoundRect(start,y,start+(right-start)*progress,y+dp(2f),dp(1f),dp(1f),p)
+            canvas.drawRoundRect(start,y,start+(right-start)*progress,y+bp(2f),bp(1f),bp(1f),p)
         }
         p.color=accent
         if(live)hits.add(RectF(capsule.left,capsule.top,end,capsule.bottom) to "now_expand")
         if(!canToggle)return
-        val x=capsule.right-dp(24f)
-        canvas.drawCircle(x,cy,dp(17f),p)
+        val x=capsule.right-bp(24f)
+        canvas.drawCircle(x,cy,bp(17f),p)
         p.color=WallpaperPalette.now?.card?:0xff102036.toInt()
         if(playing){
-            for(i in -1..1 step 2)canvas.drawRoundRect(x+dp(i*4f-1.6f),cy-dp(6f),x+dp(i*4f+1.6f),cy+dp(6f),dp(1f),dp(1f),p)
+            for(i in -1..1 step 2)canvas.drawRoundRect(x+bp(i*4f-1.6f),cy-bp(6f),x+bp(i*4f+1.6f),cy+bp(6f),bp(1f),bp(1f),p)
         }else{
             playPath.rewind()
-            playPath.moveTo(x-dp(4f),cy-dp(7f))
-            playPath.lineTo(x+dp(7f),cy)
-            playPath.lineTo(x-dp(4f),cy+dp(7f))
+            playPath.moveTo(x-bp(4f),cy-bp(7f))
+            playPath.lineTo(x+bp(7f),cy)
+            playPath.lineTo(x-bp(4f),cy+bp(7f))
             playPath.close()
             canvas.drawPath(playPath,p)
         }
@@ -290,16 +293,16 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val tint=barTint(item.color)
         barSurface(canvas,0xef1b222b.toInt())
         p.color=tint
-        if(item.glyph.isNotBlank()&&item.glyph!="•")label(canvas,item.glyph,capsule.left+dp(19f),capsule.centerY()+dp(7f),23f,tint,dp(32f),true)
-        else canvas.drawCircle(capsule.left+dp(18f),capsule.centerY(),dp(5f),p)
-        val x=capsule.left+dp(if(item.id=="navigation")36f else 30f);val width=(capsule.right-x-dp(if(item.id in listOf("focus","countdown"))48f else 20f)).coerceAtLeast(dp(20f))
-        label(canvas,item.title,x,capsule.centerY()-dp(2f),12f,barInk(),width)
-        label(canvas,item.detail,x,capsule.centerY()+dp(13f),11f,barDetail(tint),width)
-        if(barCount>1&&item.id !in listOf("focus","countdown"))label(canvas,"›",capsule.right-dp(13f),capsule.centerY()+dp(5f),17f,barInk(),dp(20f),true)
+        if(item.glyph.isNotBlank()&&item.glyph!="•")barLabel(canvas,item.glyph,capsule.left+bp(19f),capsule.centerY()+bp(7f),23f,tint,bp(32f),true)
+        else canvas.drawCircle(capsule.left+bp(18f),capsule.centerY(),bp(5f),p)
+        val x=capsule.left+bp(if(item.id=="navigation")36f else 30f);val width=(capsule.right-x-bp(if(item.id in listOf("focus","countdown"))48f else 20f)).coerceAtLeast(bp(20f))
+        barLabel(canvas,item.title,x,capsule.centerY()-bp(2f),12f,barInk(),width)
+        barLabel(canvas,item.detail,x,capsule.centerY()+bp(13f),11f,barDetail(tint),width)
+        if(barCount>1&&item.id !in listOf("focus","countdown"))barLabel(canvas,"›",capsule.right-bp(13f),capsule.centerY()+bp(5f),17f,barInk(),bp(20f),true)
         if(live&&item.id in listOf("focus","countdown")){
-            val action=RectF(capsule.right-dp(44f),capsule.top,capsule.right,capsule.bottom)
-            p.color=barTrack(0x33ffffff);canvas.drawCircle(action.centerX(),action.centerY(),dp(15f),p)
-            label(canvas,if(item.id=="focus")"Ⅱ" else "■",action.centerX(),action.centerY()+dp(5f),14f,barInk(),action.width(),true)
+            val action=RectF(capsule.right-bp(44f),capsule.top,capsule.right,capsule.bottom)
+            p.color=barTrack(0x33ffffff);canvas.drawCircle(action.centerX(),action.centerY(),bp(15f),p)
+            barLabel(canvas,if(item.id=="focus")"Ⅱ" else "■",action.centerX(),action.centerY()+bp(5f),14f,barInk(),action.width(),true)
             hits.add(action to if(item.id=="focus")"focus_start" else "countdown_stop")
         }
         if(live&&barCount>1)hits.add(RectF(capsule) to "now_cycle")
@@ -350,13 +353,13 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val ink=barTint(0xff9cf5bb.toInt())
         val status=if(percent==100){if(StudioLocale.ms(c))"Penuh" else "Full"}
             else if(StudioLocale.ms(c))"Mengecas" else "Charging"
-        label(canvas,"$status  $percent%",cx,cy+dp(1f),14f,if(barGlass)barInk() else ink,capsule.width()-dp(20f),true)
-        val left=capsule.left+dp(22f)
-        val width=capsule.width()-dp(44f)
+        barLabel(canvas,"$status  $percent%",cx,cy+bp(1f),14f,if(barGlass)barInk() else ink,capsule.width()-bp(20f),true)
+        val left=capsule.left+bp(22f)
+        val width=capsule.width()-bp(44f)
         p.color=barTrack(0xff425b4c.toInt())
-        canvas.drawRoundRect(left,cy+dp(9f),left+width,cy+dp(12f),dp(2f),dp(2f),p)
+        canvas.drawRoundRect(left,cy+bp(9f),left+width,cy+bp(12f),bp(2f),bp(2f),p)
         p.color=ink
-        canvas.drawRoundRect(left,cy+dp(9f),left+width*progress*percent/100f,cy+dp(12f),dp(2f),dp(2f),p)
+        canvas.drawRoundRect(left,cy+bp(9f),left+width*progress*percent/100f,cy+bp(12f),bp(2f),bp(2f),p)
         return true
     }
     // [BARU] Pause via this widget retains only that session for 30 seconds.
@@ -389,12 +392,38 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             mediaHidden=hidden.toSet();mediaPreferred=preferred
             pausedToken=null;pauseUntil=0L;invalidateMediaQuery()
         }
-        if(!NowBarPolicy.shouldRefresh(mediaQueryAt,now,750L))return mediaQuery
+        if(!NowBarPolicy.shouldRefresh(mediaQueryAt,now,750L))return mediaQuery?.also{follow(it,now)}
         mediaQueryAt=now
-        val m=SmartWidgets.media(c,pausedToken)
+        val m=SmartWidgets.media(c){frame->
+            val state=frame.reported?.state?:PlaybackState.STATE_NONE
+            frame.sessionToken==pausedToken&&state==PlaybackState.STATE_PAUSED||echo.holds(frame.sessionToken,now)||
+                mediaVisible&&frame.sessionToken==lastMediaToken&&PlaybackEcho.inTransit(state)
+        }
         if(m==null||m.sessionToken!=pausedToken){pausedToken=null;pauseUntil=0L}
         mediaQuery=m
-        return m
+        watch(m?.controller)
+        return m?.also{follow(it,now)}
+    }
+    private val echo=PlaybackEcho<android.media.session.MediaSession.Token>()
+    private fun follow(m:SmartWidgets.MediaFrame,now:Long){m.reported?.let{m.show(echo.shown(m.sessionToken,it.state,now))}}
+    /** Called when the music app changes something, so the screen need not wait for its next regular frame. */
+    var onMediaChange:(()->Unit)?=null
+    private var watched:MediaController?=null
+    private val watcher=object:MediaController.Callback(){
+        override fun onPlaybackStateChanged(state:PlaybackState?){
+            watched?.let{echo.reported(it.sessionToken,state?.state)}
+            val old=mediaQuery?.reported
+            mediaChanged(old==null||old.state!=state?.state||old.actions!=state.actions)
+        }
+        override fun onMetadataChanged(metadata:android.media.MediaMetadata?)=mediaChanged(true)
+        override fun onSessionDestroyed(){echo.clear();watch(null);mediaChanged(true)}
+    }
+    private fun mediaChanged(redraw:Boolean){invalidateMediaQuery();lastInfoAt=0L;if(redraw)onMediaChange?.invoke()}
+    private fun watch(controller:MediaController?){
+        if(controller?.sessionToken==watched?.sessionToken)return
+        watched?.let{old->runCatching{old.unregisterCallback(watcher)}}
+        watched=controller
+        controller?.let{new->runCatching{new.registerCallback(watcher,android.os.Handler(android.os.Looper.getMainLooper()))}}
     }
     private val swipeRect=RectF()
     private val seekRect=RectF()
@@ -499,7 +528,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         }
         return albumTint
     }
-    fun stop(){expandedPlayer=false;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumTint=0} // [BARU] Drop wallpaper and album references on detach.
+    fun stop(){expandedPlayer=false;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;echo.clear();watch(null);invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumTint=0} // [BARU] Drop wallpaper and album references on detach.
     fun clear(){compactPlayer=false;statusBarVisible=false;barCount=0;barArea.setEmpty();hits.clear();swipeRect.setEmpty();seekRect.setEmpty();drawnMedia=null}
     fun hit(x:Float,y:Float)=hits.firstOrNull{it.first.contains(x,y)}?.second
     fun action(x:Float,y:Float){
@@ -510,15 +539,23 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             "widget_next"->swipe(1)
             "widget_prev"->swipe(-1)
             // [BARU] Bind controls to the displayed session rather than an unrelated player.
-            "media_prev"->drawnMedia?.let{SmartWidgets.mediaAction(c,"prev",it.sessionToken)}
+            "media_prev","media_next"->drawnMedia?.let{m->
+                val now=SystemClock.elapsedRealtime()
+                if(SmartWidgets.mediaAction(c,key.removePrefix("media_"),m.sessionToken)){
+                    m.playbackState?.let{echo.skip(m.sessionToken,it.state,now)}
+                    if(pausedToken!=null)pauseUntil=now+StudioV16.pauseRetention(c)
+                }
+            }
             "media_play"->drawnMedia?.let{m->
                 val playing=m.playbackState?.state==PlaybackState.STATE_PLAYING
                 if(SmartWidgets.mediaAction(c,"play",m.sessionToken,m.playbackState?.state)){
-                    if(playing&&StudioV16.pauseRetention(c)>0L){pausedToken=m.sessionToken;pauseUntil=SystemClock.elapsedRealtime()+StudioV16.pauseRetention(c)} // [BARU] User-selected retention.
+                    val now=SystemClock.elapsedRealtime()
+                    echo.toggle(m.sessionToken,if(playing)PlaybackState.STATE_PAUSED else PlaybackState.STATE_PLAYING,now)
+                    // [BARU] User-selected retention. It also covers a player that does not start after Play.
+                    if(StudioV16.pauseRetention(c)>0L){pausedToken=m.sessionToken;pauseUntil=now+StudioV16.pauseRetention(c)}
                     else{pausedToken=null;pauseUntil=0L}
                 }
             }
-            "media_next"->drawnMedia?.let{SmartWidgets.mediaAction(c,"next",it.sessionToken)}
             "media_seek"->drawnMedia?.let{m->
                 SmartWidgets.seek(c,((x-seekRect.left)/seekRect.width().coerceAtLeast(1f)).coerceIn(0f,1f),m.sessionToken)
             }
@@ -552,6 +589,36 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         canvas.drawPath(playPath,p)
         if(key!="media_play")canvas.drawRoundRect(cx+half*.72f,cy-half,cx+half*1.02f,cy+half,round,round,p)
         canvas.restoreToCount(saved)
+    }
+    /** The album picture, or a note on a faint tile when the app gives none. */
+    private fun cover(canvas:Canvas,area:RectF,radius:Float,image:Bitmap?,ink:Int){
+        p.reset();p.isAntiAlias=true;p.isFilterBitmap=true
+        if(image==null||image.isRecycled){
+            p.color=ink and 0xffffff or 0x33000000
+            canvas.drawRoundRect(area,radius,radius,p)
+            label(canvas,"♪",area.centerX(),area.centerY()+area.height()*.14f,area.height()/dp(1f)*.44f,ink,area.width(),true)
+            return
+        }
+        val scale=max(area.width()/image.width,area.height()/image.height)
+        val iw=image.width*scale;val ih=image.height*scale
+        val saved=canvas.save()
+        canvas.clipPath(Path().apply{addRoundRect(area,radius,radius,Path.Direction.CW)})
+        canvas.drawBitmap(image,null,RectF(area.centerX()-iw/2,area.centerY()-ih/2,area.centerX()+iw/2,area.centerY()+ih/2),p)
+        canvas.restoreToCount(saved)
+    }
+    /** Previous, play or pause, and next. Skips that the app does not offer are faint, but still tried on a tap. */
+    private fun mediaButtons(canvas:Canvas,m:SmartWidgets.MediaFrame?,sample:Boolean,interactive:Boolean,ink:Int,half:Float,place:(Int)->RectF){
+        val state=m?.playbackState
+        if(state==null&&!sample)return
+        val playing=state?.state==PlaybackState.STATE_PLAYING
+        for((i,key) in listOf("media_prev","media_play","media_next").withIndex()){
+            val offered=sample||when(key){"media_prev"->m?.canPrevious==true;"media_next"->m?.canNext==true
+                else->(state?.actions?:0L) and (PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE)!=0L}
+            if(!offered&&key=="media_play")continue
+            val box=place(i)
+            transport(canvas,key,playing,box.centerX(),box.centerY(),half*(if(i==1)1.25f else 1f),if(offered)ink else ink and 0xffffff or 0x66000000)
+            if(interactive)hits.add(box to key)
+        }
     }
     /** Phone and connected devices under the user's own names, as rings or as a list. */
     private fun namedBattery(canvas:Canvas,r:RectF,ink:Int,muted:Int,dark:Boolean,
@@ -859,21 +926,22 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                     word(data.title,cx,r.top+rowHeight*0.33f,10f,accent,inner)
                     word(data.detail,cx,r.top+rowHeight*0.74f,10f,ink,inner)
                 }else if(id=="music"||id=="focus"){
+                    val music=id=="music"
                     val state=controller?.playbackState
-                    val playing=state?.state==PlaybackState.STATE_PLAYING
-                    val cmds=if(id=="focus")listOf("focus_start" to if(prefs.getLong("smart_focus_end",0L)>System.currentTimeMillis())"Ⅱ" else "▶","focus_reset" to "↺") else buildList {
-                        if(sample||state!=null&&state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS!=0L)add("media_prev" to "‹")
-                        if(sample||state!=null&&state.actions and (if(playing)PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE)!=0L)add("media_play" to if(playing)"Ⅱ" else "▶")
-                        if(sample||state!=null&&state.actions and PlaybackState.ACTION_SKIP_TO_NEXT!=0L)add("media_next" to "›")
-                    }
-                    if(id=="music"&&interactive&&!sample)drawnMedia=controller
-                    val control=min(dp(44f),r.width()*0.16f)
-                    val controls=control*cmds.size
-                    val x=r.left+dp(5f)
-                    val tw=(r.width()-controls-dp(12f)).coerceAtLeast(1f)
+                    val cmds=if(music)emptyList() else listOf("focus_start" to if(prefs.getLong("smart_focus_end",0L)>System.currentTimeMillis())"Ⅱ" else "▶","focus_reset" to "↺")
+                    if(music&&interactive&&!sample)drawnMedia=controller
+                    val control=min(dp(44f),r.width()*(if(music).14f else .16f))
+                    val controls=if(music&&(sample||state!=null))control*3f+dp(4f) else control*cmds.size
+                    // The picture needs a session, and a tile that is not shared with another widget.
+                    val side=if(music&&(sample||state!=null)&&r.width()>=dp(240f))rowHeight-dp(14f) else 0f
+                    if(side>0f)cover(canvas,RectF(r.left+dp(8f),r.centerY()-side/2f,r.left+dp(8f)+side,r.centerY()+side/2f),dp(9f),data.art,ink)
+                    val x=r.left+if(side>0f)side+dp(17f) else dp(5f)
+                    val tw=(r.right-controls-dp(7f)-x).coerceAtLeast(1f)
                     word(title,x,r.top+rowHeight*0.27f,10f,accent,tw,false)
                     word(data.value,x,r.top+rowHeight*0.61f,valueSize,ink,tw,false)
                     if(!short)word(data.detail.substringBefore(" · "),x,r.top+rowHeight*0.87f,10f,muted,tw,false)
+                    if(music)mediaButtons(canvas,controller,sample,interactive,ink,dp(7f)){i->
+                        val start=r.right-controls+i*control;RectF(start,r.top,start+control,r.bottom)}
                     for((i,cmd) in cmds.withIndex()){
                         val box=RectF(r.right-controls+i*control,r.top,r.right-controls+(i+1)*control,r.bottom)
                         word(cmd.second,box.centerX(),box.centerY()+dp(5f),17f,ink,control-dp(3f))
@@ -1057,18 +1125,35 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         if(id=="music"&&interactive&&!sample)drawnMedia=controller
         // [BARU] Keep essential controls usable even in the space left by notifications.
         if((id=="music"&&height<dp(94f))||(id=="focus"&&height<dp(102f))){
-            val compactState=if(id=="music")playback else null
-            val playing=compactState?.state==PlaybackState.STATE_PLAYING
-            val canPlay=compactState!=null&&compactState.actions and (if(playing)PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE)!=0L
-            // [BARU] Compact music card still exposes Play/Pause and Next.
-            val canNext=compactState!=null&&compactState.actions and PlaybackState.ACTION_SKIP_TO_NEXT!=0L
-            val commands=if(id=="focus")listOf("focus_start" to if(prefs.getLong("smart_focus_end",0L)>System.currentTimeMillis())"Pause" else "Start","focus_reset" to "Reset") else buildList{
-                if(canPlay||sample)add("media_play" to if(playing)"Ⅱ" else "▶")
-                if(canNext||sample)add("media_next" to "|▶")
+            if(id=="music"){
+                if(prefs.getBoolean("media_album_tint",true)){
+                    val round=dp(if(orbit)PLAYER_RADIUS else 28f)
+                    p.reset();p.isAntiAlias=true;p.color=tintOf(info.art);canvas.drawRoundRect(r,round,round,p)
+                }
+                val side=min(dp(48f),height-dp(16f))
+                val art=RectF(r.left+dp(10f),r.centerY()-side/2f,r.left+dp(10f)+side,r.centerY()+side/2f)
+                cover(canvas,art,dp(10f),info.art,ink)
+                val cell=min(dp(46f),r.width()*.14f)
+                val buttons=r.right-dp(6f)-cell*3f
+                mediaButtons(canvas,controller,sample,interactive,ink,dp(7.5f)){i->RectF(buttons+i*cell,r.top,buttons+(i+1)*cell,r.bottom)}
+                val x=art.right+dp(11f);val room=(buttons-x-dp(6f)).coerceAtLeast(1f)
+                val artist=info.detail.substringBefore(" · ")
+                val timed=info.progress>=0f
+                val base=r.centerY()+dp(if(timed)-7f else -2f)
+                label(canvas,info.value,x,if(artist.isBlank())base+dp(5f) else base,15f,ink,room)
+                label(canvas,artist,x,base+dp(15f),11f,muted,room)
+                if(timed){
+                    val bar=RectF(x,base+dp(23f),x+room,base+dp(26f))
+                    p.reset();p.isAntiAlias=true;p.color=0x44ffffff;canvas.drawRoundRect(bar,dp(2f),dp(2f),p)
+                    p.color=accent;canvas.drawRoundRect(RectF(bar.left,bar.top,bar.left+bar.width()*info.progress,bar.bottom),dp(2f),dp(2f),p)
+                    if(interactive&&(playback?.actions?:0L) and PlaybackState.ACTION_SEEK_TO!=0L){seekRect.set(bar.left,bar.top-dp(10f),bar.right,r.bottom);hits.add(RectF(seekRect) to "media_seek")}
+                }
+                return finishPage(r.bottom)
             }
-            val controlWidth=if(commands.isEmpty())0f else dp(if(id=="focus")52f else 48f)*commands.size
+            val commands=listOf("focus_start" to if(prefs.getLong("smart_focus_end",0L)>System.currentTimeMillis())"Pause" else "Start","focus_reset" to "Reset")
+            val controlWidth=dp(52f)*commands.size
             val left=r.left+dp(10f);val maxText=(r.width()-controlWidth-dp(24f)).coerceAtLeast(dp(20f))
-            label(canvas,if(id=="music")"Music" else "Focus",left,r.top+dp(16f),11f,muted,maxText)
+            label(canvas,"Focus",left,r.top+dp(16f),11f,muted,maxText)
             label(canvas,info.value,left,r.top+dp(39f),15f,ink,maxText)
             for((i,cmd) in commands.withIndex()){val cell=controlWidth/commands.size;val hit=RectF(r.right-controlWidth+i*cell,r.top,r.right-controlWidth+(i+1)*cell,r.bottom);label(canvas,cmd.second,hit.centerX(),hit.centerY()+dp(5f),13f,ink,cell-dp(4f),true);if(interactive)hits.add(hit to cmd.first)}
             return finishPage(r.bottom)
@@ -1082,12 +1167,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             val compact=height<dp(132f)
             val artSize=dp(if(compact)36f else 52f)
             val art=RectF(r.left+dp(14f),r.top+dp(12f),r.left+dp(14f)+artSize,r.top+dp(12f)+artSize)
-            p.reset();p.isAntiAlias=true;p.isFilterBitmap=true;p.color=0x33ffffff
-            canvas.drawRoundRect(art,dp(10f),dp(10f),p)
-            val image=info.art
-            p.color=Color.WHITE // The placeholder is faint; the album art is not.
-            if(image!=null&&!image.isRecycled){canvas.save();canvas.clipPath(Path().apply{addRoundRect(art,dp(10f),dp(10f),Path.Direction.CW)});val scale=max(art.width()/image.width,art.height()/image.height);val iw=image.width*scale;val ih=image.height*scale;canvas.drawBitmap(image,null,RectF(art.centerX()-iw/2,art.centerY()-ih/2,art.centerX()+iw/2,art.centerY()+ih/2),p);canvas.restore()}
-            else label(canvas,"♪",art.centerX(),art.centerY()+dp(7f),23f,white,art.width(),true)
+            cover(canvas,art,dp(10f),info.art,white)
             val tx=art.right+dp(12f);val tw=r.right-tx-dp(36f)
             label(canvas,info.value,tx,art.top+dp(17f),16f,white,tw)
             label(canvas,info.detail.substringBefore(" · "),tx,art.top+dp(36f),12f,muted,tw)
@@ -1102,14 +1182,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 label(canvas,info.detail.substringAfter(" · ",""),bar.left,bar.top-dp(5f),10f,muted,bar.width())
                 if(interactive&&state!=null&&state.actions and PlaybackState.ACTION_SEEK_TO!=0L){seekRect.set(bar.left,bar.top-dp(10f),bar.right,bar.bottom+dp(7f));hits.add(RectF(seekRect) to "media_seek")}
             }
-            if(height>=dp(94f)&&(state!=null||sampleId!=null)){
-                val cmds=listOf("media_prev" to PlaybackState.ACTION_SKIP_TO_PREVIOUS,"media_play" to (if(state?.state==PlaybackState.STATE_PLAYING)PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE),"media_next" to PlaybackState.ACTION_SKIP_TO_NEXT)
-                for((i,cmd) in cmds.withIndex())if(sampleId!=null||(state!=null&&state.actions and cmd.second!=0L)){
-                    val x=r.centerX()+(i-1)*dp(68f);val hit=RectF(x-dp(30f),r.bottom-dp(48f),x+dp(30f),r.bottom)
-                    transport(canvas,cmd.first,state?.state==PlaybackState.STATE_PLAYING,x,r.bottom-dp(25f),dp(if(i==1)11f else 8.5f),white)
-                    if(interactive)hits.add(hit to cmd.first)
-                }
-            }
+            mediaButtons(canvas,controller,sampleId!=null,interactive,white,dp(8.5f)){i->
+                val x=r.centerX()+(i-1)*dp(68f);RectF(x-dp(30f),r.bottom-dp(50f),x+dp(30f),r.bottom)}
             return finishPage(r.bottom)
         }
 

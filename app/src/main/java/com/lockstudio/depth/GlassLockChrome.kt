@@ -42,7 +42,7 @@ internal class GlassLockChrome(private val context: Context) {
     // [BARU] New shared material and independent widget layout.
     private val premiumSurface=PremiumCardMaterial(context)
     private val notificationOptics=OpticalBackdrop() // [BARU] Cached wallpaper frost for compact notification ovals.
-    private val smartWidgets=SmartWidgetRenderer(context,premiumSurface)
+    private val smartWidgets=SmartWidgetRenderer(context,premiumSurface).apply{onMediaChange={host?.invalidate()}}
     private var widgetBottom=0f
     private var wallpaper:android.graphics.Bitmap?=null
     // [BARU] Tactile feedback for media/widget controls, respecting Android settings.
@@ -1032,6 +1032,11 @@ internal class GlassLockChrome(private val context: Context) {
         val header=if(hidden>0)if(ms)"$total  ·  +$hidden lagi  ›" else "$total  ·  +$hidden more  ›"
                    else if(ms)"$total  ·  Lihat semua  ›" else "$total  ·  View all  ›"
         totalListPages=1;listPage=0
+        // Below the opened player the cards that do not fit fold into one.
+        if(smartWidgets.playerOpen&&shown.size<visible.size&&available>=dp(PlayerSpot.CARDS_DP-1f)&&available<dp(plan.heightDp+NotificationStackPolicy.denseRowDp)){
+            foldedCard(canvas,visible,all.size,left,right,bottom,transparent)
+            return
+        }
         if(shown.isEmpty()){
             // Manual clock positions may fill the available area: a labelled,
             // tappable summary still makes every alert discoverable above auth.
@@ -1149,13 +1154,14 @@ internal class GlassLockChrome(private val context: Context) {
         val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true))-bottomLift // [BARU]
         // [BARU] Reserve the same row and layout gap as both previews.
         val reserved=layout.widgetLimit(bottom,density,cards,dotMode(),prefs.getBoolean("notifications_transparent",false),cardCount)
-        // Without widgets below the clock no room is kept there, so the opened player may cover its lower edge.
-        val lowest=bottom-dp(CompactWidgetPolicy.rowBudgetDp(1)+if(cards)56f else 0f)
-        val top=(accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp)).let{if(smartWidgets.playerOpen&&plan.middle.isEmpty())min(it,lowest) else it}.let{
-            // The opened player stands below the faces, as low as the cards allow.
-            if(smartWidgets.playerOpen&&headBottom>0f&&!dotMode())max(it,min(headBottom,bottom-dp(SmartWidgetRenderer.PLAYER_DP+if(cards)56f else 0f))) else it}
+        val start=accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp)
+        // The opened player stands below the faces and leaves room for one card; more cards fold into it.
+        val spot=if(!smartWidgets.playerOpen)null else PlayerSpot.place(start,
+            bottom-if(cards)dp((if(dotMode())48f else PlayerSpot.CARDS_DP)+layout.accessoryGapDp) else 0f,
+            if(dotMode())0f else headBottom,density,plan.middle.any{it!="music"})
+        val top=spot?.first?:start
         val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
-        val limit=max(reserved,min(top+dp(CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(cards)dp(56f) else 0f))) // [BARU] Preserve a widget row before notification overflow.
+        val limit=spot?.second?:max(reserved,min(top+dp(CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(cards)dp(56f) else 0f))) // [BARU] Preserve a widget row before notification overflow.
         val drawn=smartWidgets.draw(canvas,w,h,limit,wallpaper,interactive,sampleTop=top,barAuthY=if(interactive)authY else null,arrangement=plan) // [BARU]
         widgetBottom=drawn
     }

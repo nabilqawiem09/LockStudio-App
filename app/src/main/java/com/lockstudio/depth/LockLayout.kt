@@ -9,6 +9,8 @@ internal enum class LockLayout(val id:String, val sideMarginDp:Float, val cardRa
 
     companion object {
         const val KEY="lock_layout"
+        const val NOW_BAR_DP=56f
+        const val NOW_BAR_WIDTH_DP=272f
         fun parse(value:String?):LockLayout=ORBIT // [BARU] Legacy settings use the same geometry.
         fun current(context:android.content.Context)=parse(DepthStore.prefs(context).getString(KEY,GLASS.id))
     }
@@ -33,11 +35,11 @@ internal enum class LockLayout(val id:String, val sideMarginDp:Float, val cardRa
         val high=h-20f*d
         val available=high-low
         if(available>=40f*d){
-            val height=minOf(48f*d,available)
+            val height=minOf(NOW_BAR_DP*d,available)
             return shortcutCenterY(h,d).coerceIn(low+height/2f,high-height/2f) to height
         }
-        val top=authY-86f*d
-        if(top>=72f*d)return (top+24f*d) to 48f*d
+        val top=authY-(38f+NOW_BAR_DP)*d
+        if(top>=72f*d)return (top+NOW_BAR_DP/2f*d) to NOW_BAR_DP*d
         return null
     }
 
@@ -48,7 +50,7 @@ internal enum class LockLayout(val id:String, val sideMarginDp:Float, val cardRa
         val top=authY+48f*d
         val shortcuts=shortcutCenterY(h,d)-shortcutRadiusDp*d
         val bar=if(nowBar)nowBarVertical(h,d,authY)?.takeIf{it.first>authY}?.let{it.first-it.second/2f} else null
-        val bottom=minOf(shortcuts,bar?:shortcuts)-8f*d
+        val bottom=minOf(shortcuts-8f*d,(bar?:shortcuts)-6f*d)
         if(bottom-top<minOf(rows,70f*d))return null
         val height=minOf(rows,bottom-top)
         val start=top+(bottom-top-height)/2f
@@ -60,7 +62,7 @@ internal enum class LockLayout(val id:String, val sideMarginDp:Float, val cardRa
         if(!d.isFinite()||!w.isFinite()||!h.isFinite()||!authY.isFinite()||d<=0f||w<=0f||h<=0f||authY !in 0f..h)return 0f // [BARU] Reject invalid or offscreen auth geometry.
         if(nowBarVertical(h,d,authY)==null)return 0f
         val room=w-2f*(shortcutInsetDp+shortcutRadiusDp+8f)*d
-        return if(room>=144f*d)minOf(room,224f*d) else 0f
+        return if(room>=144f*d)minOf(room,NOW_BAR_WIDTH_DP*d) else 0f
     }
 
     // [BARU] Align automatic depth shifts with the same safe edges as the editor.
