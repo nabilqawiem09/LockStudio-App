@@ -193,7 +193,6 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         barSurface(canvas,0xf01a202c.toInt())
         album?.let{albumFill(canvas,capsule,capsule.height()/2f,it)}
         val accent=album?.accent?:barTint(0xffa5d4ff.toInt())
-        if(dancing&&!waveOnScreen())rhythmWave(canvas,capsule,capsule.height()/2f,capsule.height()*.52f,accent,album)
         p.color=accent
         // [BARU] Actual cover art in the compact Now Bar.
         if(art!=null&&!art.isRecycled){
@@ -335,7 +334,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         return StudioV16Policy.progress(pos,duration)
     }
     fun previewBar(canvas:Canvas,w:Float,h:Float,authY:Float,bg:Bitmap?=null){
-        barBackdrop(bg,w,h)
+        barBackdrop(bg,w,h);screenWave=false
         val prefs=DepthStore.prefs(c)
         if(!prefs.getBoolean("now_bar",true)||!capsuleBounds(w,h,authY))return
         // [BARU] Permission alone is not a playing session. Match the live Now Bar
@@ -348,8 +347,9 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         if(chosen.id=="media"){
             rhythm.update(true,false,SystemClock.elapsedRealtime()) // A still pose in the editor.
             val actions=previewMedia?.playbackState?.actions?:0L
+            screenColours=album(SmartWidgets.track(c,previewMedia).art);screenWave=true
             drawPlayer(canvas,chosen.title,true,actions and (PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PAUSE)!=0L,false,previewMedia?.let{mediaProgress(it)},
-                album=album(SmartWidgets.track(c,previewMedia).art)) // Only its colours, so the switch has a visible effect here too.
+                album=screenColours) // Only its colours, so the switch has a visible effect here too.
         }else drawStatus(canvas,chosen,false)
 
     }
@@ -600,10 +600,9 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     // The waves at the bottom of the screen use what the last frame found out about the song.
     private var screenWave=false
     private var screenColours:AlbumColours?=null
-    private fun waveOnScreen()=DepthStore.prefs(c).getString(MusicRhythm.PLACE,"bar")=="screen"
     /** Waves behind the Now Bar, from the bottom edge of the screen to just above it. */
     fun drawScreenWave(canvas:Canvas,w:Float,h:Float){
-        if(!screenWave||!rhythmOn()||!waveOnScreen())return
+        if(!screenWave||!rhythmOn())return
         val accent=screenColours?.accent?:barTint(0xffa5d4ff.toInt())
         waves(canvas,RectF(0f,0f,w,h),h*.17f,accent,screenColours?.glow?:accent,if(screenColours!=null)1f else .5f,1.9f)
     }
@@ -1107,7 +1106,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     }
 
     fun draw(canvas:Canvas,w:Float,h:Float,bottomLimit:Float,bg:Bitmap?,interactive:Boolean=true,sampleId:String?=null,sampleTop:Float?=null,sampleMaterial:String?=null,sampleShape:String?=null,sampleIds:List<String>?=null,barAuthY:Float?=null,arrangement:WidgetArrangement?=null):Float {
-        clear();screenWave=false
+        clear()
+        if(interactive)screenWave=false // The editor sets its own in previewBar.
         barBackdrop(bg,w,h)
         val requested=SmartWidgets.selected(c)
         // [BARU] Continue fetching opted-in weather and observing steps even when
@@ -1129,7 +1129,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             if(controller?.sessionToken!=lastMediaToken||mediaState!=lastMediaState){cached=null;lastId="";lastInfoAt=0L}
             mediaVisible=mediaActive;lastMediaToken=controller?.sessionToken;lastMediaState=mediaState
         }
-        rhythm.update(sample||mediaState==PlaybackState.STATE_PLAYING,!sample&&interactive&&rhythmMotion?.invoke()==true,SystemClock.elapsedRealtime())
+        if(sample||interactive)rhythm.update(sample||mediaState==PlaybackState.STATE_PLAYING,!sample&&interactive&&rhythmMotion?.invoke()==true,SystemClock.elapsedRealtime())
         // [BARU] Leave the full player available on demand or when space is tight.
         if(!mediaActive)expandedPlayer=false
         // [BARU] Charging priority uses the same choice as preview; the full media card stays accessible.

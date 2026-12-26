@@ -1234,6 +1234,7 @@ internal class GlassLockChrome(private val context: Context) {
                 if(dots)layout.sampleNotificationTop(start,widgetBottom,bottom,density,true,transparent)?.let{top->OrbitChromePreview.dots(canvas,w,top,density,paint)}
                 else IosNotificationCard.drawSampleStack(context,canvas,dp(layout.sideMarginDp),w-dp(layout.sideMarginDp),max(start,widgetBottom)+dp(layout.accessoryGapDp),bottom,transparent,notificationOptics,wallpaper,w,h,NotificationFold.headBottom(context,artwork,w,h)) // [BARU]
             }
+            smartWidgets.drawScreenWave(canvas,w,h)
             OrbitChromePreview.shortcuts(context,canvas,w,h,paint,wallpaper)
             smartWidgets.previewBar(canvas,w,h,authY,wallpaper) // [BARU]
             fingerprintEffects.draw(canvas,view,w/2,authY)

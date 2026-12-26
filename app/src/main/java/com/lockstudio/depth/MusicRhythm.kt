@@ -45,8 +45,6 @@ internal class MusicRhythm {
         /** About 24 frames a second: smooth enough for bars, and far fewer redraws than the display's rate. */
         const val FRAME_MS=42L
         const val REST=.12f
-        /** Where the waves are: in the Now Bar ("bar") or along the bottom of the screen ("screen"). */
-        const val PLACE="media_rhythm_place"
         const val WAVES=3
         private val travel=doubleArrayOf(.42,-.30,.22)
         private val length=doubleArrayOf(1.0,.74,1.42)
