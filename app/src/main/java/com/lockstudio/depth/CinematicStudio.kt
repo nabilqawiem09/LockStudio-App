@@ -104,8 +104,7 @@ internal object CinematicStudio {
         StudioSettingsUi.row(card,t(a,"Import video / haiwan peliharaan","Import video / pet clip")){
             if(importing){message(a,"Import sedang berjalan","Import already running");return@row}
             dialog.dismiss()
-            runCatching{a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="video/*";addCategory(Intent.CATEGORY_OPENABLE)},REQUEST)}
-                .onFailure{message(a,"Pemilih video tidak tersedia","Video picker unavailable")}
+            if(!PhotoPicker.open(a,PhotoPicker.VIDEO,REQUEST))message(a,"Pemilih video tidak tersedia","Video picker unavailable")
         }
         dialog.show()
     }

@@ -453,21 +453,8 @@ class MainActivity : Activity() {
             // [BARU] Open the system photo grid and albums, not the document browser.
             // Single image selection; the returned URI is read immediately by the existing
             // decoder and saved to app-private storage by the existing depth pipeline.
-            val photoPicker = if (android.os.Build.VERSION.SDK_INT >= 33)
-                Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).apply { type = "image/*" }
-            else null
-            val galleryPicker = Intent(Intent.ACTION_PICK, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI).apply {
-                setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            try {
-                if (photoPicker != null) {
-                    try { startActivityForResult(photoPicker, 100) }
-                    catch (_: android.content.ActivityNotFoundException) { startActivityForResult(galleryPicker, 100) }
-                } else startActivityForResult(galleryPicker, 100)
-            } catch (_: Exception) {
+            if (!PhotoPicker.open(this, PhotoPicker.IMAGE, 100))
                 status.text = this@MainActivity.getString(R.string.studio_text_018)
-            }
         }
         // The main action is a filled pill between the preview and the list.
         FlowUi.bare(pick).apply {

@@ -566,7 +566,7 @@ internal object SmartWidgets {
         group("Cuaca & data","Weather & data")
         button("Weather settings / refresh"){MasterClockExtras.weatherDialog(a,changed)}
         card.addView(TextView(a).apply{setPadding(dp(5),dp(8),dp(5),dp(10));text=if(StudioLocale.ms(a))"Ramalan cuaca: Open-Meteo. AQI model: CAMS ENSEMBLE / Open-Meteo." else "Weather forecasts: Open-Meteo. Modeled AQI: CAMS ENSEMBLE / Open-Meteo.";textSize=12f})
-        if("photo" !in suspendedIds)button("Import local photo"){a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type="image/*"},PHOTO_REQUEST)}
+        if("photo" !in suspendedIds)button("Import local photo"){if(!PhotoPicker.open(a,PhotoPicker.IMAGE,PHOTO_REQUEST))Toast.makeText(a,if(StudioLocale.ms(a))"Galeri tidak tersedia" else "Gallery unavailable",Toast.LENGTH_SHORT).show()}
         group("Masa & produktiviti","Time & productivity")
         button("Reminders"){reminders(a)}
         button("Open system alarms"){runCatching{a.startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS))}}
