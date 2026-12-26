@@ -766,9 +766,16 @@ class LockLayoutTest {
             assertTrue("$hue visible",PaletteColours.contrast(album.glow,album.fill)>=1.35f)
         }
     }
-    @Test fun glowFadesOutCompletely(){
-        assertEquals(1f,MusicRhythm.falloff(0f),0f)
-        assertEquals(0f,MusicRhythm.falloff(1f),0f)
-        for(i in 1..20)assertTrue(MusicRhythm.falloff(i/20f)<MusicRhythm.falloff((i-1)/20f))
+    @Test fun wavesFlowWithoutJumpsAndRestOnPause(){
+        for(t in 0L..12000L step 5L)assertTrue("$t",kotlin.math.abs(MusicRhythm.swell(t+5L)-MusicRhythm.swell(t))<.1f)
+        val r=MusicRhythm();var now=1000L
+        fun run(playing:Boolean,frames:Int){repeat(frames){now+=MusicRhythm.FRAME_MS;r.update(playing,true,now)}}
+        run(true,20)
+        var high=0f
+        repeat(200){run(true,1);for(layer in 0 until MusicRhythm.WAVES)for(x in 0..40)high=maxOf(high,r.wave(layer,x/10f))}
+        assertTrue("$high",high in .6f..1f)
+        run(false,20)
+        assertFalse(r.moving)
+        for(layer in 0 until MusicRhythm.WAVES)for(x in 0..40)assertTrue(r.wave(layer,x/10f)<=.14f)
     }
 }

@@ -6,7 +6,7 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Bars and a glow that dance while a song plays. This is decoration: Android gives other apps no sound levels
+ * Small bars and glowing waves that move while a song plays. This is decoration: Android gives other apps no sound levels
  * without the microphone permission, so the movement never claims to follow the real audio.
  */
 internal class MusicRhythm {
@@ -32,20 +32,40 @@ internal class MusicRhythm {
     }
     fun level(index:Int,count:Int)=REST+(level(index,count,pose)-REST)*energy
 
+    /** Height of a wave at [x], 0 to 1. At rest a low, nearly flat line is left. */
+    fun wave(layer:Int,x:Float):Float {
+        val beat=.45f+.55f*swell(pose)
+        val moving=lift[layer]*(.7f+.3f*beat)+swing[layer]*beat*curve(layer,x,pose)
+        val still=.10f+.03f*curve(layer,x,pose)
+        return (still+(moving-still)*energy).coerceIn(0f,1f)
+    }
+
     companion object {
         const val KEY="media_rhythm"
         /** About 24 frames a second: smooth enough for bars, and far fewer redraws than the display's rate. */
         const val FRAME_MS=42L
         const val REST=.12f
-        /** Soft lights along the bottom of a surface. */
-        const val GLOWS=6
-        /** The album's glow colour is itself dark enough for the text, so it may be nearly solid. */
-        const val GLOW_ALPHA=.95f
-        /** Without album colours the glow is a light tint and has to stay faint. */
-        const val PLAIN_ALPHA=.24f
-        const val EDGE_ALPHA=.55f
-        /** Strength at distance [d] from the middle of a light, from 1 to 0 without a visible border. */
-        fun falloff(d:Float):Float {val rest=1f-(d*d).coerceIn(0f,1f);return rest*rest}
+        /** Where the waves are: in the Now Bar ("bar") or along the bottom of the screen ("screen"). */
+        const val PLACE="media_rhythm_place"
+        const val WAVES=3
+        private val travel=doubleArrayOf(.42,-.30,.22)
+        private val length=doubleArrayOf(1.0,.74,1.42)
+        private val lift=floatArrayOf(.34f,.44f,.26f)
+        private val swing=floatArrayOf(.42f,.36f,.34f)
+
+        /** Sideways moving curve from -1 to 1; [x] counts wavelengths. */
+        fun curve(layer:Int,x:Float,time:Long):Float {
+            val seconds=time/1000.0
+            val main=sin(2*PI*(x*length[layer]-seconds*travel[layer])+layer*2.1)
+            val ripple=sin(2*PI*(x*length[layer]*1.73-seconds*travel[layer]*1.6)+layer*1.3)
+            return ((main+.38*ripple)/1.38).toFloat()
+        }
+        /** Swell of the beat from 0 to 1: a quick rise that never jumps, then a slow fall. */
+        fun swell(time:Long):Float {
+            val since=(time%BEAT_MS.toLong())/BEAT_MS
+            val strong=if((time/BEAT_MS.toLong())%2L==0L)1.0 else .7
+            return (strong*(if(since<.22)sin(since/.22*PI/2) else 1.0-(since-.22)/.78).coerceIn(0.0,1.0)).toFloat()
+        }
         private const val POSE_MS=1310L
         private const val MAX_STEP_MS=120L
         private const val RISE_MS=260f

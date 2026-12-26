@@ -1318,6 +1318,7 @@ internal class GlassLockChrome(private val context: Context) {
         // [BARU] Both slots accept every action. None removes both surface and hit target.
         val leftId=shortcut(true);val rightId=shortcut(false)
         torchHit.setEmpty();cameraHit.setEmpty()
+        smartWidgets.drawScreenWave(canvas,w,h)
         val buttons=stage(canvas,WakeSequence.Stage.SHORTCUTS,woke,w,h)
         if(LockShortcutPolicy.visible(leftId)){
             torchHit.set(left-r,cy-r,left+r,cy+r)

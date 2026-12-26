@@ -193,7 +193,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         barSurface(canvas,0xf01a202c.toInt())
         album?.let{albumFill(canvas,capsule,capsule.height()/2f,it)}
         val accent=album?.accent?:barTint(0xffa5d4ff.toInt())
-        if(dancing)rhythmGlow(canvas,capsule,capsule.height()/2f,capsule.height()*.86f,accent,album)
+        if(dancing&&!waveOnScreen())rhythmWave(canvas,capsule,capsule.height()/2f,capsule.height()*.52f,accent,album)
         p.color=accent
         // [BARU] Actual cover art in the compact Now Bar.
         if(art!=null&&!art.isRecycled){
@@ -554,47 +554,58 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         }
         rhythmFrame()
     }
-    private var glowShader:RadialGradient?=null
-    private var glowColour=0
-    private val glowMatrix=Matrix()
-    /** A soft light centred on the bottom edge; one unit gradient is stretched to every size. */
-    private fun glowSpot(canvas:Canvas,x:Float,bottom:Float,rx:Float,ry:Float,alpha:Float){
-        glowMatrix.setScale(rx,ry);glowMatrix.postTranslate(x,bottom)
-        glowShader?.setLocalMatrix(glowMatrix)
-        p.alpha=(alpha.coerceIn(0f,1f)*255f).toInt()
-        canvas.drawRect(x-rx,bottom-ry,x+rx,bottom,p)
-    }
-    private fun glowPaint(color:Int){
-        if(glowShader==null||glowColour!=color){
-            val steps=9
-            glowColour=color
-            glowShader=RadialGradient(0f,0f,1f,IntArray(steps){color and 0xffffff or ((MusicRhythm.falloff(it/(steps-1f))*255f).toInt() shl 24)},
-                FloatArray(steps){it/(steps-1f)},Shader.TileMode.CLAMP)
-        }
-        p.shader=glowShader
-    }
-    /** A glow that rises from the bottom of a surface with the rhythm, behind its text. */
-    private fun rhythmGlow(canvas:Canvas,area:RectF,radius:Float,height:Float,accent:Int,album:AlbumColours?){
+    private val wavePath=Path()
+    private val crestPath=Path()
+    /** Glowing waves that travel along the bottom of a surface, behind its text. */
+    private fun rhythmWave(canvas:Canvas,area:RectF,radius:Float,height:Float,accent:Int,album:AlbumColours?){
         val rim=dp(1.2f);val inner=RectF(area).apply{inset(rim,rim)}
         val corner=(min(radius,min(area.width(),area.height())/2f)-rim).coerceAtLeast(0f)
-        val count=MusicRhythm.GLOWS;val pitch=inner.width()/count
-        p.reset();p.isAntiAlias=true;p.isDither=true
         val saved=canvas.save()
         canvas.clipPath(Path().apply{addRoundRect(inner,corner,corner,Path.Direction.CW)})
-        glowPaint(album?.glow?:accent)
-        val strength=if(album!=null)MusicRhythm.GLOW_ALPHA else MusicRhythm.PLAIN_ALPHA
-        for(i in 0 until count){
-            val level=rhythm.level(i,count)
-            glowSpot(canvas,inner.left+(i+.5f)*pitch,inner.bottom,pitch*(1f+.35f*level),height*(.45f+.75f*level),strength*(.25f+.75f*level)*rhythm.energy.coerceAtLeast(.25f))
-        }
-        // A thin brighter light on the very edge, below the text.
-        val edge=min(dp(7f),inner.height()*.14f)
-        val light=(MusicRhythm.EDGE_ALPHA*(.35f+.65f*rhythm.level(0,count))*(.2f+.8f*rhythm.energy)*255f).toInt()
-        p.shader=LinearGradient(0f,inner.bottom-edge,0f,inner.bottom,accent and 0xffffff,accent and 0xffffff or (light shl 24),Shader.TileMode.CLAMP)
-        canvas.drawRect(inner.left,inner.bottom-edge,inner.right,inner.bottom,p)
-        p.shader=null
+        waves(canvas,inner,height,accent,album?.glow?:accent,if(album!=null)1f else .45f,1f)
         canvas.restoreToCount(saved)
+    }
+    private fun waves(canvas:Canvas,area:RectF,height:Float,crest:Int,body:Int,strength:Float,size:Float){
+        val cycles=(area.width()/dp(150f*size)).coerceIn(1.2f,4f)
+        val points=(area.width()/dp(5f)).toInt().coerceIn(24,120)
+        fun tone(color:Int,alpha:Float)=color and 0xffffff or ((alpha.coerceIn(0f,1f)*255f).toInt() shl 24)
+        for(layer in 0 until MusicRhythm.WAVES){
+            wavePath.rewind();crestPath.rewind()
+            wavePath.moveTo(area.left,area.bottom)
+            var top=area.bottom
+            for(i in 0..points){
+                val u=i/points.toFloat();val x=area.left+u*area.width()
+                val y=area.bottom-height*rhythm.wave(layer,u*cycles)
+                top=min(top,y)
+                wavePath.lineTo(x,y)
+                if(i==0)crestPath.moveTo(x,y) else crestPath.lineTo(x,y)
+            }
+            wavePath.lineTo(area.right,area.bottom);wavePath.close()
+            p.reset();p.isAntiAlias=true;p.isDither=true
+            p.color=Color.BLACK
+            p.shader=LinearGradient(0f,top,0f,area.bottom,tone(body,.62f*strength),tone(body,.30f*strength),Shader.TileMode.CLAMP)
+            canvas.drawPath(wavePath,p)
+            // Wide faint strokes under a thin bright one make the crest glow without a blur.
+            p.shader=null;p.style=Paint.Style.STROKE;p.strokeJoin=Paint.Join.ROUND
+            val light=strength*(.45f+.55f*rhythm.energy)*(1f-layer*.2f)
+            for((width,alpha) in crestGlow){
+                p.strokeWidth=dp(width*size);p.color=tone(crest,alpha*light)
+                canvas.drawPath(crestPath,p)
+            }
+        }
+        p.reset();p.isAntiAlias=true
         rhythmFrame()
+    }
+    private val crestGlow=listOf(9f to .07f,6f to .10f,3.5f to .16f,1.3f to .75f)
+    // The waves at the bottom of the screen use what the last frame found out about the song.
+    private var screenWave=false
+    private var screenColours:AlbumColours?=null
+    private fun waveOnScreen()=DepthStore.prefs(c).getString(MusicRhythm.PLACE,"bar")=="screen"
+    /** Waves behind the Now Bar, from the bottom edge of the screen to just above it. */
+    fun drawScreenWave(canvas:Canvas,w:Float,h:Float){
+        if(!screenWave||!rhythmOn()||!waveOnScreen())return
+        val accent=screenColours?.accent?:barTint(0xffa5d4ff.toInt())
+        waves(canvas,RectF(0f,0f,w,h),h*.17f,accent,screenColours?.glow?:accent,if(screenColours!=null)1f else .5f,1.9f)
     }
     /** Colours a finished surface and leaves its bright rim free. */
     private fun albumFill(canvas:Canvas,area:RectF,radius:Float,colours:AlbumColours){
@@ -605,7 +616,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         p.color=colours.fill and 0xffffff or ((AlbumColours.FILL_ALPHA*255f).toInt() shl 24)
         canvas.drawRoundRect(inner,corner,corner,p)
     }
-    fun stop(){expandedPlayer=false;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;echo.clear();watch(null);invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumRead=null} // [BARU] Drop wallpaper and album references on detach.
+    fun stop(){expandedPlayer=false;screenWave=false;screenColours=null;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;echo.clear();watch(null);invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumRead=null} // [BARU] Drop wallpaper and album references on detach.
     fun clear(){compactPlayer=false;statusBarVisible=false;barCount=0;barArea.setEmpty();hits.clear();swipeRect.setEmpty();seekRect.setEmpty();drawnMedia=null}
     fun hit(x:Float,y:Float)=hits.firstOrNull{it.first.contains(x,y)}?.second
     fun action(x:Float,y:Float){
@@ -1012,7 +1023,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                     val cmds=if(music)emptyList() else listOf("focus_start" to if(prefs.getLong("smart_focus_end",0L)>System.currentTimeMillis())"Ⅱ" else "▶","focus_reset" to "↺")
                     if(music&&interactive&&!sample)drawnMedia=controller
                     val dancing=music&&(sample||state!=null)&&rhythmOn()
-                    if(dancing&&!custom&&(backed||album!=null))rhythmGlow(canvas,r,radius,r.height()*.8f,accent,album)
+                    if(dancing&&!custom&&(backed||album!=null))rhythmWave(canvas,r,radius,r.height()*.5f,accent,album)
                     val control=min(dp(44f),r.width()*(if(music).14f else .16f))
                     val controls=if(music&&(sample||state!=null))control*3f+dp(4f) else control*cmds.size
                     // The picture needs a session, and a tile that is not shared with another widget.
@@ -1096,7 +1107,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     }
 
     fun draw(canvas:Canvas,w:Float,h:Float,bottomLimit:Float,bg:Bitmap?,interactive:Boolean=true,sampleId:String?=null,sampleTop:Float?=null,sampleMaterial:String?=null,sampleShape:String?=null,sampleIds:List<String>?=null,barAuthY:Float?=null,arrangement:WidgetArrangement?=null):Float {
-        clear()
+        clear();screenWave=false
         barBackdrop(bg,w,h)
         val requested=SmartWidgets.selected(c)
         // [BARU] Continue fetching opted-in weather and observing steps even when
@@ -1132,7 +1143,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 val canToggle=((playback?.actions?:0L) and mask)!=0L
                 // [BARU] Prefer real display metadata and fall back to standard session metadata.
                 val track=SmartWidgets.track(c,controller)
-                drawnMedia=controller;compactPlayer=true
+                drawnMedia=controller;compactPlayer=true;screenWave=true;screenColours=album(track.art)
                 drawPlayer(canvas,track.title,playing,canToggle,true,mediaProgress(controller),track.artist,track.art,album(track.art))
             }else{
                 drawStatus(canvas,chosen,true);statusBarVisible=true
@@ -1212,7 +1223,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val ownPhoto=WidgetPhotoStudio.draw(c,canvas,id,r,radius) // [BARU]
         if(album!=null&&!ownPhoto)albumFill(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),album)
         val dancing=id=="music"&&rhythmOn()
-        if(dancing&&!ownPhoto)rhythmGlow(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),height*.62f,accent,album)
+        if(dancing&&!ownPhoto)rhythmWave(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),height*.42f,accent,album)
         if(interactive&&pages.size>1)swipeRect.set(r)
         if(id=="music"&&interactive&&!sample)drawnMedia=controller
         // [BARU] Keep essential controls usable even in the space left by notifications.
