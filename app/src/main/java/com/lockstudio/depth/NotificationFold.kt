@@ -38,6 +38,13 @@ internal object NotificationFoldPolicy {
         return if (to - from < height * .08f) 0f else from + (to - from) * HEAD
     }
 
+    /** An open list needs its header and about two and a half rows. */
+    const val READER_DP = 244f
+
+    /** Top of an open list: below the faces, unless that leaves too little room to read. */
+    fun readerTop(usual: Float, headBottom: Float, bottom: Float, density: Float) =
+        if (headBottom <= 0f) usual else max(usual, min(headBottom, bottom - READER_DP * density))
+
     fun folds(cards: Int, cardsTop: Float, headBottom: Float) = cards > 1 && cardsTop < headBottom
 }
 
@@ -48,21 +55,25 @@ internal object NotificationFold {
     private var rows: Pair<Float, Float>? = null
 
     /** Lower edge of the faces on screen, or 0 when nothing has to stay clear. Main thread only. */
-    fun headBottom(context: Context, layers: DepthStore.Layers?, w: Float, h: Float): Float {
-        if (!LockEffects.on(context, LockEffects.FOLD) || layers == null || w <= 0f || h <= 0f) return 0f
+    fun headBottom(context: Context, layers: DepthStore.Layers?, w: Float, h: Float) = faces(context, layers, w, h)?.second ?: 0f
+
+    /** Upper and lower edge of the faces on screen, or null when nothing has to stay clear. Main thread only. */
+    fun faces(context: Context, layers: DepthStore.Layers?, w: Float, h: Float): Pair<Float, Float>? {
+        if (!LockEffects.on(context, LockEffects.FOLD) || layers == null || w <= 0f || h <= 0f) return null
         val kind = DepthStore.prefs(context).getString("portrait_subject_kind", "unknown").orEmpty()
-        if (!NotificationFoldPolicy.faces(kind, layers.human != null)) return 0f
+        if (!NotificationFoldPolicy.faces(kind, layers.human != null)) return null
         val subject = layers.human ?: layers.foreground
-        if (subject.isRecycled) return 0f
+        if (subject.isRecycled) return null
         if (subject !== mask || subject.generationId != generation) {
             mask = subject
             generation = subject.generationId
             rows = runCatching { scan(subject) }.getOrNull()
         }
-        val (top, bottom) = rows ?: return 0f
+        val (top, bottom) = rows ?: return null
         val height = subject.height * max(w / subject.width, h / subject.height)
         val offset = (h - height) / 2f
-        return NotificationFoldPolicy.headBottom(offset + top * height, offset + bottom * height, h)
+        val head = NotificationFoldPolicy.headBottom(offset + top * height, offset + bottom * height, h)
+        return if (head <= 0f) null else (offset + top * height).coerceAtLeast(0f) to head
     }
 
     private fun scan(subject: Bitmap): Pair<Float, Float>? {

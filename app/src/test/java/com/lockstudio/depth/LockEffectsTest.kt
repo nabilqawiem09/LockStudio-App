@@ -24,6 +24,29 @@ class LockEffectsTest {
         assertEquals(0f, NotificationFoldPolicy.headBottom(1950f, 2600f, 2000f), 0f)
     }
 
+    @Test fun openListStartsBelowTheFacesButStaysReadable() {
+        assertEquals(900f, NotificationFoldPolicy.readerTop(900f, 0f, 2100f, 3f), 0f)
+        assertEquals(1200f, NotificationFoldPolicy.readerTop(900f, 1200f, 2100f, 3f), 0f)
+        assertEquals(2100f - 3f * NotificationFoldPolicy.READER_DP, NotificationFoldPolicy.readerTop(900f, 1900f, 2100f, 3f), 0f)
+        assertEquals(1300f, NotificationFoldPolicy.readerTop(1300f, 1200f, 2100f, 3f), 0f)
+    }
+
+    @Test fun widgetsMoveOnlyForFacesInTheirBand() {
+        assertTrue(FaceClearance.widgetsCover(1000f, 1700f, 3000f))
+        assertFalse(FaceClearance.widgetsCover(2000f, 2500f, 3000f))
+        assertFalse(FaceClearance.widgetsCover(100f, 700f, 3000f))
+        assertFalse(FaceClearance.widgetsCover(0f, 0f, 3000f))
+    }
+
+    @Test fun dateStaysReadableOnEveryGrey() {
+        for (step in 0..20) for (colour in listOf(0xff575b65.toInt(), 0xffc8cbd5.toInt())) {
+            val level = step * 255 / 20
+            val ground = 0xff000000.toInt() or (level shl 16) or (level shl 8) or level
+            assertTrue(PaletteColours.contrast(CaptionInk.on(colour, step / 20f), ground) >= 3f)
+        }
+        assertEquals(0xffc8cbd5.toInt(), CaptionInk.on(0xffc8cbd5.toInt(), .1f))
+    }
+
     @Test fun sceneryNeverFoldsUnlessAPersonIsFound() {
         assertFalse(NotificationFoldPolicy.faces("landscape", false))
         assertTrue(NotificationFoldPolicy.faces("landscape", true))

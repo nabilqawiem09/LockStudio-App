@@ -308,6 +308,9 @@ internal class DepthRenderer {
         renderedClockBox.setEmpty();magazineInkBottom=null // [BARU]
         widgetArrangement=null
         if (w <= 0 || h <= 0) return
+        // The opened player needs the room below the clock, so the widgets stay there with it.
+        if(effects&&sampleStyle==null)WidgetPlacement.keepClear(context,w,h,
+            if(albumMode||cinematicMode||widgetsBelowClock)null else NotificationFold.faces(context,layers,w,h))
         widgetArrangement=WidgetPlacement.base(context,w,h)
         val notificationCount=FreeClockLayers.notificationCount(context,notificationCountOverride) // [BARU] Stable geometry per frame.
         val prefs = DepthStore.prefs(context)

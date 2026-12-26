@@ -149,9 +149,13 @@ internal object LiquidCardGlass {
     /** Quiet text on the glass. The usual greys are too faint without a dense card behind them. */
     fun quiet(light: Boolean) = IosNotificationCard.primary(light) and 0xffffff or (0xd9 shl 24)
 
+    /** Buttons, the Now Bar and small labels, in the theme of their icons. False when the solid shape is needed. */
+    fun control(context: Context, canvas: Canvas, image: Bitmap?, screenW: Float, screenH: Float, box: RectF, radius: Float) =
+        on(context) && draw(context, canvas, image, screenW, screenH, box, radius, false, WallpaperPalette.now?.light ?: false)
+
     /** False when there is no wallpaper to show through; the caller then draws its solid card. */
     fun draw(context: Context, canvas: Canvas, image: Bitmap?, screenW: Float, screenH: Float, box: RectF, radius: Float,
-             expanded: Boolean, light: Boolean): Boolean {
+             expanded: Boolean, light: Boolean, denser: Float = 0f): Boolean {
         if (image == null || image.isRecycled || box.isEmpty || screenW <= 0f || screenH <= 0f) return false
         val density = context.resources.displayMetrics.density
         val scale = max(screenW / image.width, screenH / image.height)
@@ -173,7 +177,7 @@ internal object LiquidCardGlass {
         canvas.clipPath(shape)
         val softened = backdrop(context, canvas, photo, box, corner, density, light)
         val peak = if (softened) LiquidGlassPolicy.soften(brightest) else brightest
-        val alpha = LiquidGlassPolicy.tintAlpha(darkest, peak, LiquidGlassPolicy.grey(tint), light)
+        val alpha = (LiquidGlassPolicy.tintAlpha(darkest, peak, LiquidGlassPolicy.grey(tint), light) + denser.coerceAtLeast(0f)).coerceAtMost(1f)
         paint.reset()
         paint.color = tint and 0xffffff or ((alpha * 255f).toInt() shl 24)
         canvas.drawRect(box, paint)
