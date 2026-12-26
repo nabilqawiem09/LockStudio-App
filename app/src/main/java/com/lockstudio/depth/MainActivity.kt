@@ -1063,7 +1063,7 @@ class MainActivity : Activity() {
         toggle(local("Warna media ikut album","Album-based media tint"),"media_album_tint",true)
         label(local("Now Bar dan widget muzik ikut warna gambar album semasa lagu dimainkan.","The Now Bar and Music widget take the colours of the album cover while a song plays."),12f)
         toggle(local("Rentak muzik","Music rhythm"),MusicRhythm.KEY,true)
-        label(local("Bar menari pada Now Bar dan widget muzik semasa lagu dimainkan. Hiasan sahaja, tidak mengikut bunyi sebenar. Berhenti semasa jeda, penjimat bateri atau \"Kurangkan gerakan\".","Bars dance in the Now Bar and Music widget while a song plays. Decoration only; it does not follow the real sound. Stops on pause, in battery saver and with \"Reduce motion\"."),12f)
+        label(local("Bar dan cahaya lembut menari pada Now Bar dan widget muzik semasa lagu dimainkan. Hiasan sahaja, tidak mengikut bunyi sebenar. Berhenti semasa jeda, penjimat bateri atau \"Kurangkan gerakan\".","Bars and a soft glow dance in the Now Bar and Music widget while a song plays. Decoration only; it does not follow the real sound. Stops on pause, in battery saver and with \"Reduce motion\"."),12f)
         toggle(local("Album sebagai wallpaper penuh","Full-screen album artwork"),"media_full_art",false)
         label(local("Hanya semasa media aktif. Wallpaper asal dan mask dipulihkan apabila muzik berhenti.","Only during active media. Original wallpaper and mask return when music stops."),12f) // [BARU]
         group(local("Now Bar","Now Bar"),local("Aktiviti langsung berasingan daripada slot widget.","Live activities are separate from widget slots."),collapsed=true)

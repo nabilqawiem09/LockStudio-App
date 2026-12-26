@@ -1,7 +1,7 @@
 package com.lockstudio.depth
 
 /** Colours of the playing song's cover for the music surfaces. Text on [fill] is always white. */
-internal data class AlbumColours(val fill:Int,val accent:Int,val onAccent:Int) {
+internal data class AlbumColours(val fill:Int,val accent:Int,val onAccent:Int,val glow:Int) {
     companion object {
         const val SIZE=24
         /** Strong enough to differ from a wallpaper of the same colour, while the glass still shows a little. */
@@ -18,7 +18,10 @@ internal data class AlbumColours(val fill:Int,val accent:Int,val onAccent:Int) {
             // Yellow and green look brighter than blue at the same lightness, so they get a darker fill.
             val fill=(34 downTo 12).map{PaletteColours.hsl(hue,.74f*tint,it/100f)}
                 .firstOrNull{PaletteColours.contrast(INK,it)>=8f}?:PaletteColours.hsl(hue,.74f*tint,.12f)
-            return AlbumColours(fill,PaletteColours.readable(PaletteColours.hsl(hue,.92f*tint,.72f),fill,4f),PaletteColours.hsl(hue,.60f*tint,.10f))
+            // As bright as the small text on top of it allows, so the glow may be strong anywhere.
+            val glow=(60 downTo 12).map{PaletteColours.hsl(hue,.95f*tint,it/100f)}
+                .firstOrNull{PaletteColours.contrast(QUIET,it)>=4.1f}?:fill
+            return AlbumColours(fill,PaletteColours.readable(PaletteColours.hsl(hue,.92f*tint,.72f),fill,4f),PaletteColours.hsl(hue,.60f*tint,.10f),glow)
         }
     }
 }

@@ -758,16 +758,17 @@ class LockLayoutTest {
     @Test fun rhythmBarsStayInRange(){
         for(t in 0L..20000L step 37L)for(i in 0 until 40)assertTrue(MusicRhythm.level(i,40,t) in MusicRhythm.REST..1f)
     }
-    @Test fun textStaysReadableOverRhythmBars(){
-        for(cover in listOf(0xffc8a070,0xff2060c0,0xff30a040,0xffe0d030,0xffc02030,0xff808080,0xffffffff)){
-            val album=AlbumColours.of(IntArray(576){cover.toInt()})!!
-            fun over(top:Int,under:Int,alpha:Float):Int{
-                fun part(shift:Int)=((top shr shift and 255)*alpha+(under shr shift and 255)*(1f-alpha)).toInt() shl shift
-                return 0xff000000.toInt() or part(16) or part(8) or part(0)
-            }
-            val ground=over(album.accent,album.fill,MusicRhythm.BACK_ALPHA)
-            assertTrue("$cover ink",PaletteColours.contrast(AlbumColours.INK,ground)>=4.5f)
-            assertTrue("$cover quiet",PaletteColours.contrast(AlbumColours.QUIET,ground)>=4f)
+    @Test fun textStaysReadableOverTheRhythmGlow(){
+        for(hue in 0 until 360 step 10)for(tint in listOf(0f,.4f,.9f)){
+            val album=AlbumColours.of(IntArray(576){PaletteColours.hsl(hue.toFloat(),tint,.5f)})!!
+            assertTrue("$hue ink",PaletteColours.contrast(AlbumColours.INK,album.glow)>=4.5f)
+            assertTrue("$hue quiet",PaletteColours.contrast(AlbumColours.QUIET,album.glow)>=4f)
+            assertTrue("$hue visible",PaletteColours.contrast(album.glow,album.fill)>=1.35f)
         }
+    }
+    @Test fun glowFadesOutCompletely(){
+        assertEquals(1f,MusicRhythm.falloff(0f),0f)
+        assertEquals(0f,MusicRhythm.falloff(1f),0f)
+        for(i in 1..20)assertTrue(MusicRhythm.falloff(i/20f)<MusicRhythm.falloff((i-1)/20f))
     }
 }
