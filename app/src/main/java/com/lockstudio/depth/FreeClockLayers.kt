@@ -157,7 +157,7 @@ internal object FreeClockLayers {
         for(l in layers.take(24))arr.put(JSONObject().put("type",l.type).put("x",l.x.toDouble()).put("y",l.y.toDouble()).put("size",l.size.toDouble()).put("rotation",l.rotation.toDouble()).put("text",l.text.take(80)).put("color",l.color))
         p.edit().putString(KEY,arr.toString()).apply()
     }
-    fun chooseImage(a:Activity){a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {addCategory(Intent.CATEGORY_OPENABLE);type="image/*"},IMAGE_REQUEST)}
+    fun chooseImage(a:Activity){if(!PhotoPicker.open(a,PhotoPicker.IMAGE,IMAGE_REQUEST))Toast.makeText(a,if(StudioLocale.ms(a))"Galeri tidak tersedia" else "Gallery unavailable",Toast.LENGTH_SHORT).show()}
     fun importImage(a:Activity,data:Intent?,changed:()->Unit){
         val uri=data?.data?:return;val c=a.applicationContext
         Thread {

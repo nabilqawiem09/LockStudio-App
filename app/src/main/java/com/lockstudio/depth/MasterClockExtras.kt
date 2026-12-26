@@ -124,9 +124,7 @@ internal object MasterClockExtras {
         dialog.window?.setLayout(-1, (a.resources.displayMetrics.heightPixels*0.80f).toInt())
     }
     fun chooseGif(activity:Activity) {
-        activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE);type="image/gif"
-        },GIF_REQUEST)
+        if(!PhotoPicker.open(activity,PhotoPicker.GIF,GIF_REQUEST))Toast.makeText(activity,if(StudioLocale.ms(activity))"Galeri tidak tersedia" else "Gallery unavailable",Toast.LENGTH_SHORT).show()
     }
     fun importGif(activity:Activity,data:Intent?,changed:()->Unit) {
         val uri=data?.data?:return

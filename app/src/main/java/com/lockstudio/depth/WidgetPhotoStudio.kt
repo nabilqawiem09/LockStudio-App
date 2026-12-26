@@ -73,8 +73,8 @@ internal object WidgetPhotoStudio {
     fun pick(a:Activity,id:String){
         if(!valid(id)||!LockNotificationService.unlocked(a))return
         prefs(a).edit().putString("widget_image_pending",id).apply()
-        runCatching{a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},REQUEST)}
-            .onFailure{Toast.makeText(a,t(a,"Galeri tidak tersedia","Gallery unavailable"),Toast.LENGTH_SHORT).show()}
+        if(!PhotoPicker.open(a,PhotoPicker.IMAGE,REQUEST))
+            Toast.makeText(a,t(a,"Galeri tidak tersedia","Gallery unavailable"),Toast.LENGTH_SHORT).show()
     }
     fun result(a:Activity,request:Int,result:Int,data:Intent?,changed:()->Unit):Boolean{
         if(request!=REQUEST)return false

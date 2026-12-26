@@ -144,6 +144,31 @@ def probe(action):
     sh(f"am broadcast -W -n {APP}/.BackupProbe -a {action}")
 
 
+def photo_file():
+    path = out / "device-test.png"
+    path.write_bytes(png(600, 600, (220, 90, 40, 255)))
+    return path
+
+
+def tap_photo():
+    """Tap the first picture in the photo picker, once its grid has loaded."""
+    screen = ""
+    for _ in range(12):
+        sh("uiautomator dump /sdcard/picker.xml")
+        screen = sh("cat /sdcard/picker.xml")
+        for node in re.findall(r"<node [^>]*>", screen):
+            label = re.search(r'content-desc="([^"]*)"', node)
+            box = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+            if label and box and re.match(r"(Photo|Media|Image)\b.*\d", label.group(1)):
+                left, top, right, bottom = map(int, box.groups())
+                sh(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
+                if wait(lambda: "photopicker" not in front().lower(), 8):
+                    return True
+        time.sleep(1.5)
+    print("      labels: " + " | ".join(filter(None, re.findall(r'(?:content-desc|text)="([^"]*)"', screen))))
+    return False
+
+
 def bank_app():
     for name in ("com.android.contacts", "com.google.android.contacts", "com.android.deskclock",
                  "com.google.android.deskclock", "com.android.gallery3d"):
@@ -194,6 +219,17 @@ print("      wallpaper files: " + " ".join(active_files().split()))
 if not large:
     print(sh("logcat -d -s PhotoQuality AutoSceneDepth DepthStore AndroidRuntime | tail -30"))
 check("the wallpaper is brought to the chosen size", large)
+
+# Choosing a picture opens the photo grid, and the picture is kept in the app's own files.
+adb("push", str(photo_file()), "/sdcard/Pictures/device-test.png", check=True)
+sh("content call --uri content://media --method scan_file --arg /sdcard/Pictures/device-test.png")
+for kind in ("image/gif", "video/*", "image/*"):
+    home()
+    sh(f"am start --activity-clear-task -n {APP}/.PickProbe --es type '{kind}'")
+    check(f"choosing {kind} opens Photos", wait(lambda: "photopicker" in front().lower(), 15))
+check("a picture can be tapped in Photos", tap_photo())
+check("the chosen picture is kept by the app",
+      wait(lambda: sh(f"run-as {APP} ls files/smart_widget_photo.png") == "files/smart_widget_photo.png", 20))
 
 # Something other than the user switches the service off.
 home()

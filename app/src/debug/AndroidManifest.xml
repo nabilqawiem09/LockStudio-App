@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Test builds only. The published release build does not contain this receiver. -->
+<!-- Test builds only. The published release build does not contain these. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <receiver android:name=".BackupProbe" android:exported="true"
+            android:permission="android.permission.DUMP" />
+        <activity android:name=".PickProbe" android:exported="true"
             android:permission="android.permission.DUMP" />
     </application>
 </manifest>
