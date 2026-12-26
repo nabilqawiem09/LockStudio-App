@@ -97,6 +97,26 @@ class LockLayoutTest {
         assertEquals(playing,echo.shown("a",buffering,99000L))
     }
 
+    @Test fun albumColoursKeepTheTextReadableOnAnyBackdrop(){
+        val covers=(0 until 360 step 15).map{PaletteColours.hsl(it.toFloat(),.8f,.5f)}+
+            listOf(0xff000000,0xffffffff,0xff808080,0xffc8a070,0xff3a2a1c).map{it.toInt()}
+        for(cover in covers){
+            val album=AlbumColours.of(IntArray(AlbumColours.SIZE*AlbumColours.SIZE){cover})!!
+            for(behind in listOf(0xff000000,0xffa98d6a,0xffffffff).map{it.toInt()}){
+                fun part(shift:Int)=((album.fill shr shift and 255)*AlbumColours.FILL_ALPHA+(behind shr shift and 255)*(1f-AlbumColours.FILL_ALPHA)).toInt() shl shift
+                val ground=0xff000000.toInt() or part(16) or part(8) or part(0)
+                assertTrue(PaletteColours.contrast(AlbumColours.INK,ground)>=4.5f)
+                assertTrue(PaletteColours.contrast(AlbumColours.QUIET,ground)>=4f)
+            }
+            assertTrue(PaletteColours.contrast(album.onAccent,album.accent)>=4.5f)
+        }
+        // Brown and orange covers stay brown and orange, grey ones stay almost grey.
+        val brown=AlbumColours.of(IntArray(576){0xffc8a070.toInt()})!!.fill
+        assertTrue((brown shr 16 and 255)>(brown and 255)*2)
+        val grey=AlbumColours.of(IntArray(576){0xff808080.toInt()})!!.fill
+        assertTrue(kotlin.math.abs((grey shr 16 and 255)-(grey and 255))<3)
+    }
+
     @Test fun skipButtonsAreFoundByName(){
         assertTrue(SkipWords.matches("Next track",true))
         assertTrue(SkipWords.matches("com.player.SKIP_TO_NEXT",true))

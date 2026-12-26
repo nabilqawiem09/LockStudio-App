@@ -186,11 +186,12 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     private fun barBackdrop(bg:Bitmap?,w:Float,h:Float){barPicture=bg;barScreenW=w;barScreenH=h}
     private fun barDetail(tint:Int)=if(barGlass)LiquidCardGlass.quiet(WallpaperPalette.now?.light?:false) else tint
     // [BARU] Keep the center label independent of the play/pause touch target.
-    private fun drawPlayer(canvas:Canvas,title:String,playing:Boolean,canToggle:Boolean,live:Boolean,progress:Float?=null,artist:String="",art:Bitmap?=null){ // [BARU] Real progress in the compact player.
+    private fun drawPlayer(canvas:Canvas,title:String,playing:Boolean,canToggle:Boolean,live:Boolean,progress:Float?=null,artist:String="",art:Bitmap?=null,album:AlbumColours?=null){ // [BARU] Real progress in the compact player.
         val cy=capsule.centerY()
         val end=capsule.right-if(canToggle)bp(48f) else bp(12f)
         barSurface(canvas,0xf01a202c.toInt())
-        val accent=barTint(0xffa5d4ff.toInt())
+        album?.let{albumFill(canvas,capsule,capsule.height()/2f,it)}
+        val accent=album?.accent?:barTint(0xffa5d4ff.toInt())
         p.color=accent
         // [BARU] Actual cover art in the compact Now Bar.
         if(art!=null&&!art.isRecycled){
@@ -206,12 +207,12 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             canvas.drawRoundRect(x,cy-half,x+bp(2.5f),cy+half,bp(1f),bp(1f),p)
         }
         val start=capsule.left+bp(if(art!=null)43f else 38f)
-        barLabel(canvas,title,start,cy+bp(if(artist.isNotBlank()) -5f else if(progress!=null)1f else 5f),14f,barInk(),end-start)
-        if(artist.isNotBlank())barLabel(canvas,artist,start,cy+bp(7f),10f,barDetail(accent),end-start) // [BARU] Real artist subtitle.
+        barLabel(canvas,title,start,cy+bp(if(artist.isNotBlank()) -5f else if(progress!=null)1f else 5f),14f,if(album!=null)AlbumColours.INK else barInk(),end-start)
+        if(artist.isNotBlank())barLabel(canvas,artist,start,cy+bp(7f),10f,if(album!=null)AlbumColours.QUIET else barDetail(accent),end-start) // [BARU] Real artist subtitle.
         // [BARU] Progress appears only if the session supplies position and duration.
         if(progress!=null&&end-start>bp(12f)){
             val y=cy+bp(if(artist.isNotBlank()) 13f else 9f);val right=end-bp(5f)
-            p.color=barTrack(0xff394b60.toInt())
+            p.color=if(album!=null)AlbumColours.TRACK else barTrack(0xff394b60.toInt())
             canvas.drawRoundRect(start,y,right,y+bp(2f),bp(1f),bp(1f),p)
             p.color=accent
             canvas.drawRoundRect(start,y,start+(right-start)*progress,y+bp(2f),bp(1f),bp(1f),p)
@@ -221,7 +222,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         if(!canToggle)return
         val x=capsule.right-bp(24f)
         canvas.drawCircle(x,cy,bp(17f),p)
-        p.color=WallpaperPalette.now?.card?:0xff102036.toInt()
+        p.color=album?.onAccent?:WallpaperPalette.now?.card?:0xff102036.toInt()
         if(playing){
             for(i in -1..1 step 2)canvas.drawRoundRect(x+bp(i*4f-1.6f),cy-bp(6f),x+bp(i*4f+1.6f),cy+bp(6f),bp(1f),bp(1f),p)
         }else{
@@ -339,7 +340,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val chosen=items[Math.floorMod(barIndex,items.size)]
         if(chosen.id=="media"){
             val actions=previewMedia?.playbackState?.actions?:0L
-            drawPlayer(canvas,chosen.title,true,actions and (PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PAUSE)!=0L,false,previewMedia?.let{mediaProgress(it)})
+            drawPlayer(canvas,chosen.title,true,actions and (PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PAUSE)!=0L,false,previewMedia?.let{mediaProgress(it)},
+                album=album(SmartWidgets.track(c,previewMedia).art)) // Only its colours, so the switch has a visible effect here too.
         }else drawStatus(canvas,chosen,false)
 
     }
@@ -512,23 +514,33 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             (Color.green(base)*.70f+Color.green(chosen)*.30f).toInt(),
             (Color.blue(base)*.70f+Color.blue(chosen)*.30f).toInt())
     }
-    // [BARU] Derive media tint from a bounded album sample.
+    // Colours of the cover, read from a small copy once per picture; null while the switch is off.
     private var albumSource:Bitmap?=null
-    private var albumTint=0
-    private fun tintOf(art:Bitmap?):Int{
-        if(art===albumSource)return albumTint
-        albumSource=art;albumTint=0
-        if(art!=null&&!art.isRecycled)runCatching{
-            val small=Bitmap.createScaledBitmap(art,8,8,true)
-            val pixels=IntArray(64)
-            try{small.getPixels(pixels,0,8,0,0,8,8)}finally{if(small!==art)small.recycle()}
-            var r=0;var g=0;var b=0
-            for(p in pixels){r+=Color.red(p);g+=Color.green(p);b+=Color.blue(p)}
-            albumTint=Color.argb(62,r/64,g/64,b/64)
-        }
-        return albumTint
+    private var albumRead:AlbumColours?=null
+    private fun album(art:Bitmap?):AlbumColours?{
+        if(art==null||art.isRecycled||!DepthStore.prefs(c).getBoolean("media_album_tint",true))return null
+        if(art===albumSource)return albumRead
+        albumSource=art
+        albumRead=runCatching{
+            val size=AlbumColours.SIZE
+            val small=Bitmap.createScaledBitmap(art,size,size,true)
+            val cpu=if(small.config==Bitmap.Config.HARDWARE)small.copy(Bitmap.Config.ARGB_8888,false) else small
+            val pixels=IntArray(size*size)
+            try{cpu.getPixels(pixels,0,size,0,0,size,size)}finally{if(cpu!==small)cpu.recycle();if(small!==art)small.recycle()}
+            AlbumColours.of(pixels)
+        }.getOrNull()
+        return albumRead
     }
-    fun stop(){expandedPlayer=false;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;echo.clear();watch(null);invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumTint=0} // [BARU] Drop wallpaper and album references on detach.
+    /** Colours a finished surface and leaves its bright rim free. */
+    private fun albumFill(canvas:Canvas,area:RectF,radius:Float,colours:AlbumColours){
+        val rim=dp(1.2f)
+        val inner=RectF(area).apply{inset(rim,rim)}
+        val corner=(min(radius,min(area.width(),area.height())/2f)-rim).coerceAtLeast(0f)
+        p.reset();p.isAntiAlias=true
+        p.color=colours.fill and 0xffffff or ((AlbumColours.FILL_ALPHA*255f).toInt() shl 24)
+        canvas.drawRoundRect(inner,corner,corner,p)
+    }
+    fun stop(){expandedPlayer=false;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;echo.clear();watch(null);invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumRead=null} // [BARU] Drop wallpaper and album references on detach.
     fun clear(){compactPlayer=false;statusBarVisible=false;barCount=0;barArea.setEmpty();hits.clear();swipeRect.setEmpty();seekRect.setEmpty();drawnMedia=null}
     fun hit(x:Float,y:Float)=hits.firstOrNull{it.first.contains(x,y)}?.second
     fun action(x:Float,y:Float){
@@ -894,16 +906,18 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                     surface.draw(canvas,r,SmartWidgets.material(c,id),radius,prefs.getInt("smart_opacity_$id",74),bg,w,h,false,widgetLight(bg))
                 }
                 val custom=!masked&&WidgetPhotoStudio.draw(c,canvas,id,r,radius)
+                val album=if(id=="music"&&!masked&&!custom&&!bare&&!plainTiles)album(data.art) else null
+                album?.let{albumFill(canvas,r,radius,it)}
                 // [BARU] Without a tile behind it, the text follows the brightness of the picture under it.
                 val open=bare&&!custom
                 darkInk=open&&brightness(bg,RectF(r.left+r.width()*.2f,r.top,r.right-r.width()*.2f,r.bottom),w,h)>.68f
                 val chosen=open&&palette==null&&colorMode()=="manual"
-                val ink=if(custom)Color.WHITE else if(chosen)baseInk else if(open)(palette?.ink(darkInk)?:if(darkInk)0xff15171b.toInt() else Color.WHITE) else baseInk
-                val muted=if(custom)0xffe4eaf0.toInt() else if(open)(palette?.quiet(darkInk)?:if(darkInk)0xff2b3038.toInt() else 0xffe9edf2.toInt()) else baseMuted
+                val ink=if(custom||album!=null)Color.WHITE else if(chosen)baseInk else if(open)(palette?.ink(darkInk)?:if(darkInk)0xff15171b.toInt() else Color.WHITE) else baseInk
+                val muted=if(custom||album!=null)0xffe4eaf0.toInt() else if(open)(palette?.quiet(darkInk)?:if(darkInk)0xff2b3038.toInt() else 0xffe9edf2.toInt()) else baseMuted
                 if(custom&&WidgetPhotoStudio.photoOnly(id))continue
                 val cx=r.centerX();val inner=(r.width()-dp(5f)).coerceAtLeast(1f)
                 val tint=selectedColor(bg,prefs.getInt("smart_accent_$id",when(id){"activity"->0xffa7d8ff.toInt();"weather","forecast"->0xffa7d8ff.toInt();else->0xffe4cda9.toInt()}))
-                val accent=if(open&&palette!=null)palette.accent(darkInk) else if(darkInk&&!chosen)Color.rgb(Color.red(tint)*3/10,Color.green(tint)*3/10,Color.blue(tint)*3/10) else if(custom)tint else onTile(tint)
+                val accent=if(album!=null)album.accent else if(open&&palette!=null)palette.accent(darkInk) else if(darkInk&&!chosen)Color.rgb(Color.red(tint)*3/10,Color.green(tint)*3/10,Color.blue(tint)*3/10) else if(custom)tint else onTile(tint)
                 val short=rowHeight<dp(55f)
                 val valueSize=if(short)12f else 15f
                 val title=when(id){"rain"->if(StudioLocale.ms(c))"Hujan (maks.)" else "Rain (max)";"uv"->"UV max";"wind"->if(StudioLocale.ms(c))"Angin" else "Wind";"humidity"->if(StudioLocale.ms(c))"Kelembapan" else "Humidity";"sunrise"->if(StudioLocale.ms(c))"Matahari terbit" else "Sunrise";"sunset"->if(StudioLocale.ms(c))"Matahari terbenam" else "Sunset";"feels"->if(StudioLocale.ms(c))"Rasa seperti" else "Feels like";"aqi"->"US AQI";"weather"->if(StudioLocale.ms(c))"Cuaca" else "Weather";"activity"->if(StudioLocale.ms(c))"Langkah" else "Steps";"calendar"->if(StudioLocale.ms(c))"Kalendar" else "Calendar";"date"->if(StudioLocale.ms(c))"Tarikh" else "Date";"glass_circle"->if(StudioLocale.ms(c))"Jam" else "Time";"glass_rect","glass_inline"->"";else->StudioLocale.t(c,data.title)}
@@ -1045,7 +1059,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 // [BARU] Prefer real display metadata and fall back to standard session metadata.
                 val track=SmartWidgets.track(c,controller)
                 drawnMedia=controller;compactPlayer=true
-                drawPlayer(canvas,track.title,playing,canToggle,true,mediaProgress(controller),track.artist,track.art)
+                drawPlayer(canvas,track.title,playing,canToggle,true,mediaProgress(controller),track.artist,track.art,album(track.art))
             }else{
                 drawStatus(canvas,chosen,true);statusBarVisible=true
             }
@@ -1108,8 +1122,9 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         if(sampleId==null&&!interactive && id in listOf("calendar","reminder","health","music","stack","photo"))return 0f
         val prefs=DepthStore.prefs(c)
         val material=sampleMaterial?:SmartWidgets.material(c,id);val shape=sampleShape?:SmartWidgets.shape(c,id) // [BARU] Media follows bulk material too.
-        val light=widgetLight(bg);val ink=widgetInk(bg,if(id=="music")false else light);val muted=if(light&&id!="music")0xff475260.toInt() else 0xffc3ccd8.toInt()
-        val accent=selectedColor(bg,prefs.getInt("smart_accent_$id",if(StudioAppearance.light(c))0xff4268a8.toInt() else 0xffdfc393.toInt()))
+        val album=if(id=="music")album(info.art) else null
+        val light=widgetLight(bg);val ink=if(album!=null)AlbumColours.INK else widgetInk(bg,if(id=="music")false else light);val muted=if(album!=null)AlbumColours.QUIET else if(light&&id!="music")0xff475260.toInt() else 0xffc3ccd8.toInt()
+        val accent=album?.accent?:selectedColor(bg,prefs.getInt("smart_accent_$id",if(StudioAppearance.light(c))0xff4268a8.toInt() else 0xffdfc393.toInt()))
         val complex=id in listOf("music","focus","calendar","reminder","photo","stack")
         val wanted=when(shape){"Circle"->72f;"Square"->110f;"Capsule"->64f;"Medium"->104f;"Feature"->156f;"Editorial"->184f;else->108f}
         val height=min(room,dp(if(id=="music")156f else if(id=="focus")108f else wanted))
@@ -1120,16 +1135,13 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val r=RectF((w-width)/2,top,(w+width)/2,top+height)
         val radius=if(shape=="Circle"&&!complex)min(r.width(),r.height())/2 else dp(prefs.getInt("smart_radius_$id",24).coerceIn(8,32).toFloat())
         surface.draw(canvas,r,material,if(id=="music")dp(if(orbit)PLAYER_RADIUS else 28f) else radius,prefs.getInt("smart_opacity_$id",74).coerceIn(40,100),bg,w,h,false,if(id=="music")false else light)
-        WidgetPhotoStudio.draw(c,canvas,id,r,radius) // [BARU]
+        val ownPhoto=WidgetPhotoStudio.draw(c,canvas,id,r,radius) // [BARU]
+        if(album!=null&&!ownPhoto)albumFill(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),album)
         if(interactive&&pages.size>1)swipeRect.set(r)
         if(id=="music"&&interactive&&!sample)drawnMedia=controller
         // [BARU] Keep essential controls usable even in the space left by notifications.
         if((id=="music"&&height<dp(94f))||(id=="focus"&&height<dp(102f))){
             if(id=="music"){
-                if(prefs.getBoolean("media_album_tint",true)){
-                    val round=dp(if(orbit)PLAYER_RADIUS else 28f)
-                    p.reset();p.isAntiAlias=true;p.color=tintOf(info.art);canvas.drawRoundRect(r,round,round,p)
-                }
                 val side=min(dp(48f),height-dp(16f))
                 val art=RectF(r.left+dp(10f),r.centerY()-side/2f,r.left+dp(10f)+side,r.centerY()+side/2f)
                 cover(canvas,art,dp(10f),info.art,ink)
@@ -1159,11 +1171,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             return finishPage(r.bottom)
         }
         if(id=="music"){
-            if(prefs.getBoolean("media_album_tint",true)){
-                p.reset();p.isAntiAlias=true;p.color=tintOf(info.art);canvas.drawRoundRect(r,dp(if(orbit)PLAYER_RADIUS else 28f),dp(if(orbit)PLAYER_RADIUS else 28f),p)
-            } // [BARU] Preserve text contrast and existing controls.
             // [BARU] Wide GlassLock-inspired player: actual album art, track, progress and transport.
-            val white=widgetInk(bg,false);val muted=0xffc7cbd5.toInt()
+            val white=ink
             val compact=height<dp(132f)
             val artSize=dp(if(compact)36f else 52f)
             val art=RectF(r.left+dp(14f),r.top+dp(12f),r.left+dp(14f)+artSize,r.top+dp(12f)+artSize)
