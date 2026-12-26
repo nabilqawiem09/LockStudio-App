@@ -57,7 +57,7 @@ internal class PremiumGlass {
 // [BARU] Shared standard optical glass. Independent implementation of edge-distance
 // refraction; no launcher source, binary resources, depth bevel or RGB splitting.
 // A bounded shared wallpaper cache keeps blur off the steady-state drawing path.
-private object OpticalTextureCache {
+internal object OpticalTextureCache {
     private data class Key(val image:Bitmap,val radius:Int,val width:Int,val height:Int)
     private val cache=object:android.util.LruCache<Key,Bitmap>(12*1024*1024){
         override fun sizeOf(key:Key,value:Bitmap)=value.byteCount

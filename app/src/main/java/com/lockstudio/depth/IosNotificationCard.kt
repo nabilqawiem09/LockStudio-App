@@ -53,6 +53,11 @@ internal object IosNotificationCard {
     // [BARU] Frosted oval uses the cached real wallpaper, not a fake blur or opaque panel.
     // [BARU] Expanded readers use a stronger tint; missing wallpaper retains the matte fallback.
     fun readerRowColor(light:Boolean)=if(light)0x48ffffff else 0x48101925
+    /** One row, bubble or button on an expanded card. */
+    fun readerRow(c:Context,canvas:Canvas,r:RectF,radius:Float,light:Boolean){
+        if(LiquidCardGlass.on(c))LiquidCardGlass.row(c,canvas,r,radius,light)
+        else canvas.drawRoundRect(r,radius,radius,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=readerRowColor(light)})
+    }
     fun capsuleFill(light:Boolean)=WallpaperPalette.now?.let{it.card(light) and 0xf0ffffff.toInt()}?:if(light)0xf3f2f4f8.toInt() else 0xe3222936.toInt()
     fun surface(c:Context,canvas:Canvas,r:RectF,expanded:Boolean=false,
                 optics:OpticalBackdrop?=null,wallpaper:Bitmap?=null,screenW:Float=0f,screenH:Float=0f){
@@ -61,6 +66,7 @@ internal object IosNotificationCard {
         val light=NotificationLooks.light(c)
         val p=Paint(Paint.ANTI_ALIAS_FLAG)
         val radius=NotificationCapsule.radius(r.width(),r.height(),d,expanded)
+        if(optics!=null&&LiquidCardGlass.on(c)&&LiquidCardGlass.draw(c,canvas,wallpaper,screenW,screenH,r,radius,expanded,light))return
         val frosted=optics?.draw(canvas,wallpaper,screenW,screenH,r,radius,22f*d,0f,
             saturation=1.10f,rim=0f,reduced=true)==true // [BARU] No costly refraction; reuse bounded blur cache.
         // [BARU] One shared wallpaper blur with readable expanded-message contrast.
@@ -116,6 +122,8 @@ internal object IosNotificationCard {
         val density=c.resources.displayMetrics.density
         val light=(drawSurface||surfaceAlreadyDrawn)&&NotificationLooks.light(c) // [BARU]
         fun dp(v:Float)=v*density
+        val glass=(drawSurface||surfaceAlreadyDrawn)&&LiquidCardGlass.on(c)
+        val quiet=if(glass)LiquidCardGlass.quiet(light) else secondary(light)
         if(drawSurface)surface(c,canvas,r,expandedHeader,optics,wallpaper,screenW,screenH) // [BARU]
         val p=TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         fun line(s:String,x:Float,baseline:Float,sp:Float,color:Int,width:Float,bold:Boolean=false){
@@ -152,8 +160,8 @@ internal object IosNotificationCard {
         val y=if(expandedHeader)r.top+pad+dp(11f) else if(dense)r.centerY()-dp(3f) else max(r.top+dp(14f),r.centerY()-dp(17f)) // [BARU]
         p.textSize=dp(11f);p.typeface=Typeface.DEFAULT
         val stampWidth=min(width*0.36f,p.measureText(time)+dp(2f)) // [BARU]
-        line(app,x,y,12f,secondary(light),width-stampWidth-dp(6f),true)
-        line(time,right-stampWidth,y,11f,timeColor(light),stampWidth)
+        line(app,x,y,12f,quiet,width-stampWidth-dp(6f),true)
+        line(time,right-stampWidth,y,11f,if(glass)quiet else timeColor(light),stampWidth)
         val titleY=y+dp(if(small)16f else 18f)
         // [BARU] Group count stays inside the oval, never below the app icon.
         // [BARU] The compact chip announces that tapping expands the conversation.
@@ -166,7 +174,7 @@ internal object IosNotificationCard {
         p.textSize=dp(11f);p.typeface=Typeface.DEFAULT_BOLD
         val countWidth=if(countLabel.isNotEmpty())min(width*.35f,p.measureText(countLabel)+dp(5f)) else 0f
         line(title,x,titleY,if(dense)13f else 15f,primary(light),width-countWidth-dp(if(countWidth>0f)4f else 0f),true)
-        if(countWidth>0f)line(countLabel,right-countWidth,titleY,11f,secondary(light),countWidth,true)
+        if(countWidth>0f)line(countLabel,right-countWidth,titleY,11f,quiet,countWidth,true)
         if(!expandedHeader){ // [BARU] A compact capsule shows a single message preview; tap for details.
             if(!dense&&body.isNotBlank())line(body,x,titleY+dp(16f),13f,bodyColor(light),width) // [BARU] Tap dense rows for body/details.
             canvas.restore();return
@@ -187,7 +195,7 @@ internal object IosNotificationCard {
             canvas.save();canvas.clipRect(x,bodyTop,right,bodyBottom);canvas.translate(x,bodyTop);l.draw(canvas);canvas.restore()
             }
         }
-        if(showFooter)line(footer,x,footerY,11f,secondary(light),width,true)
+        if(showFooter)line(footer,x,footerY,11f,quiet,width,true)
         canvas.restore()
     }
     // [BARU] Both previews use the same compact stack budget as the lockscreen.
