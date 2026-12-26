@@ -82,6 +82,9 @@ internal object AccessGuard {
             lastWindow, settingsPackage(c))
         if (off) p.edit().putBoolean(PREF_USER_OFF, true).commit()
         LockDiary.note("accessibility disconnected" + if (off) ", switched off in settings" else "")
+        // Android may stop or freeze this process as soon as the service is gone, before the
+        // delayed check runs. So a service that went off is switched back on here already.
+        if (!BankShield.accessibilityEnabled(c)) runCatching { check(c) }.onFailure { Log.w("AccessGuard", "Check failed", it) }
     }
 
     private fun settingsPackage(c: Context) = runCatching {
