@@ -102,6 +102,7 @@ internal object IntelligentStudio {
         link(clocks,"master_dual_tone","Dua warna jam dan minit","Dual-tone hours & minutes","Edit · Masa & warna","Edit · Time & color")
         link(clocks,"magazine_pro","Magazine Pro","Magazine Pro","Edit · Masa & warna","Edit · Time & color",true)
         val visual=section("Wallpaper & video","Wallpaper & video")
+        link(visual,PhotoQuality.KEY,"Kualiti wallpaper","Wallpaper quality","Full HD, 2K atau 4K","Full HD, 2K or 4K",true)
         link(visual,"wallpaper_filters","Penapis wallpaper","Wallpaper Filter Studio","Studio · Wallpaper","Studio · Wallpaper",true)
         link(visual,"cinematic_video","Studio video depth","Cinematic Video Studio","Studio · Wallpaper","Studio · Wallpaper",true)
         link(visual,"profiles","Profil, jadual & sejarah","Profiles, schedule & history","Studio · Profil wallpaper","Studio · Wallpaper profiles",true)

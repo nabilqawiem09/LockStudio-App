@@ -189,7 +189,7 @@ internal object PortraitStudio {
         val portrait=if(s.enabled&&s.strength>0)protectedCompose(layers,s) else null
         val spatial=if(s.spatial&&(!s.enabled||s.protect)&&!safeFlatPortrait(s))
             runCatching{SmartPortrait.spatialBackground(portrait?:layers.background,subject)}.getOrNull() else null
-        return layers.copy(portrait=portrait,spatial=spatial)
+        return layers.copy(portrait=portrait,spatial=spatial,detail=if(layers.sharp!=null)PhotoQuality.detail(layers.background,portrait) else null)
     }
 
     // [BARU] Variable-radius blur: each row gets its own smoothly changing

@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private var layers: DepthStore.Layers? = null
     private var loadedRevision=-1L
     private var selected: Bitmap? = null
+    private var selectedPhoto: PhotoQuality.Import? = null
+    private var qualityRow: TextView? = null
     private var segmenterUsed = false
     private var busy = false
     private lateinit var preview: View
@@ -488,6 +490,9 @@ class MainActivity : Activity() {
         intelligentTargets["wallpaper_filters"]=0 to button(local("Studio penapis wallpaper","Wallpaper Filter Studio")+"  ›",R.drawable.flow_ic_filter){
             if(!busy)WallpaperFilterStudio.show(this,layers){preview.invalidate();tabPreview?.invalidate();refreshGallery()}
         } // [BARU]
+        intelligentTargets[PhotoQuality.KEY]=0 to button(local("Kualiti wallpaper","Wallpaper quality"),R.drawable.flow_ic_picture){
+            if(!busy)choosePhotoQuality()
+        }.also{qualityRow=it;showPhotoQuality()}
         intelligentTargets["cinematic_video"]=0 to button("Cinematic Video Studio  ›",R.drawable.flow_ic_movie){
             if(!busy)CinematicStudio.show(this,layers)
         } // [BARU]
@@ -1360,9 +1365,11 @@ class MainActivity : Activity() {
         Thread {
             try {
                 val image = readBitmap(uri)
+                val photo = PhotoQuality.import(applicationContext, uri)
                 runOnUiThread {
                     if (!isDestroyed) {
                         selected = image
+                        selectedPhoto = photo
                         segment(image)
                     }
                 }
@@ -1425,6 +1432,7 @@ class MainActivity : Activity() {
     private fun persist(newLayers: DepthStore.Layers,missingSubject:Boolean=false,runScene:Boolean=true) {
         setBusy(true, this@MainActivity.getString(R.string.studio_text_106))
         val context = applicationContext
+        val photo = selectedPhoto
         val aspect = screenAspect()
         Thread {
             try {
@@ -1433,13 +1441,13 @@ class MainActivity : Activity() {
                 // [BARU] Semantic layer supplements the original AI subject layer.
                 val scene=if(runScene)AutoSceneDepth.analyze(context,newLayers.background,newLayers.foreground) else null
                 if(missingSubject&&scene==null){runOnUiThread{if(!isDestroyed)offerManualDepth(newLayers.background,getString(R.string.studio_text_103))};return@Thread}
-                val segmented=newLayers.copy(foreground=if(missingSubject)scene?.foreground?:newLayers.foreground else newLayers.foreground,scene=scene?.foreground,focus=scene?.focused,human=scene?.human)
+                val segmented=newLayers.copy(foreground=if(missingSubject)scene?.foreground?:newLayers.foreground else newLayers.foreground,scene=scene?.foreground,focus=scene?.focused,human=scene?.human,sharp=photo?.sharp)
                 // [BARU] Apply saved portrait preferences to each newly selected photo off the UI thread.
                 val info=SmartPortrait.detect(segmented.background,segmented.foreground,scene?.labels?.joinToString(", ").orEmpty())
                 val currentPortrait=PortraitStudio.settings(settings)
                 val portraitConfig=if(currentPortrait.smartPreset&&currentPortrait.enabled)PortraitStudio.suggested(currentPortrait,info.kind) else currentPortrait
                 val prepared=PortraitStudio.prepare(segmented,portraitConfig)
-                DepthStore.save(context, prepared)
+                DepthStore.save(context, prepared, photo?.directory, newPicture = true)
                 val editor = settings.edit().putString("scene_depth_labels",scene?.labels?.joinToString(", ").orEmpty()).putInt("scene_mask_schema",3).putString("depth_mask_source","auto")
                 SmartPortrait.write(editor,info)
                 editor.putInt("portrait_protection_schema",3) // [BARU]
@@ -1459,7 +1467,8 @@ class MainActivity : Activity() {
                         syncClockSliders()
                         setBusy(false, if (fit != null) // [BARU] Report only applied fits.
                             this@MainActivity.getString(R.string.studio_text_107)
-                            else this@MainActivity.getString(R.string.studio_text_108))
+                            else this@MainActivity.getString(R.string.studio_text_108),
+                            photo?.sharp?.let { " · " + PhotoQuality.level(this@MainActivity).label + " (" + it.width + " × " + it.height + ")" }.orEmpty())
                     }
                 }
             } catch (error: Exception) {
@@ -1481,7 +1490,8 @@ class MainActivity : Activity() {
             }}
         }.start()
     }
-    private fun setBusy(value: Boolean, message: String) {
+    private fun setBusy(value: Boolean, text: String, detail: String = "") {
+        val message = text + detail
         busy = value
         WallpaperProfiles.editingPhoto=value // [BARU] Do not switch while an image is being processed.
         status.text = message
@@ -1490,6 +1500,58 @@ class MainActivity : Activity() {
         retry.isEnabled = !busy && selected != null
         applyWallpaper.isEnabled = !busy && layers != null
         if (!busy) recolor()
+    }
+
+    private fun showPhotoQuality() {
+        val ms = StudioLocale.ms(this)
+        qualityRow?.let {
+            FlowUi.row(it, if (ms) "Kualiti wallpaper" else "Wallpaper quality",
+                PhotoQuality.level(this).label + if (ms) " · automatik untuk setiap wallpaper" else " · applied to every wallpaper")
+        }
+    }
+
+    private fun choosePhotoQuality() {
+        val ms = StudioLocale.ms(this)
+        val levels = PhotoQuality.Level.entries
+        val best = PhotoQuality.recommended(this)
+        val names = levels.map {
+            it.label + " · " + it.edge + (if (ms) " piksel" else " pixels") +
+                if (it == best) (if (ms) " · sesuai skrin ini" else " · fits this screen") else ""
+        }
+        android.app.AlertDialog.Builder(this).setTitle(if (ms) "Kualiti wallpaper" else "Wallpaper quality")
+            .setSingleChoiceItems(names.toTypedArray(), levels.indexOf(PhotoQuality.level(this))) { dialog, i ->
+                dialog.dismiss()
+                prefs.edit().putString(PhotoQuality.KEY, levels[i].name).apply()
+                showPhotoQuality()
+                applyPhotoQuality()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    // Also covers wallpapers and profiles saved before the level was chosen.
+    private var applyingQuality = false
+    private fun applyPhotoQuality() {
+        if (busy || applyingQuality) return
+        applyingQuality = true
+        val app = applicationContext
+        val ms = StudioLocale.ms(this)
+        Thread {
+            val pending = runCatching { PhotoQuality.pending(app) }.getOrDefault(false)
+            runOnUiThread {
+                if (isDestroyed || busy || !pending) { applyingQuality = false; return@runOnUiThread }
+                val label = PhotoQuality.level(this).label
+                setBusy(true, if (ms) "Menukar wallpaper kepada $label…" else "Changing the wallpaper to $label…")
+                Thread {
+                    val changed = runCatching { PhotoQuality.refresh(app) }.getOrDefault(false)
+                    runOnUiThread {
+                        applyingQuality = false
+                        if (!isDestroyed) {
+                            setBusy(false, if (ms) "Kualiti wallpaper: $label" else "Wallpaper quality: $label")
+                            if (changed) refreshProfileArtwork()
+                        }
+                    }
+                }.start()
+            }
+        }.start()
     }
 
     // [BARU] Rebuild old saved masks once using the new dedicated subject layer.
@@ -1525,6 +1587,7 @@ class MainActivity : Activity() {
                 if(isDestroyed)return@runOnUiThread
                 if(next!=null){layers=next;loadedRevision=prefs.getLong("revision",0L);syncClockSliders();tabPreview?.invalidate()}
                 setBusy(false,if(next!=null){if(ms)"Subjek dikemas kini" else "Subject mask refreshed"}else{if(ms)"Mask asal dikekalkan" else "Original mask retained"})
+                applyPhotoQuality()
             }
         }.start()
     }
@@ -1547,6 +1610,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(tick)
         handler.post(tick)
         upgradeSavedMask() // [BARU]
+        applyPhotoQuality()
     }
 
     override fun onPause() {
