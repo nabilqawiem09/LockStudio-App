@@ -53,6 +53,29 @@ internal object PlayerSpot {
     /** A folded or single notification below the player. */
     const val CARDS_DP=NotificationFoldPolicy.CARD_DP+NotificationFoldPolicy.EDGES_DP
 
+    /** The upright music card, and the least height that still shows the cover well. */
+    const val CARD_DP=190f
+    const val CARD_WIDTH_DP=164f
+    const val CARD_MIN_DP=158f
+    /** On: the upright card. Off: the wide player. */
+    const val CARD="music_card"
+    const val SIDE="music_player_side"
+
+    /**
+     * Top and lower limit of the upright card, or null without room for it. It stands as low as it can, right above
+     * [end], and unlike the wide player it may cover a face.
+     */
+    fun card(usual:Float,end:Float,density:Float,pages:Boolean):Pair<Float,Float>? {
+        val extra=if(pages)PAGES_DP*density else 0f
+        if(end-usual<CARD_MIN_DP*density+extra)return null
+        return maxOf(usual,end-CARD_DP*density-extra) to end
+    }
+    fun cardLeft(side:String?,screen:Float,margin:Float,width:Float)=when(side){
+        "left"->margin
+        "right"->screen-margin-width
+        else->(screen-width)/2f
+    }
+
     /**
      * Top and lower limit of the player between the clock and [end], the top of what stands below it. It keeps
      * below [headBottom] (0 when nothing has to stay clear), as the small card when the large one does not fit there.

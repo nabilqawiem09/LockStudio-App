@@ -136,6 +136,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     }
     // [BARU] The opened music player needs its old place below the clock.
     val playerOpen:Boolean get()=expandedPlayer
+    /** Set by the host when the opened player has room to be the upright card. */
+    var uprightPlayer=false
     private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val text=TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val hits=mutableListOf<Pair<RectF,String>>()
@@ -698,6 +700,49 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             if(interactive)hits.add(box to key)
         }
     }
+    /** Soft shadow around [area] only, so nothing behind translucent glass gets darker. */
+    private fun raise(canvas:Canvas,area:RectF,radius:Float,blurDp:Float,downDp:Float,color:Int){
+        val saved=canvas.save()
+        canvas.clipOutPath(Path().apply{addRoundRect(area,radius,radius,Path.Direction.CW)})
+        p.reset();p.isAntiAlias=true;p.color=Color.BLACK
+        p.setShadowLayer(dp(blurDp),0f,dp(downDp),color)
+        canvas.drawRoundRect(area,radius,radius,p)
+        p.clearShadowLayer()
+        canvas.restoreToCount(saved)
+    }
+    /** The upright player: a large cover, the song, its progress and three buttons above the waves. */
+    private fun uprightCard(canvas:Canvas,r:RectF,info:SmartWidgets.Info,ink:Int,muted:Int,accent:Int,dancing:Boolean,
+                            m:SmartWidgets.MediaFrame?,sample:Boolean,interactive:Boolean){
+        val inset=dp(9f);val controls=dp(41f)
+        val timed=info.progress>=0f
+        val picture=RectF(r.left+inset,r.top+inset,r.right-inset,r.bottom-controls-dp(if(timed)42f else 36f))
+        val corner=dp(if(LockLayout.current(c)==LockLayout.ORBIT)PLAYER_RADIUS else 28f)-inset
+        raise(canvas,picture,corner,9f,4f,0xa0000000.toInt())
+        cover(canvas,picture,corner,info.art,ink)
+        // Light on the upper edge, as on a raised picture.
+        p.reset();p.isAntiAlias=true;p.style=Paint.Style.STROKE;p.strokeWidth=dp(1f)
+        p.shader=LinearGradient(0f,picture.top,0f,picture.centerY(),0x80ffffff.toInt(),0x00ffffff,Shader.TileMode.CLAMP)
+        val edge=dp(.5f)
+        canvas.drawRoundRect(RectF(picture).apply{inset(edge,edge)},corner-edge,corner-edge,p)
+        p.reset()
+        val x=picture.left+dp(3f);val right=picture.right-dp(3f)
+        val bars=if(dancing)dp(24f) else 0f
+        val base=picture.bottom+dp(18f)
+        label(canvas,info.value,x,base,14.5f,ink,right-x-bars)
+        label(canvas,info.detail.substringBefore(" · "),x,base+dp(14f),11f,muted,right-x-bars)
+        if(dancing)rhythmBars(canvas,right-dp(17f),base+dp(1f),dp(18f),4,dp(4.8f),dp(2.6f),accent)
+        if(timed){
+            val bar=RectF(x,base+dp(20.5f),right,base+dp(23f))
+            p.reset();p.isAntiAlias=true;p.color=0x44ffffff;canvas.drawRoundRect(bar,dp(2f),dp(2f),p)
+            p.color=accent;canvas.drawRoundRect(RectF(bar.left,bar.top,bar.left+bar.width()*info.progress,bar.bottom),dp(2f),dp(2f),p)
+            if(interactive&&(m?.playbackState?.actions?:0L) and PlaybackState.ACTION_SEEK_TO!=0L){
+                seekRect.set(bar.left,bar.top-dp(9f),bar.right,bar.bottom+dp(3f));hits.add(RectF(seekRect) to "media_seek")
+            }
+        }
+        val cell=(r.width()-inset*2f)/3f
+        mediaButtons(canvas,m,sample,interactive,ink,dp(7.5f)){i->
+            RectF(r.left+inset+i*cell,r.bottom-controls,r.left+inset+(i+1)*cell,r.bottom)}
+    }
     /** Phone and connected devices under the user's own names, as rings or as a list. */
     private fun namedBattery(canvas:Canvas,r:RectF,ink:Int,muted:Int,dark:Boolean,
                              write:(String,Float,Float,Float,Int,Float,Boolean)->Unit){
@@ -1170,9 +1215,10 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val footer=if(!sample&&interactive&&pages.size>1&&bottomLimit-top>=dp(72f))dp(24f) else 0f
         val cardLimit=bottomLimit-footer
         val room=cardLimit-top
+        var pageCenter=w/2f
         fun finishPage(bottom:Float):Float{
             if(bottom<=0f||footer<=0f)return bottom
-            val center=w/2f
+            val center=pageCenter
             val y=bottom+footer*0.68f
             val ink=WallpaperPalette.now?.ink?:if(NotificationLooks.light(c))0xff17181c.toInt() else Color.WHITE
             label(canvas,"‹",center-dp(67f),y,18f,ink,dp(40f),true)
@@ -1202,20 +1248,30 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val accent=album?.accent?:selectedColor(bg,prefs.getInt("smart_accent_$id",if(StudioAppearance.light(c))0xff4268a8.toInt() else 0xffdfc393.toInt()))
         val complex=id in listOf("music","focus","calendar","reminder","photo","stack")
         val wanted=when(shape){"Circle"->72f;"Square"->110f;"Capsule"->64f;"Medium"->104f;"Feature"->156f;"Editorial"->184f;else->108f}
-        val height=min(room,dp(if(id=="music")156f else if(id=="focus")108f else wanted))
+        val upright=id=="music"&&expandedPlayer&&uprightPlayer&&room>=dp(PlayerSpot.CARD_MIN_DP)-1f
+        val height=min(room,dp(if(upright)PlayerSpot.CARD_DP else if(id=="music")156f else if(id=="focus")108f else wanted))
         val orbit=LockLayout.current(c)==LockLayout.ORBIT // [BARU]
         val usable=w-dp(if(orbit)40f else 30f)
         if(usable<dp(96f))return 0f
-        val width=if(id=="music")usable else if(id=="focus")min(usable,dp(248f)) else if(complex)usable else min(usable,dp(when(shape){"Circle"->72f;"Square"->110f;"Capsule"->168f;"Medium"->180f;"Editorial"->112f;else->1000f}))
+        val width=if(upright)min(usable,dp(PlayerSpot.CARD_WIDTH_DP)) else if(id=="music")usable else if(id=="focus")min(usable,dp(248f)) else if(complex)usable else min(usable,dp(when(shape){"Circle"->72f;"Square"->110f;"Capsule"->168f;"Medium"->180f;"Editorial"->112f;else->1000f}))
         val r=RectF((w-width)/2,top,(w+width)/2,top+height)
+        if(upright){
+            r.offsetTo(PlayerSpot.cardLeft(DepthStore.prefs(c).getString(PlayerSpot.SIDE,"center"),w,(w-usable)/2f,width),top)
+            pageCenter=r.centerX()
+        }
         val radius=if(shape=="Circle"&&!complex)min(r.width(),r.height())/2 else dp(prefs.getInt("smart_radius_$id",24).coerceIn(8,32).toFloat())
+        if(upright)raise(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),16f,6f,0x8c000000.toInt())
         surface.draw(canvas,r,material,if(id=="music")dp(if(orbit)PLAYER_RADIUS else 28f) else radius,prefs.getInt("smart_opacity_$id",74).coerceIn(40,100),bg,w,h,false,if(id=="music")false else light)
         val ownPhoto=WidgetPhotoStudio.draw(c,canvas,id,r,radius) // [BARU]
         if(album!=null&&!ownPhoto)albumFill(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),album)
         val dancing=id=="music"&&rhythmOn()
-        if(dancing&&!ownPhoto)rhythmWave(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),height*.42f,accent,album)
+        if(dancing&&!ownPhoto)rhythmWave(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),height*(if(upright).33f else .42f),accent,album)
         if(interactive&&pages.size>1)swipeRect.set(r)
         if(id=="music"&&interactive&&!sample)drawnMedia=controller
+        if(upright){
+            uprightCard(canvas,r,info,ink,muted,accent,dancing,controller,sample,interactive)
+            return finishPage(r.bottom)
+        }
         // [BARU] Keep essential controls usable even in the space left by notifications.
         if((id=="music"&&height<dp(94f))||(id=="focus"&&height<dp(102f))){
             if(id=="music"){

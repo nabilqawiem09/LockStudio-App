@@ -1160,9 +1160,12 @@ internal class GlassLockChrome(private val context: Context) {
         val reserved=layout.widgetLimit(bottom,density,cards,dotMode(),prefs.getBoolean("notifications_transparent",false),cardCount)
         val start=accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp)
         // The opened player stands below the faces and leaves room for one card; more cards fold into it.
-        val spot=if(!smartWidgets.playerOpen)null else PlayerSpot.place(start,
-            bottom-if(cards)dp((if(dotMode())48f else PlayerSpot.CARDS_DP)+layout.accessoryGapDp) else 0f,
-            if(dotMode())0f else headBottom,density,plan.middle.any{it!="music"})
+        val playerEnd=bottom-if(cards)dp((if(dotMode())48f else PlayerSpot.CARDS_DP)+layout.accessoryGapDp) else 0f
+        val morePages=plan.middle.any{it!="music"}
+        val upright=if(smartWidgets.playerOpen&&prefs.getBoolean(PlayerSpot.CARD,true))PlayerSpot.card(start,playerEnd,density,morePages) else null
+        smartWidgets.uprightPlayer=upright!=null
+        val spot=if(!smartWidgets.playerOpen)null else upright?:PlayerSpot.place(start,playerEnd,
+            if(dotMode())0f else headBottom,density,morePages)
         val top=spot?.first?:start
         val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
         val limit=spot?.second?:max(reserved,min(top+dp(CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(cards)dp(56f) else 0f))) // [BARU] Preserve a widget row before notification overflow.

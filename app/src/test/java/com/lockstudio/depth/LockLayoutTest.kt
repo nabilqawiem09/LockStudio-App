@@ -786,4 +786,16 @@ class LockLayoutTest {
         assertEquals(MusicRhythm.Still.SYSTEM,MusicRhythm.still(false,false,false,0))
         assertEquals(MusicRhythm.Still.HOT,MusicRhythm.still(false,false,true,android.os.PowerManager.THERMAL_STATUS_SEVERE))
     }
+    @Test fun uprightPlayerStandsLowAndNeedsRoom(){
+        for(d in listOf(1f,3f)){
+            assertEquals(440f*d to 630f*d,PlayerSpot.card(300f*d,630f*d,d,false)) // Right above the notifications.
+            assertEquals(416f*d to 630f*d,PlayerSpot.card(300f*d,630f*d,d,true))
+            assertEquals(460f*d to 630f*d,PlayerSpot.card(460f*d,630f*d,d,false)) // Lower cover, never over the clock.
+            assertNull(PlayerSpot.card(480f*d,630f*d,d,false))
+        }
+        assertEquals(20f,PlayerSpot.cardLeft("left",448f,20f,164f),0f)
+        assertEquals(142f,PlayerSpot.cardLeft("center",448f,20f,164f),0f)
+        assertEquals(264f,PlayerSpot.cardLeft("right",448f,20f,164f),0f)
+        assertEquals(142f,PlayerSpot.cardLeft(null,448f,20f,164f),0f)
+    }
 }

@@ -1062,6 +1062,10 @@ class MainActivity : Activity() {
         label(local("Matikan untuk memaparkan tajuk, artis dan gambar album pada widget muzik dan Now Bar.","Turn off to show track title, artist and cover art in both Music Widget and Now Bar."),12f)
         toggle(local("Warna media ikut album","Album-based media tint"),"media_album_tint",true)
         label(local("Now Bar dan widget muzik ikut warna gambar album semasa lagu dimainkan.","The Now Bar and Music widget take the colours of the album cover while a song plays."),12f)
+        toggle(local("Kad muzik petak","Square music card"),PlayerSpot.CARD,true)
+        choice(local("Tempat kad petak","Square card position"),PlayerSpot.SIDE,"center",listOf("left","center","right"),
+            listOf(local("Kiri","Left"),local("Tengah","Centre"),local("Kanan","Right")))
+        label(local("Kad yang dibuka dengan mengetik lagu pada Now Bar. Tutup suis ini untuk pemain lebar yang lama. Kalau ruang tak cukup, pemain lebar juga digunakan.","The card that opens when you tap the song in the Now Bar. Switch it off for the earlier wide player, which is also used when there is not enough room."),12f)
         toggle(local("Rentak muzik","Music rhythm"),MusicRhythm.KEY,true)
         label(local("Ombak bercahaya mengalir dalam Now Bar dan widget muzik semasa lagu dimainkan. Hiasan sahaja, tidak mengikut bunyi sebenar. Berhenti semasa jeda, penjimat bateri atau \"Kurangkan gerakan\".","Glowing waves flow in the Now Bar and Music widget while a song plays. Decoration only; it does not follow the real sound. Stops on pause, in battery saver and with \"Reduce motion\"."),12f)
         rhythmStatus=label("",12f);refreshRhythmStatus()
