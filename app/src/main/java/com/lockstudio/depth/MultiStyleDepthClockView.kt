@@ -258,6 +258,7 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
     private var nextClockTick=0L
     private var nextVideoTick=0L
     private var animationTickPending=false // [BARU] Cap only optional clock animation redraws.
+    private var animationTickDue=0L
     private val animationTick=Runnable{animationTickPending=false;if(isShown&&windowVisibility==VISIBLE&&clockPower.isInteractive)invalidate()}
     private fun stopFrameCallbacks(){
         removeCallbacks(clockTick);nextClockTick=0L
@@ -347,7 +348,16 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
         if(delay==0L){
             if(animationTickPending){removeCallbacks(animationTick);animationTickPending=false}
             postInvalidateOnAnimation()
-        }else if(!animationTickPending){animationTickPending=true;postDelayed(animationTick,delay)}
+        }else requestFrameIn(delay)
+    }
+    /** One pending frame at most; an earlier wish replaces a later one. */
+    internal fun requestFrameIn(delay:Long){
+        if(!isShown||windowVisibility!=VISIBLE||!clockPower.isInteractive)return
+        val due=android.os.SystemClock.uptimeMillis()+delay
+        if(animationTickPending&&animationTickDue<=due)return
+        removeCallbacks(animationTick)
+        animationTickPending=true;animationTickDue=due
+        postDelayed(animationTick,delay)
     }
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -381,7 +391,7 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
         val sceneFrame=if(motion)depthRenderer.scene.nextFrame else null
         if(motion&&(depthRenderer.clockAnimating||fade||zooming||sequence!=null||sceneFrame==0L)){
             requestMotionFrame()
-        }else if(sceneFrame!=null&&!animationTickPending){animationTickPending=true;postDelayed(animationTick,sceneFrame)}
+        }else if(sceneFrame!=null)requestFrameIn(sceneFrame)
         // [BARU] A pending shared chrome frame remains valid if clock motion ends.
         if(cinematicActive){
             val uptime=android.os.SystemClock.uptimeMillis()

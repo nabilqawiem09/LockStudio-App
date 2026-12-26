@@ -14,8 +14,8 @@ import kotlin.math.pow
 /** One matching set of colours taken from a picture, free of Android APIs for JVM tests. */
 internal data class PaletteColours(
     val light: Boolean,
-    private val hue: Float,
-    private val tint: Float,
+    val hue: Float,
+    val tint: Float,
     val clock: Int,
     val clockAccent: Int,
     val clockQuiet: Int,

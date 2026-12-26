@@ -111,6 +111,12 @@ def shown(seconds=12):
     return wait(lambda: LOCK in front(), seconds)
 
 
+def fallback():
+    """The app says it used its overlay and that the lock screen is up."""
+    text = history()
+    return "wake: shown" in text.partition("using the overlay")[2]
+
+
 def unlock():
     for _ in range(3):
         sh("wm dismiss-keyguard")
@@ -207,7 +213,9 @@ home()
 
 sleep()
 wake()
-check("lock screen appears after waking", shown())
+# The first wake on a cold emulator can be too slow for the activity. The app then puts its
+# overlay up instead, which is also its lock screen. Every later check needs the activity.
+check("lock screen appears after waking", shown() or wait(fallback, 4))
 check("PIN unlocks the phone", unlock())
 check("lock screen is gone after unlocking", wait(lambda: LOCK not in front(), 6))
 

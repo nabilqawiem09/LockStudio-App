@@ -97,6 +97,26 @@ class LockLayoutTest {
         assertEquals(playing,echo.shown("a",buffering,99000L))
     }
 
+    @Test fun albumColoursKeepTheTextReadableOnAnyBackdrop(){
+        val covers=(0 until 360 step 15).map{PaletteColours.hsl(it.toFloat(),.8f,.5f)}+
+            listOf(0xff000000,0xffffffff,0xff808080,0xffc8a070,0xff3a2a1c).map{it.toInt()}
+        for(cover in covers){
+            val album=AlbumColours.of(IntArray(AlbumColours.SIZE*AlbumColours.SIZE){cover})!!
+            for(behind in listOf(0xff000000,0xffa98d6a,0xffffffff).map{it.toInt()}){
+                fun part(shift:Int)=((album.fill shr shift and 255)*AlbumColours.FILL_ALPHA+(behind shr shift and 255)*(1f-AlbumColours.FILL_ALPHA)).toInt() shl shift
+                val ground=0xff000000.toInt() or part(16) or part(8) or part(0)
+                assertTrue(PaletteColours.contrast(AlbumColours.INK,ground)>=4.5f)
+                assertTrue(PaletteColours.contrast(AlbumColours.QUIET,ground)>=4f)
+            }
+            assertTrue(PaletteColours.contrast(album.onAccent,album.accent)>=4.5f)
+        }
+        // Brown and orange covers stay brown and orange, grey ones stay almost grey.
+        val brown=AlbumColours.of(IntArray(576){0xffc8a070.toInt()})!!.fill
+        assertTrue((brown shr 16 and 255)>(brown and 255)*2)
+        val grey=AlbumColours.of(IntArray(576){0xff808080.toInt()})!!.fill
+        assertTrue(kotlin.math.abs((grey shr 16 and 255)-(grey and 255))<3)
+    }
+
     @Test fun skipButtonsAreFoundByName(){
         assertTrue(SkipWords.matches("Next track",true))
         assertTrue(SkipWords.matches("com.player.SKIP_TO_NEXT",true))
@@ -715,5 +735,47 @@ class LockLayoutTest {
         assertNull(LockLayout.ORBIT.widgetStrip(2400f,2400f*.86f,3f,180f,true))
         assertNull(LockLayout.ORBIT.widgetStrip(Float.NaN,2000f,3f,180f,true))
         assertNull(LockLayout.ORBIT.widgetStrip(2992f,2261f,3f,0f,true))
+    }
+
+    @Test fun rhythmMovesWhilePlayingAndSettlesOnPause(){
+        val r=MusicRhythm()
+        var now=1000L
+        fun run(playing:Boolean,motion:Boolean,frames:Int){repeat(frames){now+=MusicRhythm.FRAME_MS;r.update(playing,motion,now)}}
+        r.update(true,true,now);run(true,true,12)
+        assertEquals(1f,r.energy,0f);assertTrue(r.moving)
+        val before=(0..4).map{r.level(it,5)};run(true,true,3)
+        assertTrue(before!=(0..4).map{r.level(it,5)})
+        run(false,true,14)
+        assertFalse(r.moving) // No more frames are asked for.
+        for(i in 0..4)assertEquals(MusicRhythm.REST,r.level(i,5),.0001f)
+    }
+    @Test fun rhythmHoldsAStillPoseWithoutMotion(){
+        val r=MusicRhythm()
+        r.update(true,false,1000L);val pose=r.pose
+        r.update(true,false,9000L)
+        assertEquals(pose,r.pose);assertFalse(r.moving);assertEquals(1f,r.energy,0f)
+    }
+    @Test fun rhythmBarsStayInRange(){
+        for(t in 0L..20000L step 37L)for(i in 0 until 40)assertTrue(MusicRhythm.level(i,40,t) in MusicRhythm.REST..1f)
+    }
+    @Test fun textStaysReadableOverTheRhythmGlow(){
+        for(hue in 0 until 360 step 10)for(tint in listOf(0f,.4f,.9f)){
+            val album=AlbumColours.of(IntArray(576){PaletteColours.hsl(hue.toFloat(),tint,.5f)})!!
+            assertTrue("$hue ink",PaletteColours.contrast(AlbumColours.INK,album.glow)>=4.5f)
+            assertTrue("$hue quiet",PaletteColours.contrast(AlbumColours.QUIET,album.glow)>=4f)
+            assertTrue("$hue visible",PaletteColours.contrast(album.glow,album.fill)>=1.35f)
+        }
+    }
+    @Test fun wavesFlowWithoutJumpsAndRestOnPause(){
+        for(t in 0L..12000L step 5L)assertTrue("$t",kotlin.math.abs(MusicRhythm.swell(t+5L)-MusicRhythm.swell(t))<.1f)
+        val r=MusicRhythm();var now=1000L
+        fun run(playing:Boolean,frames:Int){repeat(frames){now+=MusicRhythm.FRAME_MS;r.update(playing,true,now)}}
+        run(true,20)
+        var high=0f
+        repeat(200){run(true,1);for(layer in 0 until MusicRhythm.WAVES)for(x in 0..40)high=maxOf(high,r.wave(layer,x/10f))}
+        assertTrue("$high",high in .6f..1f)
+        run(false,20)
+        assertFalse(r.moving)
+        for(layer in 0 until MusicRhythm.WAVES)for(x in 0..40)assertTrue(r.wave(layer,x/10f)<=.14f)
     }
 }
