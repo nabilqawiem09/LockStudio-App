@@ -51,5 +51,11 @@ internal object CompactWidgetPolicy {
         if(selected.size<=columns&&selected.sumOf(weight)<=columns)return listOf(selected)
         return selected.chunked(2)
     }
+    // [BARU] A vertical capsule takes one column over both rows; the other cards share the remaining columns.
+    const val TALL_ROWS=2
+    fun rowsBesideTall(others:List<String>,columns:Int,weight:(String)->Int)=
+        visibleRows(others,(columns-1).coerceAtLeast(1),weight)
+    // [BARU] A vertical capsule needs the room of two rows even on its own.
+    fun spaceCount(count:Int,tall:Boolean)=if(tall)maxOf(count,3) else count
     fun rowBudgetDp(count:Int)=if(count>=3)136f else 84f
 }

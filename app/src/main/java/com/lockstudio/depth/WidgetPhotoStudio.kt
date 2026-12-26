@@ -22,6 +22,8 @@ internal object WidgetPhotoStudio {
     private fun file(c:Context,id:String)=File(c.filesDir,"widget_image_"+id+".jpg")
     private fun valid(id:String)=SmartWidgets.kinds.any{it.id==id}
     private fun t(c:Context,ms:String,en:String)=if(StudioLocale.ms(c))ms else en
+    // [BARU] These cards show only the picture: no shade and no text on top.
+    fun photoOnly(id:String)=id=="photo"||id==SmartWidgets.FIXED_PHOTO
     fun has(c:Context,id:String)=valid(id)&&file(c,id).isFile
     private fun bitmap(c:Context,id:String):Bitmap? {
         if(!has(c,id))return null
@@ -51,21 +53,28 @@ internal object WidgetPhotoStudio {
     fun draw(context:Context,canvas:Canvas,id:String,r:RectF,radius:Float):Boolean {
         if(StudioV16.hidePersonalWidgets(context))return false
         val b=bitmap(context,id)?:return false
-        paint(canvas,b,r,radius,crop(context,id),id!="photo")
+        paint(canvas,b,r,radius,crop(context,id),!photoOnly(id))
         return true
     }
     fun choose(a:Activity,id:String,changed:()->Unit){
         if(!valid(id)||!LockNotificationService.unlocked(a))return
-        val choices=arrayOf(t(a,"Pilih gambar","Choose image"),t(a,"Laraskan crop","Adjust crop"),t(a,"Buang gambar","Remove image"))
+        val choices=arrayOf(t(a,"Pilih gambar","Choose image"),t(a,"Laraskan crop","Adjust crop"),t(a,"Buang gambar","Remove image"))+
+            if(id==SmartWidgets.FIXED_PHOTO)arrayOf(t(a,"Bentuk: mendatar atau menegak","Shape: horizontal or vertical")) else emptyArray()
         AlertDialog.Builder(a).setTitle(t(a,"Gambar widget","Widget image")).setItems(choices){_,i->
             when(i){
-                0->{prefs(a).edit().putString("widget_image_pending",id).apply()
-                    runCatching{a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},REQUEST)}
-                        .onFailure{Toast.makeText(a,t(a,"Galeri tidak tersedia","Gallery unavailable"),Toast.LENGTH_SHORT).show()}}
+                0->pick(a,id)
                 1->{val b=bitmap(a,id);if(b!=null)edit(a,id,b,false,changed) else Toast.makeText(a,t(a,"Pilih gambar dahulu","Choose an image first"),Toast.LENGTH_SHORT).show()}
-                2->{file(a,id).delete();cache.remove(id);changed()}
+                3->chooseWidgetAppearance(a,id,true,changed)
+                2->{file(a,id).delete();cache.remove(id);if(id==SmartWidgets.FIXED_PHOTO)SmartWidgets.setEnabled(a,id,false);changed()}
             }
         }.show()
+    }
+    // [BARU] Open the gallery directly; saving the crop also turns the widget on.
+    fun pick(a:Activity,id:String){
+        if(!valid(id)||!LockNotificationService.unlocked(a))return
+        prefs(a).edit().putString("widget_image_pending",id).apply()
+        runCatching{a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},REQUEST)}
+            .onFailure{Toast.makeText(a,t(a,"Galeri tidak tersedia","Gallery unavailable"),Toast.LENGTH_SHORT).show()}
     }
     fun result(a:Activity,request:Int,result:Int,data:Intent?,changed:()->Unit):Boolean{
         if(request!=REQUEST)return false
@@ -89,11 +98,14 @@ internal object WidgetPhotoStudio {
         val p=prefs(a)
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(24,12,24,12)}
         val shape=SmartWidgets.shape(a,id)
+        // [BARU] The photo capsule is cropped at the size it really has on the lock screen.
+        val aspect=if(id==SmartWidgets.FIXED_PHOTO)SmartWidgetRenderer.photoTileAspect(a,studioScreenSize(a).x.toFloat())
+            else if(shape in listOf("Capsule","Wide","Medium","Feature"))2.3f else 1f
         val preview=object:View(a){
             override fun onDraw(c:Canvas){
-                val h=height*.8f;val w=min(width*.95f,h*if(shape in listOf("Capsule","Wide","Medium","Feature"))2.3f else 1f)
+                val w=min(width*.95f,height*.8f*aspect);val h=if(id==SmartWidgets.FIXED_PHOTO)w/aspect else height*.8f
                 val r=RectF((width-w)/2,(height-h)/2,(width+w)/2,(height+h)/2)
-                paint(c,b,r,if(shape=="Capsule"||shape=="Circle")h/2 else h*.24f,current,id!="photo")
+                paint(c,b,r,if(shape in listOf("Capsule","Circle",SmartWidgets.TALL))min(w,h)/2 else h*.24f,current,!photoOnly(id))
             }
         }
         root.addView(preview,LinearLayout.LayoutParams(-1,(144*a.resources.displayMetrics.density).toInt()))

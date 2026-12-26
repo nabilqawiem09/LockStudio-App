@@ -104,11 +104,23 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         private val wideIds=setOf("glass_rect","glass_inline","signature")
         private fun gridColumns(usable:Float,density:Float)=if(usable>=280f*density)4 else if(usable>=205f*density)3 else 2
         private fun gridWeight(c:Context,id:String)=if(id in wideIds||id in listOf("calendar","music","focus")||SmartWidgets.shape(c,id) in listOf("Capsule","Wide","Medium","Feature"))2 else 1
+        // [BARU] Width to height of the photo capsule, so the crop editor matches the lock screen.
+        private const val TALL_RATIO=.6f
+        fun photoTileAspect(c:Context,w:Float):Float {
+            val density=c.resources.displayMetrics.density
+            val usable=w-2f*LockLayout.current(c).sideMarginDp*density
+            val columns=gridColumns(usable,density)
+            val gap=GRID_GAP*density
+            val cell=(usable-gap*(columns-1))/columns
+            val row=ROW_DP*density
+            if(SmartWidgets.tall(c,SmartWidgets.FIXED_PHOTO))return (cell/(2f*row+gap)).coerceIn(.3f,TALL_RATIO)
+            return ((2f*cell+gap)/row).coerceIn(1.5f,6f)
+        }
         // [BARU] Full height of the widget rows, so the clock can start right below them.
         fun gridHeight(c:Context,w:Float,ids:List<String>):Float {
             val density=c.resources.displayMetrics.density
             val layout=LockLayout.current(c)
-            val rows=CompactWidgetPolicy.visibleRows(ids,gridColumns(w-2f*layout.sideMarginDp*density,density)){gridWeight(c,it)}.size
+            val rows=if(ids.any{SmartWidgets.tall(c,it)})CompactWidgetPolicy.TALL_ROWS else CompactWidgetPolicy.visibleRows(ids,gridColumns(w-2f*layout.sideMarginDp*density,density)){gridWeight(c,it)}.size
             return if(rows==0)0f else (rows*ROW_DP+(rows-1)*GRID_GAP)*density
         }
     }
@@ -522,11 +534,11 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             val material=materialOverride?:SmartWidgets.material(c,id)
             val shape=shapeOverride?:SmartWidgets.shape(c,id)
             val circle=shape=="Circle"
-            val cardW=if(circle)min(cell,height) else if(shape=="Square")min(cell,dp(78f)) else cell
+            val cardW=if(shape==SmartWidgets.TALL)min(cell,height*TALL_RATIO) else if(circle)min(cell,height) else if(shape=="Square")min(cell,dp(78f)) else cell
             val center=slotLeft+cell/2
             slotLeft+=cell+gap
             val r=RectF(center-cardW/2,top,center+cardW/2,top+height)
-            val radius=if(circle)min(r.width(),r.height())/2f else if(shape=="Capsule")height/2f else dp(prefs.getInt("smart_radius_$id",if(orbit)14 else 18).coerceIn(12,22).toFloat())
+            val radius=if(circle)min(r.width(),r.height())/2f else if(shape=="Capsule"||shape==SmartWidgets.TALL)min(height,cardW)/2f else dp(prefs.getInt("smart_radius_$id",if(orbit)14 else 18).coerceIn(12,22).toFloat())
             val photoBackground=WidgetPhotoStudio.has(c,id)&&!StudioV16.hidePersonalWidgets(c)
             val ink=if(photoBackground)Color.WHITE else baseInk
             val muted=if(photoBackground)0xffe4eaf0.toInt() else baseMuted
@@ -558,7 +570,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             // [BARU] Use only the already selected wallpaper when no separate photo was imported.
             val custom=WidgetPhotoStudio.draw(c,canvas,id,r,radius) // [BARU]
             val photoArt=info.art?:if(id=="photo")bg else null
-            if(id=="photo"&&custom){ /* Image fills the entire capsule. */ }else if(id=="photo"&&photoArt!=null&&!photoArt.isRecycled){
+            if(custom&&WidgetPhotoStudio.photoOnly(id)){ /* Image fills the entire capsule. */ }else if(id=="photo"&&photoArt!=null&&!photoArt.isRecycled){
                 val b=photoArt;val scale=max(r.width()/b.width,r.height()/b.height)
                 val bw=b.width*scale;val bh=b.height*scale
                 p.reset();p.isAntiAlias=true;p.isFilterBitmap=true
@@ -618,9 +630,12 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val personalIds=wideIds
         fun weight(id:String)=gridWeight(c,id)
         // [BARU] Every enabled widget fits in one or two visible rows; never hide on another page.
-        val visible=CompactWidgetPolicy.visibleRows(ids,cols,::weight)
-        if(visible.isEmpty())return 0f
-        val rowHeight=min(dp(ROW_DP),(room-gap*(visible.size-1))/visible.size).coerceAtLeast(1f)
+        val tallId=ids.firstOrNull{SmartWidgets.tall(c,it)}
+        val others=if(tallId==null)ids else ids.filterNot{it==tallId}
+        val visible=if(tallId==null)CompactWidgetPolicy.visibleRows(ids,cols,::weight) else CompactWidgetPolicy.rowsBesideTall(others,cols,::weight)
+        if(visible.isEmpty()&&tallId==null)return 0f
+        val rowCount=if(tallId==null)visible.size else CompactWidgetPolicy.TALL_ROWS
+        val rowHeight=min(dp(ROW_DP),(room-gap*(rowCount-1))/rowCount).coerceAtLeast(1f)
         val baseInk=if(colorMode()=="classic")Color.WHITE else widgetInk(bg,widgetLight(bg))
         val baseMuted=if(colorMode()!="classic"&&widgetLight(bg))0xff363b45.toInt() else 0xffdce2ea.toInt()
         var darkInk=false // [BARU] A bare tile over a light part of the picture.
@@ -642,22 +657,49 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             val old=compactCache[id]
             return if(old!=null&&now-old.first<1000L)old.second else SmartWidgets.info(c,id).also{compactCache[id]=now to it}
         }
-        var y=top
+        // [BARU] Beside a vertical capsule the rows use the remaining columns.
+        val tallHeight=rowHeight*2f+gap
+        val tallWidth=if(tallId==null)0f else min((usable-gap*(cols-1))/cols,tallHeight*TALL_RATIO)
+        val rowCols=if(tallId==null)cols else (cols-1).coerceAtLeast(1)
+        val rowSpace=if(tallId==null)usable else (usable-gap*(cols-1))/cols*rowCols+gap*(rowCols-1)
+        fun wholeRow(row:List<String>)=row.size==1&&(row.first() in personalIds||row.first() in listOf("music","focus"))
+        fun rowWidth(row:List<String>):Float {
+            if(wholeRow(row))return rowSpace
+            val cell=(rowSpace-gap*(rowCols-1))/rowCols
+            val units=row.sumOf{weight(it)}
+            return min(rowSpace,units*cell+gap*(units-1))
+        }
+        val rowsWidth=visible.maxOfOrNull(::rowWidth)?:0f
+        val groupWidth=if(tallId==null)rowsWidth else tallWidth+(if(visible.isEmpty())0f else gap+rowsWidth)
+        val tallFirst=tallId!=null&&ids.first()==tallId
+        val rowsLeft=(w-groupWidth)/2f+if(tallFirst)tallWidth+gap else 0f
+        if(tallId!=null){
+            val x=if(tallFirst)(w-groupWidth)/2f else (w+groupWidth)/2f-tallWidth
+            val r=RectF(x,top,x+tallWidth,top+tallHeight)
+            val radius=tallWidth/2f
+            if(!bare&&!prefs.getBoolean("widgets_transparent",false))
+                surface.draw(canvas,r,SmartWidgets.material(c,tallId),radius,prefs.getInt("smart_opacity_$tallId",74),bg,w,canvas.height.toFloat(),false,widgetLight(bg))
+            if(StudioV16.maskWidget(c,tallId)||!WidgetPhotoStudio.draw(c,canvas,tallId,r,radius)){
+                val ms=StudioLocale.ms(c)
+                darkInk=bare&&brightness(bg,r,w,h)>.68f
+                val ink=if(darkInk)0xff15171b.toInt() else if(bare)Color.WHITE else baseInk
+                word(if(StudioV16.maskWidget(c,tallId))"—" else "+",r.centerX(),r.centerY(),20f,ink,tallWidth-dp(8f))
+                word(if(ms)"Gambar" else "Photo",r.centerX(),r.centerY()+dp(16f),10f,ink,tallWidth-dp(8f))
+            }
+        }
+        var y=if(tallId!=null&&visible.size==1)top+(tallHeight-rowHeight)/2f else top
         for(row in visible){
             val personalRow=row.size==1&&row.first() in personalIds
             val full=row.size==1&&row.first() in listOf("music","focus")
-            val cells=if(full||personalRow)1 else cols
-            val cell=(usable-gap*(cells-1))/cells
             val units=if(full||personalRow)1 else row.sumOf{weight(it)}
-            val desired=if(full||personalRow)usable else units*cell+gap*(units-row.size)
-            val total=min(usable,desired+gap*(row.size-1))
+            val total=rowWidth(row)
             val innerRow=(total-gap*(row.size-1)).coerceAtLeast(1f)
-            var left=(w-total)/2f
+            var left=rowsLeft+(rowsWidth-total)/2f
             for(id in row){
                 val span=if(full||personalRow)1 else weight(id)
                 val slot=innerRow*span/units
                 val shape=SmartWidgets.shape(c,id)
-                val tileW=if(id in personalIds||id in listOf("calendar","music","focus")||bare&&id!="photo")slot else if(shape=="Circle"||shape=="Square")min(slot,rowHeight) else slot
+                val tileW=if(id in personalIds||id in listOf("calendar","music","focus")||bare&&!WidgetPhotoStudio.photoOnly(id))slot else if(shape=="Circle"||shape=="Square")min(slot,rowHeight) else slot
                 val r=RectF(left+(slot-tileW)/2,y,left+(slot+tileW)/2,y+rowHeight)
                 left+=slot+gap
                 val masked=StudioV16.maskWidget(c,id)
@@ -673,7 +715,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 val chosen=open&&colorMode()=="manual"
                 val ink=if(custom)Color.WHITE else if(chosen)baseInk else if(open)(if(darkInk)0xff15171b.toInt() else Color.WHITE) else baseInk
                 val muted=if(custom)0xffe4eaf0.toInt() else if(open)(if(darkInk)0xff2b3038.toInt() else 0xffe9edf2.toInt()) else baseMuted
-                if(id=="photo"&&custom)continue
+                if(custom&&WidgetPhotoStudio.photoOnly(id))continue
                 val cx=r.centerX();val inner=(r.width()-dp(5f)).coerceAtLeast(1f)
                 val tint=selectedColor(bg,prefs.getInt("smart_accent_$id",when(id){"battery"->0xff6be3a6.toInt();"activity"->0xffa7d8ff.toInt();"weather","forecast"->0xffa7d8ff.toInt();else->0xffe4cda9.toInt()}))
                 val accent=if(darkInk&&!chosen)Color.rgb(Color.red(tint)*3/10,Color.green(tint)*3/10,Color.blue(tint)*3/10) else tint
@@ -792,7 +834,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             }
             y+=rowHeight+gap
         }
-        return y-gap
+        return if(tallId!=null)top+tallHeight else y-gap
     }
 
     fun draw(canvas:Canvas,w:Float,h:Float,bottomLimit:Float,bg:Bitmap?,interactive:Boolean=true,sampleId:String?=null,sampleTop:Float?=null,sampleMaterial:String?=null,sampleShape:String?=null,sampleIds:List<String>?=null,barAuthY:Float?=null,bare:Boolean=false):Float {
