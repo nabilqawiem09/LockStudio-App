@@ -32,6 +32,12 @@ internal object NamedBatteryPolicy {
     const val RINGS = "rings"
     const val LIST = "list"
 
+    /** The ring and bar widgets this one replaced. */
+    fun old(id: String) = id == "battery" || id == "battery_bar"
+
+    /** An old battery widget becomes this one, in the same slot; two of them become one. */
+    fun replaceOld(ids: List<String>) = ids.map { if (old(it)) ID else it }.distinct()
+
     fun nameKey(device: String) = "battery_name_" + device.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
     fun style(saved: String?) = if (saved == LIST) LIST else RINGS
 

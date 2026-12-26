@@ -89,14 +89,14 @@ internal object SmartWidgets {
     data class Kind(val id:String,val title:String)
     // [BARU] One chosen photo that stays until the user changes it; never falls back to the wallpaper.
     const val FIXED_PHOTO="photo_fixed"
-    private val registeredKinds=listOf(Kind("weather","Conditions"),Kind("battery","Battery Ring"),Kind("activity","Steps"),
+    private val registeredKinds=listOf(Kind("weather","Conditions"),Kind(NamedBatteryPolicy.ID,"Named Battery"),Kind("activity","Steps"),
         Kind("calendar","Event Calendar"),Kind("music","Now Playing"),Kind("focus","Focus Timer"),
         Kind("health","Observed Steps Summary"),Kind("photo","Photo Memories"),Kind(FIXED_PHOTO,"Photo Capsule"),Kind("reminder","Reminders"),Kind("alarm","Next Alarm"),
         Kind("world","World Clock"),Kind("device","Device Information"),Kind("prayer","Prayer Timetable (manual)"),
         Kind("countdown","Countdown"),Kind("forecast","Forecast"),Kind("connectivity","Connectivity"),Kind("signature","Signature"),
         Kind("stack","Smart Stack"),Kind("date","Date"),
         // [BARU] Android-backed iPhone-style widgets.
-        Kind("battery_bar","Battery Bar"),Kind(NamedBatteryPolicy.ID,"Named Battery"),Kind("city_analog","City Analog"),Kind("rain","Rain Chance"),Kind("uv","UV Index"),Kind("wind","Wind"),Kind("humidity","Humidity"),Kind("sunrise","Sunrise"),Kind("sunset","Sunset"),Kind("feels","Feels Like"),Kind("aqi","Air Quality (US AQI)"),
+        Kind("city_analog","City Analog"),Kind("rain","Rain Chance"),Kind("uv","UV Index"),Kind("wind","Wind"),Kind("humidity","Humidity"),Kind("sunrise","Sunrise"),Kind("sunset","Sunset"),Kind("feels","Feels Like"),Kind("aqi","Air Quality (US AQI)"),
         // [BARU] Transparent widgets backed by real time and local user text.
         Kind("glass_circle","Transparent Circular"),Kind("glass_rect","Transparent Rectangular"),Kind("glass_inline","Transparent Inline"))
     // [BARU] Restore the existing registry with explicit source status and dated prayer input.
@@ -113,11 +113,13 @@ internal object SmartWidgets {
     const val PHOTO_REQUEST=427
     fun selected(c:Context):List<String>{
         val p=DepthStore.prefs(c)
-        val raw=if(!p.contains("smart_widget_order"))listOf("battery","date","alarm").filter{p.getBoolean("widget_$it",false)}
-            else p.getString("smart_widget_order","").orEmpty().split(",").filter{key->kinds.any{it.id==key}}
+        val stored=if(!p.contains("smart_widget_order"))listOf("battery","date","alarm").filter{p.getBoolean("widget_$it",false)}
+            else p.getString("smart_widget_order","").orEmpty().split(",")
+        // Settings, wallpaper profiles and backups from before 16.0.30 can still name a removed battery widget.
+        val raw=NamedBatteryPolicy.replaceOld(stored).filter{key->kinds.any{it.id==key}}
         val prior=if(!p.getBoolean("smart_widget_limit_migrated",false)&&p.getBoolean("smart_music_allowed",false))raw+"music" else raw
         val ids=CompactWidgetPolicy.cap(prior)
-        if(!p.getBoolean("smart_widget_limit_migrated",false)||raw!=ids)save(c,ids)
+        if(!p.getBoolean("smart_widget_limit_migrated",false)||raw!=ids||stored.any(NamedBatteryPolicy::old))save(c,ids)
         return ids
     }
     fun hasSpace(c:Context,id:String)=id in selected(c)||selected(c).size<CompactWidgetPolicy.MAX_WIDGETS
@@ -129,14 +131,14 @@ internal object SmartWidgets {
         // [BARU] Preserve dormant selections for a future verified source.
         val dormant=p.getString("smart_widget_order","").orEmpty().split(",").filter{it in suspendedIds}
         p.edit().putString("smart_widget_order",(ids+dormant).distinct().joinToString(",")).putBoolean("smart_widget_limit_migrated",true)
-            .putBoolean("widget_battery","battery" in ids).putBoolean("widget_date","date" in ids)
+            .putBoolean("widget_battery",NamedBatteryPolicy.ID in ids).putBoolean("widget_date","date" in ids)
             .putBoolean("widget_alarm","alarm" in ids).apply()
     }
     // [BARU] Append all built-in cards while retaining the user's order and appearance.
     fun addAll(c:Context){
         // [BARU] Fill remaining slots, never replace currently enabled widgets.
         var ids=selected(c)
-        for(id in listOf("calendar","battery","weather","alarm")+catalog(c).map{it.id}.filter{it!="music"})ids=CompactWidgetPolicy.change(ids,id,true)
+        for(id in listOf("calendar",NamedBatteryPolicy.ID,"weather","alarm")+catalog(c).map{it.id}.filter{it!="music"})ids=CompactWidgetPolicy.change(ids,id,true)
         save(c,ids)
     }
     // [BARU] Keep selection independent of availability: a selected card reappears
@@ -191,7 +193,7 @@ internal object SmartWidgets {
             }
             "photo"->if(!WidgetPhotoStudio.has(c,id)&&photo(c)==null&&!DepthStore.hasArtwork(c))t("Import gambar dahulu","Import a photo first") else null
             FIXED_PHOTO->if(WidgetPhotoStudio.has(c,id))null else t("Pilih gambar dahulu","Choose a photo first")
-            "battery","battery_bar",NamedBatteryPolicy.ID->if(runCatching{c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) in 0..100}.getOrDefault(false))null else t("Bacaan bateri belum tersedia","Battery reading unavailable")
+            NamedBatteryPolicy.ID->if(runCatching{c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) in 0..100}.getOrDefault(false))null else t("Bacaan bateri belum tersedia","Battery reading unavailable")
             "device"->if(runCatching{StatFs(c.filesDir.path).totalBytes>0L&&c.getSystemService(ActivityManager::class.java)!=null}.getOrDefault(false))null else t("Maklumat peranti belum tersedia","Device information unavailable")
             "connectivity"->if(c.getSystemService(ConnectivityManager::class.java)!=null)null else t("Sumber rangkaian belum tersedia","Network source unavailable")
             "signature"->if(p.getString("smart_signature","").orEmpty().let{it.isBlank()||it=="Your signature"})t("Belum ada teks sendiri","No custom text yet") else null
@@ -213,7 +215,7 @@ internal object SmartWidgets {
         val rainy=if(chosen.any{it=="rain"||it=="weather"||it=="forecast"})
             (WidgetAutoData.metric(c,"rain")?.removeSuffix("%")?.toIntOrNull()?:0)>=70 else false
         return chosen.sortedBy{id->when{
-            (level in 0..20||charging)&&id in listOf("battery","battery_bar",NamedBatteryPolicy.ID)->0
+            (level in 0..20||charging)&&id==NamedBatteryPolicy.ID->0
             imminent&&id=="calendar"->1
             rainy&&id in listOf("weather","forecast","rain")->2
             else->3
@@ -221,7 +223,7 @@ internal object SmartWidgets {
     }
     // [BARU] Defaults mirror the supplied layout; explicit user shape selections remain intact.
     fun shape(c:Context,id:String):String {
-        val fallback=when(id){"battery","weather","glass_circle"->"Circle";"calendar","date","glass_inline","photo",FIXED_PHOTO->"Capsule";"glass_rect"->"Wide";else->"Square"}
+        val fallback=when(id){"weather","glass_circle"->"Circle";"calendar","date","glass_inline","photo",FIXED_PHOTO->"Capsule";"glass_rect"->"Wide";else->"Square"}
         return DepthStore.prefs(c).getString("smart_shape_$id",fallback).orEmpty().takeIf{it in shapesFor(id)}?:fallback
     }
     // [BARU] A bulk choice also becomes the default for future widgets. Individual
@@ -425,7 +427,7 @@ internal object SmartWidgets {
                 // [BARU] Never substitute current temperature for a missing forecast.
                 Info(title,if(id=="forecast")forecast?:"—" else label,if(ts>0L)"Updated "+time(c,ts) else "Waiting for weather data")
             }
-            "battery","battery_bar",NamedBatteryPolicy.ID->{
+            NamedBatteryPolicy.ID->{
                 val b=c.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val level=b?.getIntExtra(BatteryManager.EXTRA_LEVEL,-1)?:-1;val scale=b?.getIntExtra(BatteryManager.EXTRA_SCALE,-1)?:-1
                 val percent=if(level>=0&&scale>0)(100*level/scale).coerceIn(0,100) else -1

@@ -180,7 +180,6 @@ internal object StudioLocale {
         "Layers" to R.string.studio_text_180,
         "Add layer" to R.string.studio_text_181,
         "Weather Glass" to R.string.studio_text_182,
-        "Battery Energy Ring" to R.string.studio_text_183,
         "Activity Rings" to R.string.studio_text_184,
         "Smart Calendar" to R.string.studio_text_185,
         "Premium Music" to R.string.studio_text_186,
