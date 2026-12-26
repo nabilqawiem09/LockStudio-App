@@ -265,6 +265,7 @@ internal class DepthRenderer {
         private set
     var widgetsBelowClock=false
     private val layoutMask=android.graphics.Path()
+    val scene=SceneEffects() // Charging light and weather behind the subject.
     private val depthReadability=DepthReadability() // [BARU] Cached clock geometry and subject refinement.
     private val maskMatrix=android.graphics.Matrix()
     private val displayMask=android.graphics.Path()
@@ -288,7 +289,7 @@ internal class DepthRenderer {
 
     // [BARU] Render to the overlay's exact view bounds while preserving the
     // existing three-layer center-crop renderer for the preview and wallpaper.
-    fun render(canvas: Canvas, context: Context, layers: DepthStore.Layers?, width: Int, height: Int, sampleStyle: MultiStyleDepthClockView.ClockStyle? = null, sampleTheme: String? = null, animateClock: Boolean = false, parallaxX:Float=0f, parallaxY:Float=0f, sampleClockConfig:ClockConfig?=null,clockAlpha:Int=255,albumMode:Boolean=false,wakeZoom:Float=1f,cinematicMode:Boolean=false,notificationCountOverride:Int?=null) { // [BARU]
+    fun render(canvas: Canvas, context: Context, layers: DepthStore.Layers?, width: Int, height: Int, sampleStyle: MultiStyleDepthClockView.ClockStyle? = null, sampleTheme: String? = null, animateClock: Boolean = false, parallaxX:Float=0f, parallaxY:Float=0f, sampleClockConfig:ClockConfig?=null,clockAlpha:Int=255,albumMode:Boolean=false,wakeZoom:Float=1f,cinematicMode:Boolean=false,notificationCountOverride:Int?=null,effects:Boolean=true) { // [BARU]
         val w = width.toFloat()
         val h = height.toFloat()
         renderedClockBox.setEmpty();magazineInkBottom=null // [BARU]
@@ -351,6 +352,13 @@ internal class DepthRenderer {
             imagePaint.shader = null
         }
 
+        // The lock screen effects stay out of style samples, album art, video and the home wallpaper.
+        val lockEffects=effects&&sampleStyle==null&&!albumMode&&!cinematicMode
+        val sceneSubject=layers?.let{it.human?:it.foreground}
+        if(effects)WallpaperPalette.refresh(context,layers?.let{if(prefs.getBoolean("portrait_enabled",false))it.portrait?:it.background else it.background},
+            if(albumMode)null else WallpaperFilterStudio.filter(prefs))
+        if(lockEffects)scene.behindSubject(canvas,context,w,h,sceneSubject,dst,animateClock)
+
         // Layer 2: selectable style, position, stretch and contour.
         val mode=MultiStyleDepthClockView.depthMode(prefs) // [BARU] One mode snapshot for fit and occlusion.
         val follow = prefs.getBoolean("depth", true) && mode == MultiStyleDepthClockView.DepthMode.FOLLOW_SHAPE
@@ -388,7 +396,8 @@ internal class DepthRenderer {
         // [BARU] The visible water moves with the picture; the fit uses the stationary crop.
         val water=if(aquatic)aquaticWater.waterline(prefs,layers?.background,dst,h) else 0f
         val fitWater=if(aquatic)aquaticWater.waterline(prefs,layers?.background,if(dst!=null)layoutCrop else null,h) else 0f
-        val savedConfig=sampleClockConfig?:ClockConfig.read(context,sampleStyle,sampleTheme)
+        val palette=if(lockEffects&&sampleClockConfig==null)WallpaperPalette.now else null
+        val savedConfig=(sampleClockConfig?:ClockConfig.read(context,sampleStyle,sampleTheme)).let{if(palette!=null)it.colouredBy(palette) else it}
         // [BARU] Style thumbnails, album art and video keep their own clock face.
         val glassLook=if(sampleStyle==null&&!albumMode&&!cinematicMode)GlassNumerals.resolve(prefs.getString(GlassNumerals.KEY,"auto"),aquatic) else null
         glassActive=glassLook!=null
@@ -622,6 +631,7 @@ internal class DepthRenderer {
             imagePaint.alpha=255
             if(clockLayer!=-1)canvas.restoreToCount(clockLayer)
         }
+        if(lockEffects)scene.onClock(canvas,context,renderedClockBox,w,h,sceneSubject,dst,animateClock)
     }
 }
 
@@ -738,7 +748,7 @@ class DepthWallpaperService : WallpaperService() {
                 canvas=if(hardwareSurface)try{holder.lockHardwareCanvas()}catch(error:Exception){
                     hardwareSurface=false;Log.w("DepthEngine","Hardware canvas unavailable; using software",error);holder.lockCanvas()
                 }else holder.lockCanvas()
-                canvas?.let { renderer.render(it, this@DepthWallpaperService, layers) }
+                canvas?.let { renderer.render(it, this@DepthWallpaperService, layers, it.width, it.height, effects = false) }
             } catch (error: Exception) {
                 hardwareSurface=false // [BARU] Retry subsequent frames in software.
                 Log.w("DepthEngine", "Wallpaper surface unavailable", error)

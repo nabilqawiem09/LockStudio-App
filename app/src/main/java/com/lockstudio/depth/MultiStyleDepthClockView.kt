@@ -275,7 +275,13 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
     private var wakeAt=-1L
     // [BARU] Native Activity can be preloaded while the panel is asleep.
     // Start the animation on the first interactive draw, not on early attachment.
-    internal fun restartWakeMotion(){wakeAt=-1L;invalidate()}
+    internal fun restartWakeMotion(){wakeAt=-1L;depthRenderer.scene.restart();invalidate()}
+    /** Time since the screen came on, or null while the staggered wake animation is off. */
+    internal fun wakeSequence():Long?{
+        if(sampleStyle!=null||!animateClock||wakeAt<0L||!LockEffects.on(context,LockEffects.WAKE)||
+            !IntelligentStudio.motion(context)||LockPerformance.constrained(context))return null
+        return android.os.SystemClock.uptimeMillis()-wakeAt
+    }
     // [BARU] Media backdrop is ephemeral; never replace saved artwork or its mask.
     internal var allowAlbumBackdrop=false
     internal var allowCinematicPreview=false // [BARU] Explicit preview or active overlay only.
@@ -355,7 +361,8 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
         val fade=motion&&sampleStyle==null&&prefs.getBoolean("clock_wake_animation",true)&&
             prefs.getBoolean("master_animate",true)&&!prefs.getBoolean("master_low_power",false)&&
             android.animation.ValueAnimator.areAnimatorsEnabled()&&elapsed in 0L until 260L
-        val alpha=if(fade)ScreenMotionPolicy.clockOpacity(elapsed) else 255
+        val sequence=wakeSequence()?.takeIf{WakeSequence.running(it)}
+        val alpha=if(sequence!=null)(255f*WakeSequence.progress(WakeSequence.Stage.CLOCK,sequence)).roundToInt() else if(fade)ScreenMotionPolicy.clockOpacity(elapsed) else 255
         val album=if(visible)albumBackdrop() else {releaseMediaLayers();mediaSource=null;mediaKey="";mediaCheckAt=0L;null} // [BARU] No hidden album cache.
         val cinematicActive=album==null&&motion&&prefs.getBoolean("master_animate",true)&&!prefs.getBoolean("master_low_power",false)&&(allowAlbumBackdrop||allowCinematicPreview)&&CinematicStudio.enabled(context)
         val cinematic=if(cinematicActive)CinematicStudio.frame(context) else null
@@ -371,9 +378,11 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
             if(nextClockTick!=due){removeCallbacks(clockTick);nextClockTick=due;postDelayed(clockTick,(due-now).coerceAtLeast(1L))}
         }else if(nextClockTick!=0L){removeCallbacks(clockTick);nextClockTick=0L}
         // [BARU] Keep wake/touch responsive; throttle only self-scheduled clock motion.
-        if(motion&&(depthRenderer.clockAnimating||fade||zooming)){
+        val sceneFrame=if(motion)depthRenderer.scene.nextFrame else null
+        if(motion&&(depthRenderer.clockAnimating||fade||zooming||sequence!=null||sceneFrame==0L)){
             requestMotionFrame()
-        } // [BARU] A pending shared chrome frame remains valid if clock motion ends.
+        }else if(sceneFrame!=null&&!animationTickPending){animationTickPending=true;postDelayed(animationTick,sceneFrame)}
+        // [BARU] A pending shared chrome frame remains valid if clock motion ends.
         if(cinematicActive){
             val uptime=android.os.SystemClock.uptimeMillis()
             val due=uptime-uptime%250L+250L

@@ -117,7 +117,7 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
             }
             if(enabled){ // [BARU] Same stack and overflow count as the editor/live chrome.
                 if(dots)layout.sampleNotificationTop(top-layout.accessoryGapDp*d,widgetBottom,end,d,true,transparent)?.let{y->OrbitChromePreview.dots(canvas,w,y,d,paint)}
-                else IosNotificationCard.drawSampleStack(context,canvas,layout.sideMarginDp*d,w-layout.sideMarginDp*d,max(top-layout.accessoryGapDp*d,widgetBottom)+layout.accessoryGapDp*d,end,transparent,notificationOptics,layers?.background,w,h) // [BARU]
+                else IosNotificationCard.drawSampleStack(context,canvas,layout.sideMarginDp*d,w-layout.sideMarginDp*d,max(top-layout.accessoryGapDp*d,widgetBottom)+layout.accessoryGapDp*d,end,transparent,notificationOptics,layers?.background,w,h,NotificationFold.headBottom(context,layers,w,h)) // [BARU]
             }
             OrbitChromePreview.shortcuts(context,canvas,w,h,paint)
             widgets.previewBar(canvas,w,h,authY) // [BARU]

@@ -898,6 +898,17 @@ class MainActivity : Activity() {
         toggle(local("Skrin kunci","Lock screen"), "native_engine", true)
         // [BARU] Opt-in media data and permission shortcuts; no automatic grants.
         sectionStart(2,"04  /  APPEARANCE", this@MainActivity.getString(R.string.studio_text_113), this@MainActivity.getString(R.string.studio_text_052))
+        group(local("Kesan lockscreen","Lock screen effects"))
+        toggle(local("Notifikasi tak tutup muka","Keep faces clear of notifications"),LockEffects.FOLD,false)
+        label(local("Bila kad menutup muka dalam gambar, semua dilipat jadi satu. Tekan untuk buka senarai.","When cards would cover a face in the picture, they fold into one. Tap it for the list."),12f)
+        toggle(local("Semua warna ikut wallpaper","All colors from the wallpaper"),LockEffects.PALETTE,false)
+        label(local("Jam, kad, widget dan butang guna satu set warna dari gambar. Warna pilihan kau kembali bila dimatikan.","Clock, cards, widgets and buttons share one set of colors from the picture. Your own colors return when this is off."),12f)
+        toggle(local("Cahaya naik masa mengecas","Rising light while charging"),LockEffects.CHARGE,false)
+        toggle(local("Animasi bangun tersusun","Staggered wake animation"),LockEffects.WAKE,false)
+        toggle(local("Cuaca hidup","Live weather"),LockEffects.WEATHER,false)
+        label(local("Hujan, ribut, kabus atau salji di belakang orang bila cuaca sebenar begitu. Guna lebih bateri. Perlu data cuaca widget.","Rain, storm, fog or snow behind people when the real weather is like that. Uses more battery. Needs the weather widget data."),12f)
+        button(local("Cuba cuaca","Try the weather")+"  ›"){WeatherDemo.choose(this){preview.invalidate();tabPreview?.invalidate()}}
+        button(local("Benarkan data cuaca","Allow weather data")+"  ›"){WidgetAccess.start(this)}
         group(local("Tema lockscreen","Lockscreen theme"))
         // [BARU] Use the same layout for the editor and lock screen.
         // [BARU] Three theme choices and optional animations/widgets.

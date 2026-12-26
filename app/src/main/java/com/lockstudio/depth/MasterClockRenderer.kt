@@ -270,7 +270,7 @@ internal class MultiStyleClockPainter {
         val localLuma=HyperFusion.luma(displayedLumaProxy?:frosted, opticalCrop, fittedClock?:RectF(w*.12f,h*(cfg.y-.12f).coerceAtLeast(.08f),w*.88f,h*(cfg.y+.12f).coerceAtMost(.75f)),w,h)?:sampleLuma
         val light=when(cfg.theme){"light"->true;"dark"->false;else->if(background!=null)localLuma>0.52f else StudioAppearance.light(context)}
         val primary=if(cfg.adaptiveColor || cfg.theme!="auto") if(light)0xff17181c.toInt() else 0xfff5f5f7.toInt() else cfg.color
-        val secondary=if(light)0xff575b65.toInt() else 0xffc8cbd5.toInt()
+        val secondary=cfg.quiet?:if(light)0xff575b65.toInt() else 0xffc8cbd5.toInt()
         val accent=if(cfg.theme=="light")0xff4268a8.toInt() else cfg.accent
         // [BARU] Resolve once per frame so every glyph gets the same material.
         val selectedMaterial=if(cfg.gradient)"gradient" else when(val v=cfg.materialOverride?:prefs.getString("master_material","preset")){

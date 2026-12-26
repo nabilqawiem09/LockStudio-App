@@ -78,6 +78,7 @@ internal class GlassLockChrome(private val context: Context) {
     private var allListOpen=false // [BARU] Scrollable reader, across all apps or one exact group.
     private var listGroup:String?=null // [BARU] Null is the all-app list; a group never reveals other apps.
     private val shortcutOptics=OpticalBackdrop()
+    private var headBottom=0f // Lower edge of the faces that the cards should not cover.
     private var surfaceW=0f
     private var surfaceH=0f
     private var dotPage=0
@@ -318,8 +319,8 @@ internal class GlassLockChrome(private val context: Context) {
         transitionProgress=1f;transitionOrigin=null;closingCard=false;listMotionAt=0L
     }
 
-    private val ink get() = if(NotificationLooks.light(context))0xff17181c.toInt() else 0xfff9f9fc.toInt()
-    private val subInk get() = if(NotificationLooks.light(context))0xff454b55.toInt() else 0xffd0d4dc.toInt()
+    private val ink get() = WallpaperPalette.now?.ink?:if(NotificationLooks.light(context))0xff17181c.toInt() else 0xfff9f9fc.toInt()
+    private val subInk get() = WallpaperPalette.now?.let{it.quiet(it.light)}?:if(NotificationLooks.light(context))0xff454b55.toInt() else 0xffd0d4dc.toInt()
     fun contentGesture(x:Float,y:Float):Int=when {
         dotArea.contains(x,y)->4 // [BARU] Dot swipes only navigate, never dismiss messages or unlock.
         scrollArea.contains(x,y)->3
@@ -636,7 +637,7 @@ internal class GlassLockChrome(private val context: Context) {
     private fun glass(canvas: Canvas, box: RectF, radius: Float, selected: Boolean = false) {
         // [BARU] Circular shortcut uses one fill; no optical shader allocation.
         if(layout==LockLayout.ORBIT){
-            paint.reset();paint.isAntiAlias=true;paint.color=if(selected)0xff64769c.toInt() else 0xc2222936.toInt()
+            paint.reset();paint.isAntiAlias=true;paint.color=WallpaperPalette.now?.let{if(selected)it.accent else it.card and 0xe0ffffff.toInt()}?:if(selected)0xff64769c.toInt() else 0xc2222936.toInt()
             canvas.drawCircle(box.centerX(),box.centerY(),radius,paint) // [BARU]
             return
         }
@@ -1032,6 +1033,10 @@ internal class GlassLockChrome(private val context: Context) {
         }
         val top=bottom-shown.size*actualH-(shown.size-1)*gap
         contentArea.set(left,top-headerH,right,bottom)
+        if(NotificationFoldPolicy.folds(shown.size,top-headerH,headBottom)){
+            foldedCard(canvas,visible,all.size,left,right,bottom,transparent)
+            return
+        }
         if(headerH>0f){
             val summary=RectF(left,top-headerH,right,top-dp(3f))
             IosNotificationCard.summary(context,canvas,summary,header) // [BARU] Frame-free count and overflow.
@@ -1088,6 +1093,27 @@ internal class GlassLockChrome(private val context: Context) {
             canvas.restore()
             y+=actualH+gap // [BARU]
         }
+    }
+
+    /** One card for every notification: tap for the whole list, swipe to clear the newest. */
+    private fun foldedCard(canvas:Canvas,visible:List<LockNotificationService.Companion.Entry>,count:Int,left:Float,right:Float,bottom:Float,transparent:Boolean){
+        val newest=visible.first()
+        val card=NotificationFold.card(left,right,bottom,density)
+        val shift=if(newest.key==swipedKey)swipeX else 0f
+        val (offset,opacity)=entryMotion(newest.key)
+        val fade=(1f-abs(shift)/surfaceW.coerceAtLeast(1f)*.85f).coerceIn(0f,1f)
+        val icons=visible.distinctBy{appIdentity(it)}.map{it.appIcon to it.app}
+        canvas.save()
+        canvas.translate(0f,offset)
+        if(newest.key==pressedKey&&pressedScale<1f)canvas.scale(pressedScale,pressedScale,card.centerX(),card.centerY())
+        val layer=if(opacity*fade<255f)canvas.saveLayerAlpha(RectF(left,card.top-dp(4f),right,bottom+dp(4f)),(opacity*fade).toInt()) else -1
+        NotificationFold.draw(context,canvas,card,shift,IosNotificationCard.heading(context,newest),IosNotificationCard.body(context,newest),
+            icons,count,transparent,notificationOptics,wallpaper,surfaceW,surfaceH)
+        if(layer!=-1)canvas.restoreToCount(layer)
+        canvas.restore()
+        contentArea.set(left,card.top,right,bottom)
+        cardHits.add(RectF(card) to newest)
+        moreHit.set(contentArea)
     }
 
     // [BARU] Replace legacy widget row with independent, bounded widget cards.
@@ -1173,9 +1199,10 @@ internal class GlassLockChrome(private val context: Context) {
             val place=widgetPlace
             val drawn=smartWidgets.draw(canvas,w,h,place?.bottom?:limit,wallpaper,false,sampleTop=place?.top?:(start+dp(layout.accessoryGapDp)),bare=place?.strip==true)
             widgetBottom=if(place?.strip==true)0f else drawn
+            val artwork=(view as? MultiStyleDepthClockView)?.let{it.displayArtwork?:it.layerProvider()}
             if(enabled){ // [BARU] Sample stack matches the same live row/overflow policy.
                 if(dots)layout.sampleNotificationTop(start,widgetBottom,bottom,density,true,transparent)?.let{top->OrbitChromePreview.dots(canvas,w,top,density,paint)}
-                else IosNotificationCard.drawSampleStack(context,canvas,dp(layout.sideMarginDp),w-dp(layout.sideMarginDp),max(start,widgetBottom)+dp(layout.accessoryGapDp),bottom,transparent,notificationOptics,wallpaper,w,h) // [BARU]
+                else IosNotificationCard.drawSampleStack(context,canvas,dp(layout.sideMarginDp),w-dp(layout.sideMarginDp),max(start,widgetBottom)+dp(layout.accessoryGapDp),bottom,transparent,notificationOptics,wallpaper,w,h,NotificationFold.headBottom(context,artwork,w,h)) // [BARU]
             }
             OrbitChromePreview.shortcuts(context,canvas,w,h,paint)
             smartWidgets.previewBar(canvas,w,h,authY) // [BARU]
@@ -1210,6 +1237,30 @@ internal class GlassLockChrome(private val context: Context) {
         fingerprintEffects.draw(canvas,view,w/2f,h*FingerprintLocation.y(context))
     }
 
+    /** Fades and lifts one part of the screen into place after waking; -1 once it rests. */
+    private fun stage(canvas:Canvas,stage:WakeSequence.Stage,elapsed:Long?,w:Float,h:Float):Int{
+        val t=WakeSequence.progress(stage,elapsed?:-1L)
+        if(t>=1f)return -1
+        val count=canvas.saveLayerAlpha(0f,0f,w,h,(255f*t).toInt())
+        canvas.translate(0f,dp(22f)*(1f-t))
+        return count
+    }
+
+    /** The battery level in large figures, only where nothing else needs the room. */
+    private fun chargeText(canvas:Canvas,w:Float,authY:Float){
+        if(!LockEffects.on(context,LockEffects.CHARGE)||allListOpen||expandedKey!=null)return
+        val percent=smartWidgets.barPercent()
+        val y=authY-dp(74f)
+        if(percent<0||max(widgetBottom,actualClockBottom?:0f)>y-dp(48f))return
+        val (level,detail)=SceneEffects.chargeText(context,percent)
+        for((value,size,line) in listOf(Triple(level,44f,y),Triple(detail,13f,y+dp(20f)))){
+            label(canvas,"",0f,0f,size,Color.WHITE,true)
+            text.setShadowLayer(dp(5f),0f,dp(1f),0x99000000.toInt())
+            canvas.drawText(value,w/2f,line,text)
+            text.clearShadowLayer()
+        }
+    }
+
     fun draw(canvas: Canvas, view: View, controls: Boolean = true) {
         if (view.width <= 0 || view.height <= 0) return
         // [BARU] Keep the legacy top island disabled.
@@ -1223,6 +1274,8 @@ internal class GlassLockChrome(private val context: Context) {
         val layers=(view as? MultiStyleDepthClockView)?.displayArtwork?: (view as? MultiStyleDepthClockView)?.layerProvider?.invoke()
         wallpaper=if(prefs.getBoolean("portrait_enabled",false))layers?.portrait?:layers?.background else layers?.background
         surfaceW=w;surfaceH=h // [BARU] Set before drawing shortcuts, not only cards.
+        headBottom=NotificationFold.headBottom(context,layers,w,h)
+        val woke=(view as? MultiStyleDepthClockView)?.wakeSequence()
         actualClockBottom=(view as? MultiStyleDepthClockView)?.actualClockBottom()
         (view as? MultiStyleDepthClockView)?.keepWidgetsBelow(smartWidgets.playerOpen)
         widgetPlace=(view as? MultiStyleDepthClockView)?.widgetPlace()
@@ -1235,16 +1288,18 @@ internal class GlassLockChrome(private val context: Context) {
         // [BARU] Both slots accept every action. None removes both surface and hit target.
         val leftId=shortcut(true);val rightId=shortcut(false)
         torchHit.setEmpty();cameraHit.setEmpty()
+        val buttons=stage(canvas,WakeSequence.Stage.SHORTCUTS,woke,w,h)
         if(LockShortcutPolicy.visible(leftId)){
             torchHit.set(left-r,cy-r,left+r,cy+r)
             glass(canvas,torchHit,r,torchOn&&LockShortcutPolicy.localTorch(leftId))
-            OrbitChromePreview.icon(context,canvas,leftId,left,cy,density,paint)
+            OrbitChromePreview.icon(context,canvas,leftId,left,cy,density,paint,torchOn&&LockShortcutPolicy.localTorch(leftId))
         }
         if(LockShortcutPolicy.visible(rightId)){
             cameraHit.set(right-r,cy-r,right+r,cy+r)
             glass(canvas,cameraHit,r,torchOn&&LockShortcutPolicy.localTorch(rightId))
-            OrbitChromePreview.icon(context,canvas,rightId,right,cy,density,paint)
+            OrbitChromePreview.icon(context,canvas,rightId,right,cy,density,paint,torchOn&&LockShortcutPolicy.localTorch(rightId))
         }
+        if(buttons!=-1)canvas.restoreToCount(buttons)
         // [BARU] Anchor the authentication shortcut to full display coordinates,
         // rather than the Activity/overlay content height (which may exclude bars).
         // FingerprintLocation puts it on top of the phone's own sensor.
@@ -1262,8 +1317,14 @@ internal class GlassLockChrome(private val context: Context) {
         val ay = (screenH * position - location[1]).coerceIn(h * 0.65f, h - dp(60f))
         // [BARU] One privacy-checked notification snapshot per frame.
         val entries=if(prefs.getBoolean("glass_notifications",true))LockNotificationService.lockEntries() else emptyList()
+        val tiles=stage(canvas,WakeSequence.Stage.WIDGETS,woke,w,h)
         widgets(canvas,w,h,ay,entries)
+        if(tiles!=-1)canvas.restoreToCount(tiles)
+        val alerts=stage(canvas,WakeSequence.Stage.CARDS,woke,w,h)
         cards(canvas, w, h, ay,entries)
+        if(alerts!=-1)canvas.restoreToCount(alerts)
+        if(woke!=null&&WakeSequence.running(woke))requestStudioAnimationFrame(view)
+        if(interactive&&entries.isEmpty())chargeText(canvas,w,ay)
         // [BARU] Do not wake the screen, disclose an app identity or draw over authentication.
         val effect=NotificationAnimationStudio.mode(context)
         if(notificationLightAt>=0L&&NotificationAnimationStudio.motionAllowed(context)&&prefs.getBoolean("glass_notifications",true)&&effect in NotificationAnimationStudio.lightModes){

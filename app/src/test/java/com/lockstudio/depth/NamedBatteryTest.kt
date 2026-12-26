@@ -33,6 +33,12 @@ class NamedBatteryTest {
         assertTrue(BackupFormat.setting(NamedBatteryPolicy.nameKey("00:AA:11:BB:22:CC")))
     }
 
+    @Test fun oldBatteryWidgetsBecomeTheNewOneInTheSameSlot() {
+        assertEquals(listOf("date", "battery_named", "alarm"), NamedBatteryPolicy.replaceOld(listOf("date", "battery", "alarm")))
+        assertEquals(listOf("battery_named", "date"), NamedBatteryPolicy.replaceOld(listOf("battery", "date", "battery_bar", "battery_named")))
+        assertEquals(listOf("weather"), NamedBatteryPolicy.replaceOld(listOf("weather")))
+    }
+
     @Test fun ringsAreTheDefaultStyle() {
         assertEquals("rings", NamedBatteryPolicy.style(null))
         assertEquals("rings", NamedBatteryPolicy.style("unknown"))
