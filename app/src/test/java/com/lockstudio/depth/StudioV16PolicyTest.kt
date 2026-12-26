@@ -26,6 +26,7 @@ class StudioV16PolicyTest {
         assertEquals(list,StudioV16Policy.widgetIds(list,false))
         assertEquals(list,StudioV16Policy.widgetIds(list,true))
         assertTrue(StudioV16Policy.maskWidget("calendar",true))
+        assertTrue(StudioV16Policy.maskWidget("photo_fixed",true)) // [BARU]
         assertFalse(StudioV16Policy.maskWidget("battery",true))
         assertFalse(StudioV16Policy.maskWidget("calendar",false))
     }

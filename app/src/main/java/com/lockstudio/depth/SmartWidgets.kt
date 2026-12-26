@@ -87,9 +87,11 @@ internal object SmartWidgets {
             info.getIntExtra(BatteryManager.EXTRA_SCALE,0))
     }
     data class Kind(val id:String,val title:String)
+    // [BARU] One chosen photo that stays until the user changes it; never falls back to the wallpaper.
+    const val FIXED_PHOTO="photo_fixed"
     private val registeredKinds=listOf(Kind("weather","Conditions"),Kind("battery","Battery Ring"),Kind("activity","Steps"),
         Kind("calendar","Event Calendar"),Kind("music","Now Playing"),Kind("focus","Focus Timer"),
-        Kind("health","Observed Steps Summary"),Kind("photo","Photo Memories"),Kind("reminder","Reminders"),Kind("alarm","Next Alarm"),
+        Kind("health","Observed Steps Summary"),Kind("photo","Photo Memories"),Kind(FIXED_PHOTO,"Photo Capsule"),Kind("reminder","Reminders"),Kind("alarm","Next Alarm"),
         Kind("world","World Clock"),Kind("device","Device Information"),Kind("prayer","Prayer Timetable (manual)"),
         Kind("countdown","Countdown"),Kind("forecast","Forecast"),Kind("connectivity","Connectivity"),Kind("signature","Signature"),
         Kind("stack","Smart Stack"),Kind("date","Date"),
@@ -102,6 +104,11 @@ internal object SmartWidgets {
     val weatherIds=setOf("weather","forecast","rain","uv","wind","humidity","sunrise","sunset","feels","aqi")
     val kinds=registeredKinds.filterNot{it.id in suspendedIds}
     val shapes=listOf("Circle","Square","Capsule","Medium","Wide","Feature","Editorial","Stack")
+    // [BARU] The photo capsule is always a capsule: lying down or standing over two rows.
+    const val TALL="Vertical Capsule"
+    fun shapesFor(id:String)=if(id==FIXED_PHOTO)listOf("Capsule",TALL) else shapes
+    fun tall(c:Context,id:String)=id==FIXED_PHOTO&&shape(c,id)==TALL
+    fun spaceCount(c:Context)=StudioV16.widgetIds(c,selected(c)).let{ids->CompactWidgetPolicy.spaceCount(ids.size,ids.any{tall(c,it)})}
     val materials=listOf("Soft","Deep","Frost") // [BARU] Matte surfaces, no lens effects.
     const val PHOTO_REQUEST=427
     fun selected(c:Context):List<String>{
@@ -183,11 +190,12 @@ internal object SmartWidgets {
                 else->null
             }
             "photo"->if(!WidgetPhotoStudio.has(c,id)&&photo(c)==null&&!DepthStore.hasArtwork(c))t("Import gambar dahulu","Import a photo first") else null
+            FIXED_PHOTO->if(WidgetPhotoStudio.has(c,id))null else t("Pilih gambar dahulu","Choose a photo first")
             "battery","battery_bar",NamedBatteryPolicy.ID->if(runCatching{c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) in 0..100}.getOrDefault(false))null else t("Bacaan bateri belum tersedia","Battery reading unavailable")
             "device"->if(runCatching{StatFs(c.filesDir.path).totalBytes>0L&&c.getSystemService(ActivityManager::class.java)!=null}.getOrDefault(false))null else t("Maklumat peranti belum tersedia","Device information unavailable")
             "connectivity"->if(c.getSystemService(ConnectivityManager::class.java)!=null)null else t("Sumber rangkaian belum tersedia","Network source unavailable")
             "signature"->if(p.getString("smart_signature","").orEmpty().let{it.isBlank()||it=="Your signature"})t("Belum ada teks sendiri","No custom text yet") else null
-            "stack"->if(StudioV16.widgetIds(c,selected(c)).none{it!="stack"&&it!="music"&&readiness(c,it)==null})t("Menunggu widget aktif","Waiting for active widgets") else null
+            "stack"->if(StudioV16.widgetIds(c,selected(c)).none{it!="stack"&&it!="music"&&it!=FIXED_PHOTO&&readiness(c,it)==null})t("Menunggu widget aktif","Waiting for active widgets") else null
             else->null
         }
     }
@@ -213,8 +221,8 @@ internal object SmartWidgets {
     }
     // [BARU] Defaults mirror the supplied layout; explicit user shape selections remain intact.
     fun shape(c:Context,id:String):String {
-        val fallback=when(id){"battery","weather","glass_circle"->"Circle";"calendar","date","glass_inline","photo"->"Capsule";"glass_rect"->"Wide";else->"Square"}
-        return DepthStore.prefs(c).getString("smart_shape_$id",fallback).orEmpty().takeIf{it in shapes}?:fallback
+        val fallback=when(id){"battery","weather","glass_circle"->"Circle";"calendar","date","glass_inline","photo",FIXED_PHOTO->"Capsule";"glass_rect"->"Wide";else->"Square"}
+        return DepthStore.prefs(c).getString("smart_shape_$id",fallback).orEmpty().takeIf{it in shapesFor(id)}?:fallback
     }
     // [BARU] A bulk choice also becomes the default for future widgets. Individual
     // customization still works after applying it; explicitly transparent widgets stay text-only.
@@ -449,6 +457,7 @@ internal object SmartWidgets {
             // [BARU] Real observed steps as a limited health snapshot; never fabricate health measurements.
             "health"->{val steps=SmartStepObserver.value(c);Info(title,steps?.let{"$it steps"}?:"No step data","Observed steps only • Health Connect not connected",steps?.let{(it/10000f).coerceIn(0f,1f)}?:-1f)}
             "photo"->Info(title,if(photo(c)!=null||DepthStore.hasArtwork(c))"" else if(StudioLocale.ms(c))"Import gambar" else "Import photo","Local photo or selected wallpaper",art=photo(c))
+            FIXED_PHOTO->Info(title,"")
             "reminder"->{val list=tasks(p);val pending=list.firstOrNull{!it.optBoolean("done")};Info(title,if(LockNotificationService.unlocked(c))pending?.optString("text")?:"All done" else "${list.count{!it.optBoolean("done")}} pending","${list.count{it.optBoolean("done")}} / ${list.size} completed")}
             "alarm"->{val alarm=c.getSystemService(AlarmManager::class.java).nextAlarmClock;Info(title,alarm?.let{time(c,it.triggerTime)}?:"No alarm",alarm?.let{"In "+duration(it.triggerTime-now)}?:"System alarm")}
             "world","city_analog"->{val z=runCatching{ZoneId.of(p.getString("smart_world_zone",ZoneId.systemDefault().id)?:ZoneId.systemDefault().id)}.getOrDefault(ZoneId.of("UTC"));Info(title,ZonedDateTime.now(z).format(DateTimeFormatter.ofPattern(if(DateFormat.is24HourFormat(c))"HH:mm" else "h:mm a")),z.id.replace('_',' '))}
@@ -461,7 +470,7 @@ internal object SmartWidgets {
             "signature"->Info(title,p.getString("smart_signature","").orEmpty().take(60),"Personal edition")
             "glass_circle"->Info(StudioLocale.t(c,title),android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date(now)),glassText(c))
             "glass_rect","glass_inline"->Info(StudioLocale.t(c,title),glassText(c),"")
-            "stack"->{val ids=liveSelected(c).filter{it!="stack"&&it!="music"&&readiness(c,it)==null};if(ids.isEmpty())Info(title,"Add widgets","Smart Stack") else info(c,ids[((now/15000L)%ids.size).toInt()]).let{it.copy(title="STACK · "+it.title)}}
+            "stack"->{val ids=liveSelected(c).filter{it!="stack"&&it!="music"&&it!=FIXED_PHOTO&&readiness(c,it)==null};if(ids.isEmpty())Info(title,"Add widgets","Smart Stack") else info(c,ids[((now/15000L)%ids.size).toInt()]).let{it.copy(title="STACK · "+it.title)}}
             "date"->Info(title,LocalDate.now().format(DateTimeFormatter.ofPattern("EEE, d MMM",Locale.getDefault())))
             else->Info(title,"Unavailable")
         }}catch(_:Exception){Info(title,"Unavailable")}

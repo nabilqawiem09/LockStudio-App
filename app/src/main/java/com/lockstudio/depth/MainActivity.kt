@@ -984,7 +984,9 @@ class MainActivity : Activity() {
                 }
                 apply.setOnCheckedChangeListener{_,on->
                     if(!tileSync){
-                        SmartWidgets.setEnabled(this,kind.id,on)
+                        // [BARU] The photo capsule needs a picture first, so its switch opens the gallery.
+                        if(on&&kind.id==SmartWidgets.FIXED_PHOTO&&!WidgetPhotoStudio.has(this,kind.id))WidgetPhotoStudio.pick(this,kind.id)
+                        else SmartWidgets.setEnabled(this,kind.id,on)
                         tabPreview?.exampleId=null;tabPreview?.invalidate();preview.invalidate()
                         widgetRefresh.forEach{it()}
                     }

@@ -294,6 +294,8 @@ internal object StudioLocale {
         "Reset clock settings" to "Set semula tetapan jam",
         "Restore" to "Pulihkan",
         "Named Battery" to "Bateri dengan nama",
+        "Photo Capsule" to "Kapsul gambar",
+        "Vertical Capsule" to "Kapsul menegak",
         "Transparent Circular" to "Lutsinar bulat",
         "Transparent Rectangular" to "Lutsinar segi empat",
         "Transparent Inline" to "Lutsinar sebaris",

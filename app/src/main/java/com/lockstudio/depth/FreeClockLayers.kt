@@ -30,7 +30,7 @@ internal object FreeClockLayers {
     private fun widgetClockLimit(c:Context,h:Float,normal:Float):Float{
         // [BARU] Reserve the same height for every real widget material. Previously
         // classic cards bypassed Auto Fit and an empty selection was shortened.
-        val count=StudioV16.widgetIds(c,SmartWidgets.selected(c)).size
+        val count=SmartWidgets.spaceCount(c)
         return StudioV16Policy.widgetClockLimit(h,normal,count)
     }
     // [BARU] Resolve one notification budget for live and sample rendering.
@@ -137,7 +137,7 @@ internal object FreeClockLayers {
         if(!ClockFitPolicy.extended(MultiStyleDepthClockView.depthMode(p))||
             !GlassNumerals.adjustable(p))return r.bottom
         val d=c.resources.displayMetrics.density
-        val widgetSpace=if(StudioV16.widgetIds(c,SmartWidgets.selected(c)).isNotEmpty()||p.getBoolean("smart_music_allowed",false)) max(CompactWidgetPolicy.rowBudgetDp(SmartWidgets.selected(c).size)*d,h*0.10f) else 0f
+        val widgetSpace=if(StudioV16.widgetIds(c,SmartWidgets.selected(c)).isNotEmpty()||p.getBoolean("smart_music_allowed",false)) max(CompactWidgetPolicy.rowBudgetDp(SmartWidgets.spaceCount(c))*d,h*0.10f) else 0f
         val cardSpace=if(cards)max(100f*d,h*0.12f) else 0f
         return min(r.bottom,(bottom-widgetSpace-cardSpace-12f*d).coerceAtLeast(h*0.39f))
     }
