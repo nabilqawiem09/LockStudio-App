@@ -778,4 +778,12 @@ class LockLayoutTest {
         assertFalse(r.moving)
         for(layer in 0 until MusicRhythm.WAVES)for(x in 0..40)assertTrue(r.wave(layer,x/10f)<=.14f)
     }
+    @Test fun wavesStopOnlyForARealReason(){
+        assertNull(MusicRhythm.still(false,false,true,0))
+        assertNull(MusicRhythm.still(false,false,true,android.os.PowerManager.THERMAL_STATUS_MODERATE)) // Warm, for example while charging.
+        assertEquals(MusicRhythm.Still.SAVER,MusicRhythm.still(true,false,true,0))
+        assertEquals(MusicRhythm.Still.REDUCED,MusicRhythm.still(false,true,true,0))
+        assertEquals(MusicRhythm.Still.SYSTEM,MusicRhythm.still(false,false,false,0))
+        assertEquals(MusicRhythm.Still.HOT,MusicRhythm.still(false,false,true,android.os.PowerManager.THERMAL_STATUS_SEVERE))
+    }
 }

@@ -10,6 +10,9 @@ import kotlin.math.sin
  * without the microphone permission, so the movement never claims to follow the real audio.
  */
 internal class MusicRhythm {
+    /** Why the waves hold still although a song plays. */
+    enum class Still { SAVER, REDUCED, SYSTEM, HOT }
+
     /** 0 while resting, 1 while dancing; it eases between them so a pause settles instead of freezing. */
     var energy=0f
         private set
@@ -42,6 +45,19 @@ internal class MusicRhythm {
 
     companion object {
         const val KEY="media_rhythm"
+        /** Light enough to go on while a phone is merely warm, as it is when charging; then it is drawn at half the pace. */
+        const val WARM_FRAME_MS=84L
+        fun still(saver:Boolean,reduced:Boolean,animators:Boolean,thermal:Int):Still?=when{
+            thermal>=android.os.PowerManager.THERMAL_STATUS_SEVERE->Still.HOT
+            saver->Still.SAVER
+            reduced->Still.REDUCED
+            !animators->Still.SYSTEM
+            else->null
+        }
+        fun still(c:android.content.Context)=still(!StudioV16.powerMotion(c),DepthStore.prefs(c).getBoolean("studio_reduce_motion",false),
+            android.animation.ValueAnimator.areAnimatorsEnabled(),LockPerformance.thermal(c))
+        fun frameDelay(c:android.content.Context)=
+            if(LockPerformance.thermal(c)>=android.os.PowerManager.THERMAL_STATUS_MODERATE)WARM_FRAME_MS else FRAME_MS
         /** About 24 frames a second: smooth enough for bars, and far fewer redraws than the display's rate. */
         const val FRAME_MS=42L
         const val REST=.12f

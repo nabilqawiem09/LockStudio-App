@@ -505,7 +505,7 @@ class MainActivity : Activity() {
                         if(prefKey=="master_dual_tone"&&checked)
                             change.putBoolean("master_gradient",false).putString("master_material","solid")
                         change.apply()
-                        preview.invalidate();refreshGallery();tabPreview?.invalidate()
+                        preview.invalidate();refreshGallery();tabPreview?.invalidate();refreshRhythmStatus()
                         if(key=="widgets_transparent")updateWidgetTiles?.invoke()
                     }
                 }
@@ -1063,7 +1063,8 @@ class MainActivity : Activity() {
         toggle(local("Warna media ikut album","Album-based media tint"),"media_album_tint",true)
         label(local("Now Bar dan widget muzik ikut warna gambar album semasa lagu dimainkan.","The Now Bar and Music widget take the colours of the album cover while a song plays."),12f)
         toggle(local("Rentak muzik","Music rhythm"),MusicRhythm.KEY,true)
-        label(local("Ombak bercahaya mengalir di bawah skrin dan dalam widget muzik semasa lagu dimainkan. Hiasan sahaja, tidak mengikut bunyi sebenar. Berhenti semasa jeda, penjimat bateri atau \"Kurangkan gerakan\".","Glowing waves flow along the bottom of the screen and in the Music widget while a song plays. Decoration only; it does not follow the real sound. Stops on pause, in battery saver and with \"Reduce motion\"."),12f)
+        label(local("Ombak bercahaya mengalir dalam Now Bar dan widget muzik semasa lagu dimainkan. Hiasan sahaja, tidak mengikut bunyi sebenar. Berhenti semasa jeda, penjimat bateri atau \"Kurangkan gerakan\".","Glowing waves flow in the Now Bar and Music widget while a song plays. Decoration only; it does not follow the real sound. Stops on pause, in battery saver and with \"Reduce motion\"."),12f)
+        rhythmStatus=label("",12f);refreshRhythmStatus()
         toggle(local("Album sebagai wallpaper penuh","Full-screen album artwork"),"media_full_art",false)
         label(local("Hanya semasa media aktif. Wallpaper asal dan mask dipulihkan apabila muzik berhenti.","Only during active media. Original wallpaper and mask return when music stops."),12f) // [BARU]
         group(local("Now Bar","Now Bar"),local("Aktiviti langsung berasingan daripada slot widget.","Live activities are separate from widget slots."),collapsed=true)
@@ -1584,12 +1585,28 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private var rhythmStatus:TextView?=null
+    /** Says what holds the music waves still, so the switch never looks broken. */
+    private fun refreshRhythmStatus(){
+        val view=rhythmStatus?:return
+        fun local(ms:String,en:String)=if(StudioLocale.ms(this))ms else en
+        val reason=when(MusicRhythm.still(this)){
+            MusicRhythm.Still.SAVER->local("Battery Saver sedang hidup.","Battery Saver is on.")
+            MusicRhythm.Still.REDUCED->local("\"Kurangkan gerakan\" sedang hidup dalam LockStudio.","\"Reduce motion\" is on in LockStudio.")
+            MusicRhythm.Still.SYSTEM->local("Android telah mematikan animasi (Remove animations, atau skala animasi 0 dalam Developer options).","Android has turned animations off (Remove animations, or an animation scale of 0 in Developer options).")
+            MusicRhythm.Still.HOT->local("Telefon terlalu panas.","The phone is too hot.")
+            null->null
+        }
+        view.text=if(reason==null)"" else local("Ombak tidak bergerak sekarang: ","The waves are not moving now: ")+reason
+        view.visibility=if(reason==null)View.GONE else View.VISIBLE
+    }
     override fun onResume() {
         super.onResume()
         BootRecovery.recover(this) // [BARU]
         // [BARU] Refresh after a saved-wallpaper scene scan in the editor.
         val latestRevision=prefs.getLong("revision",0L)
         if(loadedRevision!=latestRevision){layers=DepthStore.load(this)?:layers;loadedRevision=latestRevision}
+        refreshRhythmStatus()
         widgetAccessStatus?.text=WidgetAccess.status(this)
         // [BARU] Refresh opted-in widget data and selection tiles when Studio becomes active.
         WidgetAutoData.refreshFromStudio(this)

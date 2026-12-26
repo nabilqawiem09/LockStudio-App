@@ -44,8 +44,8 @@ internal class GlassLockChrome(private val context: Context) {
     private val notificationOptics=OpticalBackdrop() // [BARU] Cached wallpaper frost for compact notification ovals.
     private val smartWidgets=SmartWidgetRenderer(context,premiumSurface).apply{
         onMediaChange={host?.invalidate()}
-        rhythmMotion={motionAllowed()}
-        onRhythmFrame={host?.let{requestStudioFrameIn(it,MusicRhythm.FRAME_MS)}}
+        rhythmMotion={MusicRhythm.still(context)==null&&context.getSystemService(android.os.PowerManager::class.java).isInteractive}
+        onRhythmFrame={host?.let{requestStudioFrameIn(it,MusicRhythm.frameDelay(context))}}
     }
     private var widgetBottom=0f
     private var wallpaper:android.graphics.Bitmap?=null
@@ -1234,7 +1234,6 @@ internal class GlassLockChrome(private val context: Context) {
                 if(dots)layout.sampleNotificationTop(start,widgetBottom,bottom,density,true,transparent)?.let{top->OrbitChromePreview.dots(canvas,w,top,density,paint)}
                 else IosNotificationCard.drawSampleStack(context,canvas,dp(layout.sideMarginDp),w-dp(layout.sideMarginDp),max(start,widgetBottom)+dp(layout.accessoryGapDp),bottom,transparent,notificationOptics,wallpaper,w,h,NotificationFold.headBottom(context,artwork,w,h)) // [BARU]
             }
-            smartWidgets.drawScreenWave(canvas,w,h)
             OrbitChromePreview.shortcuts(context,canvas,w,h,paint,wallpaper)
             smartWidgets.previewBar(canvas,w,h,authY,wallpaper) // [BARU]
             fingerprintEffects.draw(canvas,view,w/2,authY)
@@ -1319,7 +1318,6 @@ internal class GlassLockChrome(private val context: Context) {
         // [BARU] Both slots accept every action. None removes both surface and hit target.
         val leftId=shortcut(true);val rightId=shortcut(false)
         torchHit.setEmpty();cameraHit.setEmpty()
-        smartWidgets.drawScreenWave(canvas,w,h)
         val buttons=stage(canvas,WakeSequence.Stage.SHORTCUTS,woke,w,h)
         if(LockShortcutPolicy.visible(leftId)){
             torchHit.set(left-r,cy-r,left+r,cy+r)

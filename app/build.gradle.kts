@@ -48,8 +48,8 @@ android {
         // [BARU] Auto Fit/widget parity update remains compatible with stable signing.
         // [BARU] Conversation tap-to-expand and inbox notification reading.
         // [BARU] Single-source Now Bar parity for live and preview rendering.
-        versionCode = 191 // [BARU]
-        versionName = "16.0.37-beta1" // [BARU] Now Bar and Music widget in the colours of the album cover.
+        versionCode = 192 // [BARU]
+        versionName = "16.0.38-beta1" // [BARU] Music waves sit in the Now Bar, keep moving on a warm phone and say why they stop.
     }
     // [BARU] Optional owner-managed stable signing credentials from Actions secrets.
     // Never store a private signing key in repository source or APK.

@@ -272,6 +272,11 @@ internal object LockPerformance {
     private var displayHz=60f
     @Synchronized fun constrained(c:android.content.Context):Boolean{
         if(!DepthStore.prefs(c).getBoolean("adaptive_performance",true))return false
+        refresh(c)
+        return limited
+    }
+    @Synchronized fun thermal(c:android.content.Context):Int{refresh(c);return thermal}
+    private fun refresh(c:android.content.Context){
         val now=android.os.SystemClock.elapsedRealtime()
         if(now-checkedAt>=1500L){
             checkedAt=now
@@ -280,7 +285,6 @@ internal object LockPerformance {
             thermal=if(android.os.Build.VERSION.SDK_INT>=29)pm.currentThermalStatus else 0
             limited=powerSave||thermal>=android.os.PowerManager.THERMAL_STATUS_MODERATE
         }
-        return limited
     }
     @Synchronized fun record(nanos:Long,refreshHz:Float=60f){
         val ms=nanos/1_000_000.0
@@ -292,6 +296,7 @@ internal object LockPerformance {
     @Synchronized fun animationDelay(c:android.content.Context):Long=
         frameBudget.delay(DepthStore.prefs(c).getBoolean("adaptive_performance",true))
     @Synchronized fun report(c:android.content.Context):String{
+        refresh(c)
         val reduced=constrained(c)
         val ms=StudioLocale.ms(c)
         val render=if(averageMs>0)java.lang.String.format(java.util.Locale.US,"%.1f ms",averageMs) else "—"
