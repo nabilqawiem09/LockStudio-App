@@ -295,9 +295,7 @@ internal class DepthRenderer {
         renderedClockBox.setEmpty();magazineInkBottom=null // [BARU]
         widgetArrangement=null
         if (w <= 0 || h <= 0) return
-        val placed=WidgetPlacement.base(context,w,h)
-        widgetArrangement=placed
-        val clockTop=placed.clockTop
+        widgetArrangement=WidgetPlacement.base(context,w,h)
         val notificationCount=FreeClockLayers.notificationCount(context,notificationCountOverride) // [BARU] Stable geometry per frame.
         val prefs = DepthStore.prefs(context)
         canvas.drawColor(Color.rgb(15, 24, 43))
@@ -451,14 +449,14 @@ internal class DepthRenderer {
         var magazineProfile:MagazineContourLayout?=null
         var magazineFrame:MagazineContourLayout.Frame?=null
         if(contourActive&&iosFace&&sampleStyle==null&&!widgetsBelowClock&&prefs.getBoolean("smart_layout",true))
-            WidgetPlacement.contour(context,w,h)?.let{place->
-                val limit=FreeClockLayers.adaptiveBottom(context,w,h,notificationCountOverride=notificationCount,widgetsAside=true)
-                val profile=contourProfile(place.clockTop,limit)
+            WidgetPlacement.contour(context,w,h).let{place->
+                val limit=FreeClockLayers.adaptiveBottom(context,w,h,notificationCountOverride=notificationCount,contour=place)
+                val profile=contourProfile(h*.095f,limit)
                 val frame=contourFrame(profile)
                 if(frame!=null){magazineProfile=profile;magazineFrame=frame;widgetArrangement=place}
             }
         if(contourActive&&magazineFrame==null){
-            magazineProfile=contourProfile(clockTop,magazineSpace?.bottom?:FreeClockLayers.region(context,w,h,config,notificationCount).bottom)
+            magazineProfile=contourProfile(h*.095f,magazineSpace?.bottom?:FreeClockLayers.region(context,w,h,config,notificationCount).bottom)
             if(iosFace||magazineDigital)magazineFrame=contourFrame(magazineProfile)
         }
         var drawMagazineProfile=magazineProfile // [BARU] Reject impossible fitted frames without altering the original clock.
@@ -478,8 +476,8 @@ internal class DepthRenderer {
                     // [BARU] XM/Graffiti stays inside its reserved widget area.
                     val limit=space?.bottom?:original.bottom // [BARU]
                     // Auto uses a fixed top anchor rather than a stale dragged Y.
-                    val anchor=RectF(original.left,clockTop,original.right,
-                        (clockTop+original.height()).coerceAtMost(limit))
+                    val anchor=RectF(original.left,h*.095f,original.right,
+                        (h*.095f+original.height()).coerceAtMost(limit))
                     if(mask!=null){
                         fittedClock=depthReadability.extendManual(layoutMask,key,layoutCrop,anchor,w,h,limit,config.stretch)
                     }else if(fg!=null){
@@ -487,20 +485,20 @@ internal class DepthRenderer {
                     }
                 }else if(!creativeDepth&&automatic){ // [BARU] Standard may fit against the real matte, including manual contour.
                     fittedClock=when{
-                        mask!=null->depthReadability.fitManual(layoutMask,key,layoutCrop,original,w,h,clockTop)
-                        fg!=null&&smartProtection->depthReadability.fitClock(fg,layoutCrop,original,w,h,clockTop)
-                        fg!=null->depthReadability.placeClock(fg,layoutCrop,original,w,h,clockTop)
+                        mask!=null->depthReadability.fitManual(layoutMask,key,layoutCrop,original,w,h)
+                        fg!=null&&smartProtection->depthReadability.fitClock(fg,layoutCrop,original,w,h)
+                        fg!=null->depthReadability.placeClock(fg,layoutCrop,original,w,h)
                         else->null
                     }
                 }
             }
             // [BARU] Aquatic Auto Fit keeps the chosen size and lets the clock cross the water.
             if(aquatic&&automatic&&glassLook!=null){
-                val frame=AquaticPolicy.fitBox(fitWater,w,h,glassTime.length,if(placed.top==null)0f else clockTop+h*.04f) // The date stands above the numerals.
+                val frame=AquaticPolicy.fitBox(fitWater,w,h,glassTime.length)
                 fittedClock=RectF(frame[0],frame[1],frame[2],frame[3])
             }else if(aquatic&&automatic){
                 val limit=(space?:FreeClockLayers.clockSpace(context,w,h,config,notificationCountOverride=notificationCount)).bottom
-                val top=AquaticPolicy.fitTop(fitWater,original.height(),clockTop,limit)
+                val top=AquaticPolicy.fitTop(fitWater,original.height(),h*.095f,limit)
                 fittedClock=RectF(original.left,top,original.right,top+original.height())
             }
             if(fittedClock==null&&space!=null)fittedClock=original // [BARU] Reuse geometry for local color sampling too.
@@ -566,7 +564,7 @@ internal class DepthRenderer {
                 var inkBottom=clockInkRegion.bottom
                 val inkBounds=RectF()
                 for(ink in clockInk){ink.computeBounds(inkBounds,true);inkBottom=max(inkBottom,inkBounds.bottom)}
-                magazineInkBottom=inkBottom.coerceIn(clockTop,renderedClockBox.bottom.coerceAtLeast(clockTop))
+                magazineInkBottom=inkBottom.coerceIn(h*.095f,renderedClockBox.bottom.coerceAtLeast(h*.095f))
             }
             val target=dst
             if(depthActive&&clockLayer!=-1&&target!=null){
@@ -584,7 +582,7 @@ internal class DepthRenderer {
                 // height/position and existing mask editing remain available.
                 if(autoFit&&!follow&&!cachedFit&&!readable()&&!renderedClockBox.isEmpty){ // [BARU] Never refit an entire morphed run.
                     val initial=RectF(renderedClockBox)
-                    val topLimit=clockTop
+                    val topLimit=h*.095f
                     val minHeight=min(initial.height(),h*.09f)
                     // [BARU] Hybrid tries bounded sideways shifts and width reductions
                     // before sacrificing tall clock geometry. Auto/strict retain the legacy fit.

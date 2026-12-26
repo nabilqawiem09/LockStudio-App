@@ -960,7 +960,7 @@ class MainActivity : Activity() {
         val placeTitle=local("Kedudukan semua widget","Position of all widgets")
         val allPlaces=button(placeTitle){WidgetPlacement.choose(this,null,placeTitle){placesChanged()}}
         widgetRefresh.add{FlowUi.row(allPlaces,placeTitle,WidgetPlacement.summary(this))}
-        label(local("Atas: di atas jam. Bawah: dekat cap jari. Setiap widget juga boleh dipilih sendiri di bawah.","Top: above the clock. Bottom: near the fingerprint. Each widget below also has its own choice."),12f)
+        label(local("Atas: terus di bawah jam. Bawah: dekat cap jari. Setiap widget juga boleh dipilih sendiri di bawah.","Top: right below the clock. Bottom: near the fingerprint. Each widget below also has its own choice."),12f)
         for(pair in SmartWidgets.catalog(this).chunked(2)){
             val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
             section.addView(FlowUi.bare(row))

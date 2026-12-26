@@ -762,7 +762,7 @@ internal class GlassLockChrome(private val context: Context) {
     private var bottomLift=0f // Room taken by a widget row above the fingerprint.
     private fun accessoryStart(w:Float,h:Float,bottom:Float,cards:Boolean,notificationCountOverride:Int?=null):Float{ // [BARU]
         // [BARU] Skip redundant notification and widget reads when the renderer has measured the clock.
-        if(prefs.getBoolean("smart_layout",true))actualClockBottom?.let{return max(arrangement?.clockTop?:(h*.095f),it)}
+        if(prefs.getBoolean("smart_layout",true))actualClockBottom?.let{return max(h*.095f,it)}
         return FreeClockLayers.accessoryTop(context,w,h,bottom,cards,notificationCountOverride)
     }
     private fun cards(canvas: Canvas, w: Float, h: Float, authY: Float, entries:List<LockNotificationService.Companion.Entry>) {
@@ -1138,7 +1138,7 @@ internal class GlassLockChrome(private val context: Context) {
         // Without widgets below the clock no room is kept there, so the opened player may cover its lower edge.
         val lowest=bottom-dp(CompactWidgetPolicy.rowBudgetDp(1)+if(cards)56f else 0f)
         val top=(accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp)).let{if(smartWidgets.playerOpen&&plan.middle.isEmpty())min(it,lowest) else it}
-        val widgetCount=SmartWidgets.spaceCount(context,h)
+        val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
         val limit=max(reserved,min(top+dp(CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(cards)dp(56f) else 0f))) // [BARU] Preserve a widget row before notification overflow.
         val drawn=smartWidgets.draw(canvas,w,h,limit,wallpaper,interactive,sampleTop=top,barAuthY=if(interactive)authY else null,arrangement=plan) // [BARU]
         widgetBottom=drawn
@@ -1200,7 +1200,7 @@ internal class GlassLockChrome(private val context: Context) {
             val dots=dotMode()
             val start=accessoryStart(w,h,bottom,false,NotificationStackPolicy.previewCount) // [BARU]
             val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,NotificationStackPolicy.previewCount)
-            val widgetCount=SmartWidgets.spaceCount(context,h)
+            val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
             val limit=max(reserved,min(start+dp(layout.accessoryGapDp+CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(enabled)dp(56f) else 0f))) // [BARU] Same compact row budget as live. Match live three-card reservation.
             widgetBottom=smartWidgets.draw(canvas,w,h,limit,wallpaper,false,sampleTop=start+dp(layout.accessoryGapDp),arrangement=plan)
             val artwork=(view as? MultiStyleDepthClockView)?.let{it.displayArtwork?:it.layerProvider()}

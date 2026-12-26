@@ -103,7 +103,7 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
         val standardTop=FreeClockLayers.accessoryTop(context,w,h,end,p.getBoolean("glass_notifications",true),NotificationStackPolicy.previewCount) // [BARU]
         val inkBottom=clock.accessoryClockBottom() // [BARU] Match the live Magazine's real ink.
         val actualTop=if(layout==LockLayout.ORBIT&&p.getBoolean("smart_layout",true)&&inkBottom!=null)
-            max(plan?.clockTop?:(h*.095f),inkBottom) else standardTop
+            max(h*.095f,inkBottom) else standardTop
         val top=actualTop+layout.accessoryGapDp*d // [BARU] Same fitted-clock policy as live chrome.
         var widgetBottom=0f
         if(layout==LockLayout.ORBIT){

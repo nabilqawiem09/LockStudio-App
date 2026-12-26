@@ -27,24 +27,10 @@ internal object FreeClockLayers {
     // a separate area for widget/notification cards and the authentication shortcut.
     // [BARU] More selected widgets reserve more room, while the clock stays
     // inside its existing safe area. The old allocation is kept in classic mode.
-    /** Below the widgets that the user put at the top. */
-    fun clockTop(c:Context,w:Float,h:Float)=WidgetPlacement.base(c,w,h).clockTop
-    // A clock with a fixed area moves down with its top edge, but not into the cards.
-    private fun fixedBottom(c:Context,w:Float,h:Float,normal:Float,notificationCountOverride:Int?):Float{
-        val widgets=WidgetPlacement.base(c,w,h)
-        val shift=widgets.clockTop-h*WidgetPlacementPolicy.CLOCK_TOP
-        if(shift<=0f)return normal
-        val p=DepthStore.prefs(c)
-        val count=notificationCount(c,notificationCountOverride)
-        val room=LockLayout.current(c).clockLimit(h,h*FingerprintLocation.y(c),c.resources.displayMetrics.density,normal+shift,
-            widgets.middle.isNotEmpty(),count>0,StudioV16.dots(c),p.getBoolean("notifications_transparent",false),StudioV16.clearance(c),
-            count,p.getBoolean("now_bar",true),widgets.middle.size,widgets.lift)
-        return WidgetPlacementPolicy.shiftedBottom(normal,shift,room)
-    }
     private fun widgetClockLimit(c:Context,h:Float,normal:Float):Float{
         // [BARU] Reserve the same height for every real widget material. Previously
         // classic cards bypassed Auto Fit and an empty selection was shortened.
-        val count=SmartWidgets.spaceCount(c,h)
+        val count=SmartWidgets.spaceCount(c,WidgetPlacement.middle(c,h))
         return StudioV16Policy.widgetClockLimit(h,normal,count)
     }
     // [BARU] Resolve one notification budget for live and sample rendering.
@@ -60,8 +46,8 @@ internal object FreeClockLayers {
         val p=DepthStore.prefs(c)
         val cards=notificationCount(c,notificationCountOverride)>0 // [BARU]
         val widgets=WidgetPlacement.reservesMiddle(c,h)
-        val top=clockTop(c,w,h)
-        val bottom=fixedBottom(c,w,h,if(widgets)widgetClockLimit(c,h,h*(if(cards)0.43f else 0.49f)) else h*(if(cards)0.43f else 0.64f),notificationCountOverride)
+        val top=h*0.095f
+        val bottom=if(widgets)widgetClockLimit(c,h,h*(if(cards)0.43f else 0.49f)) else h*(if(cards)0.43f else 0.64f)
         // [BARU] Graffiti receives a wider canvas without altering existing clock faces.
         val graffiti=config.preset.collection==MultiStyleDepthClockView.Collection.GRAFFITI
         val height=(h*(if(graffiti).20f else .145f)*config.size*(config.stretch/1.25f)).coerceIn(h*0.045f,(bottom-top)*0.78f)
@@ -74,7 +60,7 @@ internal object FreeClockLayers {
     }
     // [BARU] A tall, independently resizable clock box, bounded before widgets/cards.
     // [BARU] Reversible height mapping gives the entire slider useful travel.
-    fun adaptiveBottom(c:Context,w:Float,h:Float,manual:Boolean=false,notificationCountOverride:Int?=null,widgetsAside:Boolean=false):Float{ // [BARU]
+    fun adaptiveBottom(c:Context,w:Float,h:Float,manual:Boolean=false,notificationCountOverride:Int?=null,contour:WidgetArrangement?=null):Float{ // [BARU]
         val p=DepthStore.prefs(c) // [BARU]
         val auth=h*FingerprintLocation.y(c)
         val normal=min(h*0.73f,auth-h*0.045f).coerceAtLeast(h*0.58f)
@@ -82,25 +68,24 @@ internal object FreeClockLayers {
         // [BARU] Manual editor and live surfaces share the same room. Auto fit
         // may reserve cards; manual geometry may deliberately overlap the subject.
         val mode=MultiStyleDepthClockView.depthMode(p)
-        val placed=WidgetPlacement.base(c,w,h)
+        val placed=contour?:WidgetPlacement.base(c,w,h)
         val lift=placed.lift
+        val widgetsAside=contour!=null&&contour.middle.isEmpty()
         if(manual||((!p.getBoolean("smart_layout",true)||
             (ClockFitPolicy.extended(mode)&&!p.getBoolean(ClockFitPolicy.key(mode),true)))&&SmartWidgets.selected(c).isEmpty()))return normal-lift
         // [BARU] Reserve space for widgets and actual notification entries.
         val density=c.resources.displayMetrics.density
-        val widgets=!widgetsAside&&WidgetPlacement.reservesMiddle(c,h)
+        val widgets=!widgetsAside&&(placed.middle.isNotEmpty()||WidgetPlacement.reservesMiddle(c,h))
         val count=notificationCount(c,notificationCountOverride) // [BARU]
         val transparent=p.getBoolean("notifications_transparent",false)
         val limit=LockLayout.current(c).clockLimit(h,auth,density,normal,widgets,count>0,
-            StudioV16.dots(c),transparent,StudioV16.clearance(c),count,p.getBoolean("now_bar",true),WidgetPlacement.middle(c,h).size,lift)
-            // Below widgets at the top, the clock keeps the height it always had; the cards get denser instead.
-            .coerceAtLeast(min(normal,h*.30f+placed.clockTop-h*WidgetPlacementPolicy.CLOCK_TOP))
+            StudioV16.dots(c),transparent,StudioV16.clearance(c),count,p.getBoolean("now_bar",true),placed.middle.size,lift) // [BARU]
         // [BARU] The room the widgets leave behind first gives the cards their full height.
         return if(!widgetsAside||StudioV16.dots(c))limit else (limit-NotificationStackPolicy.fullRowsExtraDp(count,transparent)*density).coerceAtLeast(min(limit,h*.30f))
     }
     fun adaptiveHeight(c:Context,w:Float,h:Float,stretch:Float):Float{
         val low=h*0.045f
-        val high=(adaptiveBottom(c,w,h)-clockTop(c,w,h))*0.99f
+        val high=(adaptiveBottom(c,w,h)-h*0.095f)*0.99f
         return low+(high-low)*((stretch-0.60f)/5.40f).coerceIn(0f,1f)
     }
     fun stretchForHeight(c:Context,w:Float,h:Float,height:Float):Int{
@@ -115,9 +100,9 @@ internal object FreeClockLayers {
         val bottom=if(tall)adaptiveBottom(c,w,h,manual,notificationCountOverride) else {
             val cards=notificationCount(c,notificationCountOverride)>0 // [BARU]
             val widgets=WidgetPlacement.reservesMiddle(c,h)
-            fixedBottom(c,w,h,if(widgets)widgetClockLimit(c,h,h*(if(cards).43f else .49f)) else h*(if(cards).43f else .65f),notificationCountOverride)
+            if(widgets)widgetClockLimit(c,h,h*(if(cards).43f else .49f)) else h*(if(cards).43f else .65f)
         }
-        return ClockSpace(w,h,bottom,tall,config.size,config.preset==MultiStyleDepthClockView.ClockStyle.SAM_02,clockTop(c,w,h))
+        return ClockSpace(w,h,bottom,tall,config.size,config.preset==MultiStyleDepthClockView.ClockStyle.SAM_02)
     }
     fun iosRegion(c:Context,w:Float,h:Float,config:ClockConfig,notificationCountOverride:Int?=null):RectF { // [BARU]
         return clockBox(clockSpace(c,w,h,config,notificationCountOverride=notificationCountOverride),config)
@@ -137,7 +122,7 @@ internal object FreeClockLayers {
         if(!ClockFitPolicy.extended(MultiStyleDepthClockView.depthMode(p))||
             !GlassNumerals.adjustable(p))return r.bottom
         val d=c.resources.displayMetrics.density
-        val widgetSpace=if(WidgetPlacement.reservesMiddle(c,h)) max(CompactWidgetPolicy.rowBudgetDp(SmartWidgets.spaceCount(c,h))*d,h*0.10f) else 0f
+        val widgetSpace=if(WidgetPlacement.reservesMiddle(c,h)) max(CompactWidgetPolicy.rowBudgetDp(SmartWidgets.spaceCount(c,WidgetPlacement.middle(c,h)))*d,h*0.10f) else 0f
         val cardSpace=if(cards)max(100f*d,h*0.12f) else 0f
         return min(r.bottom,(bottom-widgetSpace-cardSpace-12f*d).coerceAtLeast(h*0.39f))
     }
@@ -151,8 +136,8 @@ internal object FreeClockLayers {
         // [BARU] Standard Depth uses the same modern selection as preview, Tall and Magazine.
         val widgets=WidgetPlacement.reservesMiddle(c,h)
         val normal=h*(if(cards)0.31f else if(widgets)0.34f else 0.53f)
-        val bottom=fixedBottom(c,w,h,if(widgets)widgetClockLimit(c,h,normal) else normal,notificationCountOverride)
-        return RectF(w*0.055f,clockTop(c,w,h),w*0.945f,bottom)
+        val bottom=if(widgets)widgetClockLimit(c,h,normal) else normal
+        return RectF(w*0.055f,h*0.095f,w*0.945f,bottom)
     }
     fun decode(raw:String):List<Layer>{
         require(raw.length<=12000)
@@ -241,8 +226,9 @@ internal object FreeClockLayers {
 }
 
 // [BARU] The editor inverts the same travel and size limits used by the renderer.
-internal class ClockSpace(val w:Float,val h:Float,val bottom:Float,val tall:Boolean,size:Float,duo:Boolean,private val minY:Float=h*.095f){
+internal class ClockSpace(val w:Float,val h:Float,val bottom:Float,val tall:Boolean,size:Float,duo:Boolean){
     private val minX=w*.055f
+    private val minY=h*.095f
     // [BARU] Piecewise width mapping keeps the upper half of the slider useful.
     private val middleWidth=(w*(if(tall).79f else .70f)*size).coerceIn(w*.34f,w*.82f)
     private val baseHeight=h*(if(duo).29f else .17f)*size
