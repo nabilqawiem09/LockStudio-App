@@ -74,6 +74,11 @@ def put(name, body):
     adb("shell", f"run-as {APP} sh -c 'mkdir -p $(dirname {name}); cat > {name}'", data=body, check=True)
 
 
+def active_files():
+    folder = sh(f"run-as {APP} cat files/active_depth_layers")
+    return folder + " " + sh(f"run-as {APP} ls files/{folder}")
+
+
 def front():
     text = sh("dumpsys activity activities")
     found = re.search(r"(?:topResumedActivity|mResumedActivity)[=:].*?u0 (\S+)", text)
@@ -171,8 +176,6 @@ wake()
 unlock()
 sh(f"am start -W -n {APP}/.MainActivity")
 time.sleep(3)
-check("the wallpaper is brought to the chosen size",
-      wait(lambda: "sharp.jpg" in sh(f"run-as {APP} ls files/{LAYER}"), 40))
 enable()
 check("accessibility service starts", wait(bound, 20))
 home()
@@ -182,6 +185,15 @@ wake()
 check("lock screen appears after waking", shown())
 check("PIN unlocks the phone", unlock())
 check("lock screen is gone after unlocking", wait(lambda: LOCK not in front(), 6))
+
+# Opening the app brings an older wallpaper to the chosen size. The scan of an older
+# wallpaper may first save its layers in a new folder, so look in the one in use.
+sh(f"am start -W -n {APP}/.MainActivity")
+large = wait(lambda: "sharp.jpg" in active_files(), 60)
+print("      wallpaper files: " + " ".join(active_files().split()))
+if not large:
+    print(sh("logcat -d -s PhotoQuality AutoSceneDepth DepthStore AndroidRuntime | tail -30"))
+check("the wallpaper is brought to the chosen size", large)
 
 # Something other than the user switches the service off.
 home()
