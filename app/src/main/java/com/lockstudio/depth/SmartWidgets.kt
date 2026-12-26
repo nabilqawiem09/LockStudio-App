@@ -94,7 +94,7 @@ internal object SmartWidgets {
         Kind("countdown","Countdown"),Kind("forecast","Forecast"),Kind("connectivity","Connectivity"),Kind("signature","Signature"),
         Kind("stack","Smart Stack"),Kind("date","Date"),
         // [BARU] Android-backed iPhone-style widgets.
-        Kind("battery_bar","Battery Bar"),Kind("city_analog","City Analog"),Kind("rain","Rain Chance"),Kind("uv","UV Index"),Kind("wind","Wind"),Kind("humidity","Humidity"),Kind("sunrise","Sunrise"),Kind("sunset","Sunset"),Kind("feels","Feels Like"),Kind("aqi","Air Quality (US AQI)"),
+        Kind("battery_bar","Battery Bar"),Kind(NamedBatteryPolicy.ID,"Named Battery"),Kind("city_analog","City Analog"),Kind("rain","Rain Chance"),Kind("uv","UV Index"),Kind("wind","Wind"),Kind("humidity","Humidity"),Kind("sunrise","Sunrise"),Kind("sunset","Sunset"),Kind("feels","Feels Like"),Kind("aqi","Air Quality (US AQI)"),
         // [BARU] Transparent widgets backed by real time and local user text.
         Kind("glass_circle","Transparent Circular"),Kind("glass_rect","Transparent Rectangular"),Kind("glass_inline","Transparent Inline"))
     // [BARU] Restore the existing registry with explicit source status and dated prayer input.
@@ -183,7 +183,7 @@ internal object SmartWidgets {
                 else->null
             }
             "photo"->if(!WidgetPhotoStudio.has(c,id)&&photo(c)==null&&!DepthStore.hasArtwork(c))t("Import gambar dahulu","Import a photo first") else null
-            "battery","battery_bar"->if(runCatching{c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) in 0..100}.getOrDefault(false))null else t("Bacaan bateri belum tersedia","Battery reading unavailable")
+            "battery","battery_bar",NamedBatteryPolicy.ID->if(runCatching{c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) in 0..100}.getOrDefault(false))null else t("Bacaan bateri belum tersedia","Battery reading unavailable")
             "device"->if(runCatching{StatFs(c.filesDir.path).totalBytes>0L&&c.getSystemService(ActivityManager::class.java)!=null}.getOrDefault(false))null else t("Maklumat peranti belum tersedia","Device information unavailable")
             "connectivity"->if(c.getSystemService(ConnectivityManager::class.java)!=null)null else t("Sumber rangkaian belum tersedia","Network source unavailable")
             "signature"->if(p.getString("smart_signature","").orEmpty().let{it.isBlank()||it=="Your signature"})t("Belum ada teks sendiri","No custom text yet") else null
@@ -205,7 +205,7 @@ internal object SmartWidgets {
         val rainy=if(chosen.any{it=="rain"||it=="weather"||it=="forecast"})
             (WidgetAutoData.metric(c,"rain")?.removeSuffix("%")?.toIntOrNull()?:0)>=70 else false
         return chosen.sortedBy{id->when{
-            (level in 0..20||charging)&&id in listOf("battery","battery_bar")->0
+            (level in 0..20||charging)&&id in listOf("battery","battery_bar",NamedBatteryPolicy.ID)->0
             imminent&&id=="calendar"->1
             rainy&&id in listOf("weather","forecast","rain")->2
             else->3
@@ -417,7 +417,7 @@ internal object SmartWidgets {
                 // [BARU] Never substitute current temperature for a missing forecast.
                 Info(title,if(id=="forecast")forecast?:"—" else label,if(ts>0L)"Updated "+time(c,ts) else "Waiting for weather data")
             }
-            "battery","battery_bar"->{
+            "battery","battery_bar",NamedBatteryPolicy.ID->{
                 val b=c.registerReceiver(null,IntentFilter(Intent.ACTION_BATTERY_CHANGED))
                 val level=b?.getIntExtra(BatteryManager.EXTRA_LEVEL,-1)?:-1;val scale=b?.getIntExtra(BatteryManager.EXTRA_SCALE,-1)?:-1
                 val percent=if(level>=0&&scale>0)(100*level/scale).coerceIn(0,100) else -1
@@ -570,6 +570,7 @@ internal object SmartWidgets {
                 .setNegativeButton(android.R.string.cancel,null).show()
         }
         group("Personalisasi","Personalization")
+        button(if(StudioLocale.ms(a))"Bateri dengan nama" else "Named battery"){NamedBattery.configure(a,changed)}
         button("Signature"){editText("Signature","smart_signature","Your signature")}
         if(!advancedOnly)button(if(StudioLocale.ms(a))"Teks widget lutsinar" else "Transparent widget text"){editGlassText(a,changed)}
         button("Countdown"){val input=EditText(a).apply{hint=a.getString(R.string.studio_text_156);inputType=android.text.InputType.TYPE_CLASS_NUMBER}
