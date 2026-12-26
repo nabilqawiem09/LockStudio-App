@@ -25,17 +25,56 @@ class StudioEditorActivity : Activity() {
     private lateinit var sample: MultiStyleDepthClockView
     private lateinit var caption: TextView
     private lateinit var chrome: GlassLockChrome
-    // [BARU] Undo/redo snapshots and selected free-layer index.
-    private val undo=ArrayDeque<String>()
-    private val redo=ArrayDeque<String>()
-    private var previous=""
+    private lateinit var history:EditorHistory
+    private lateinit var undoButton:Button
+    private var profile=""
     private var selectedLayer=-1
     private var layerMode=false
     private var gesture=false
-    private var replaying=false
+    private var centred=false
     private var scanningScene=false
-    private fun remember(){ val next=ClockPresets.snapshot(prefs);if(!replaying&&previous.isNotEmpty()&&previous!=next){undo.addLast(previous);while(undo.size>40)undo.removeFirst();redo.clear()};previous=next }
-    private fun history(back:Boolean){val from=if(back)undo else redo;val to=if(back)redo else undo;if(from.isEmpty())return;to.addLast(ClockPresets.snapshot(prefs));replaying=true;ClockPresets.restore(prefs,from.removeLast());selectedLayer=-1;refresh();replaying=false }
+    private fun remember(merge:Boolean=false){
+        val active=prefs.getString("active_wallpaper_profile","").orEmpty()
+        // Steps made on another wallpaper profile would mix the two layouts.
+        if(active!=profile){profile=active;history=EditorHistory(EditorSettings.read(prefs))}
+        else history.record(EditorSettings.read(prefs),android.os.SystemClock.elapsedRealtime(),merge)
+        undoButton.isEnabled=history.canUndo
+        undoButton.alpha=if(history.canUndo)1f else .45f
+    }
+    private fun step(back:Boolean){
+        remember()
+        val state=(if(back)history.undo() else history.redo())?:return
+        EditorSettings.write(prefs,state)
+        selectedLayer=-1
+        layerMode=layerMode&&MultiStyleDepthClockView.style(prefs)==MultiStyleDepthClockView.ClockStyle.SAM_16
+        refresh()
+    }
+    private fun askReset(){
+        val ms=StudioLocale.ms(this)
+        fun t(malay:String,english:String)=if(ms)malay else english
+        lateinit var dialog:AlertDialog
+        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(4),dp(16),dp(4))}
+        box.addView(TextView(this).apply{
+            text=t("Wallpaper, gambar dan teks anda tidak disentuh. Undur boleh kembalikan semuanya sebelum anda keluar dari skrin ini.",
+                "Your wallpaper, photos and text stay. Undo brings everything back until you leave this screen.")
+            textSize=13f;setTextColor(FlowUi.muted(this@StudioEditorActivity));setPadding(dp(6),0,dp(6),dp(14))
+        })
+        val group=FlowGroup(this).also{box.addView(it,LinearLayout.LayoutParams(-1,-2))}
+        fun choice(title:String,detail:String,clockOnly:Boolean){
+            FlowUi.row(StudioSettingsUi.row(group,title){
+                dialog.dismiss()
+                remember()
+                EditorSettings.reset(prefs,clockOnly)
+                layerMode=false;selectedLayer=-1
+                refresh()
+                android.widget.Toast.makeText(this,t("Sudah direset. Tekan Undur untuk kembalikan.","Reset done. Tap Undo to bring it back."),android.widget.Toast.LENGTH_LONG).show()
+            },title,detail)
+        }
+        choice(t("Jam sahaja","Clock only"),t("Gaya, bentuk, saiz, kedudukan, warna dan depth","Style, shape, size, position, colour and depth"),true)
+        choice(t("Semua susun atur","Whole layout"),t("Jam, tema, shortcut dan widget","Clock, theme, shortcuts and widgets"),false)
+        dialog=AlertDialog.Builder(this).setTitle(t("Reset kepada asal?","Reset to default?")).setView(box)
+            .setNegativeButton(android.R.string.cancel,null).show()
+    }
     private fun changeLayer(transform:(FreeClockLayers.Layer)->FreeClockLayers.Layer){val list=FreeClockLayers.read(prefs).toMutableList();if(selectedLayer in list.indices){list[selectedLayer]=transform(list[selectedLayer]);FreeClockLayers.write(prefs,list);refresh()}}
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
 
@@ -49,6 +88,9 @@ class StudioEditorActivity : Activity() {
         if(!LockNotificationService.unlocked(this)) { finish(); return }
         applyScreenshotPolicy()
         FlowUi.apply(this)
+        SmartWidgets.selected(this) // Moves settings of older versions before the first step is recorded.
+        profile=prefs.getString("active_wallpaper_profile","").orEmpty()
+        history=lastNonConfigurationInstance as? EditorHistory?:EditorHistory(EditorSettings.read(prefs))
         artwork=DepthStore.load(this)
         chrome=GlassLockChrome(this)
         val root=LinearLayout(this).apply {
@@ -94,6 +136,10 @@ class StudioEditorActivity : Activity() {
                 if(prefs.getBoolean("studio_editor_grid",false)){
                     val guide=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{color=(FlowUi.accent(context) and 0xffffff) or 0x55000000;strokeWidth=dp(1).toFloat()}
                     for(i in 1..3){val x=width*i/4f;val y=height*i/4f;canvas.drawLine(x,0f,x,height.toFloat(),guide);canvas.drawLine(0f,y,width.toFloat(),y,guide)}
+                }
+                if(centred){
+                    val guide=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{color=FlowUi.accent(context);strokeWidth=dp(1).toFloat()}
+                    canvas.drawLine(width/2f,0f,width/2f,height.toFloat(),guide)
                 }
                 if(!layerMode&&GlassNumerals.adjustable(prefs)){
                     val r=renderedClockRegion() // [BARU]
@@ -141,6 +187,10 @@ class StudioEditorActivity : Activity() {
                 kotlin.math.abs(x-(v.width-inset))<=radius->false
                 else->null }
         }
+        fun showCentre(v:View,on:Boolean){
+            if(on&&!centred)v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            centred=on
+        }
         sample.setOnTouchListener { v,event ->
             if(!LockNotificationService.unlocked(this)) { finish(); return@setOnTouchListener true }
             if(event.actionMasked==MotionEvent.ACTION_DOWN){
@@ -150,7 +200,7 @@ class StudioEditorActivity : Activity() {
             shortcutSide?.let{left->
                 if(event.actionMasked==MotionEvent.ACTION_UP){
                     if(!shortcutCancelled&&slotAt(v,event.x,event.y)==left&&kotlin.math.abs(event.x-shortcutDownX)<=slop&&kotlin.math.abs(event.y-shortcutDownY)<=slop)
-                        LockShortcutPicker.show(this,left){sample.invalidate()}
+                        LockShortcutPicker.show(this,left){refresh()}
                     shortcutSide=null
                 }else if(event.actionMasked==MotionEvent.ACTION_CANCEL)shortcutSide=null
                 else if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN)shortcutCancelled=true
@@ -188,11 +238,16 @@ class StudioEditorActivity : Activity() {
                     dragged=true
                     val left=origin.left+if(resizeClock)0f else dx
                     val top=origin.top+if(resizeClock)0f else dy
-                    val targetW=if(resizeClock&&!resizeVerticalOnly)minOf(origin.width()+dx,space.w*.945f-left) else origin.width()
+                    // A clock in the middle grows to both sides, so that resizing leaves it there.
+                    val balanced=ClockBalance.near(origin.centerX(),space.w)
+                    val targetW=if(!resizeClock||resizeVerticalOnly)origin.width()
+                        else if(balanced)minOf(origin.width()+2f*dx,space.w*.89f)
+                        else minOf(origin.width()+dx,space.w*.945f-left)
                     val targetH=if(resizeClock)minOf(origin.height()+dy,space.bottom-top) else origin.height()
                     val width=if(kotlin.math.abs(space.width(initialWidth/100f)-targetW)<.5f)initialWidth else space.widthAt(targetW)
                     val stretch=if(kotlin.math.abs(space.height(initialStretch/100f)-targetH)<.5f)initialStretch else space.stretchAt(targetH)
-                    val x=space.xAt(left,space.width(width/100f),initialX)
+                    val x=if(resizeClock&&balanced)50 else space.xAt(left,space.width(width/100f),initialX)
+                    showCentre(v,!resizeClock&&ClockBalance.near(left+space.width(width/100f)/2f,space.w))
                     val y=space.yAt(top,space.height(stretch/100f),initialY)
                     val edit=prefs.edit().putInt("position_x",x).putInt("position",y)
                         .putInt("master_width",width).putInt("clock_stretch",stretch)
@@ -201,7 +256,7 @@ class StudioEditorActivity : Activity() {
                     edit.apply();refresh()
                 }
                 if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL){
-                    dragSpace=null;gesture=false;remember()
+                    dragSpace=null;gesture=false;centred=false;remember()
                     if(event.actionMasked==MotionEvent.ACTION_UP){
                         if(dragged&&resizeClock)v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                         else if(!dragged)v.performClick()
@@ -214,12 +269,14 @@ class StudioEditorActivity : Activity() {
                     fun snap(f:Float)=((f.coerceIn(0.05f,0.95f)*20f).toInt()/20f).coerceIn(0.05f,0.95f)
                     if(event.actionMasked==MotionEvent.ACTION_MOVE)changeLayer{it.copy(x=snap((event.x-r.left)/r.width()),y=snap((event.y-r.top)/r.height()))} else sample.invalidate()
                 } else {
-                    val x=(event.x/v.width.coerceAtLeast(1)*100).toInt().coerceIn(10,90)
+                    val middle=ClockBalance.near(event.x,v.width.toFloat())
+                    val x=if(middle)50 else (event.x/v.width.coerceAtLeast(1)*100).toInt().coerceIn(10,90)
+                    showCentre(v,middle)
                     val y=(event.y/v.height.coerceAtLeast(1)*100).toInt().coerceIn(12,80)
                     prefs.edit().putInt("position_x",x).putInt("position",y).apply();refresh()
                 }
             }
-            if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL){gesture=false;remember();v.performClick()}
+            if(event.actionMasked==MotionEvent.ACTION_UP||event.actionMasked==MotionEvent.ACTION_CANCEL){gesture=false;centred=false;remember();v.performClick();sample.invalidate()}
             true
         }
         val scroller=HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false }
@@ -234,8 +291,8 @@ class StudioEditorActivity : Activity() {
             },LinearLayout.LayoutParams(-2,dp(50)).apply{rightMargin=dp(4)})
         }
         // [BARU] Both disabled and enabled slots are always reachable from the toolbar.
-        button(if(StudioLocale.ms(this))"Shortcut kiri" else "Left shortcut"){LockShortcutPicker.show(this,true){sample.invalidate()}}
-        button(if(StudioLocale.ms(this))"Shortcut kanan" else "Right shortcut"){LockShortcutPicker.show(this,false){sample.invalidate()}}
+        button(if(StudioLocale.ms(this))"Shortcut kiri" else "Left shortcut"){LockShortcutPicker.show(this,true){refresh()}}
+        button(if(StudioLocale.ms(this))"Shortcut kanan" else "Right shortcut"){LockShortcutPicker.show(this,false){refresh()}}
         // [BARU] One lock screen layout across all previews.
         button("Jam") {
             val styles=MultiStyleDepthClockView.ClockStyle.gallery()
@@ -351,8 +408,7 @@ class StudioEditorActivity : Activity() {
         button("Presets") { MasterClockExtras.presetDialog(this) { refresh() } }
         button("GIF") { MasterClockExtras.gifGallery(this) { refresh() } }
         button("Weather") { MasterClockExtras.weatherDialog(this) { refresh() } }
-        button("Undo") { history(true) }
-        button("Redo") { history(false) }
+        button("Redo") { step(false) }
         button(if(StudioLocale.ms(this))"Grid" else "Grid"){prefs.edit().putBoolean("studio_editor_grid",!prefs.getBoolean("studio_editor_grid",false)).apply();sample.invalidate()} // [BARU]
         button("Sound") { StudioSound.configure(this) }
         button("Layers") { layerMode=true;prefs.edit().putString("clock_style","SAM_16").apply()
@@ -378,10 +434,22 @@ class StudioEditorActivity : Activity() {
             AlertDialog.Builder(this).setTitle(this@StudioEditorActivity.getString(R.string.studio_text_040)).setView(FlowUi.padded(slider)).setPositiveButton(this@StudioEditorActivity.getString(R.string.studio_text_147),null).show()
         }
         scroller.addView(toolbar); root.addView(scroller)
-        root.addView(TextView(this).apply {
-            text=this@StudioEditorActivity.getString(R.string.studio_text_173)
+        // Undo and Reset stay in view; the toolbar above them scrolls.
+        val footer=LinearLayout(this).apply{gravity=Gravity.CENTER_VERTICAL}
+        fun action(title:String,icon:Int,run:()->Unit)=Button(this).apply{
+            text=title;isAllCaps=false;textSize=12f;minWidth=0;minimumWidth=0
+            setPadding(dp(14),0,dp(16),0);compoundDrawablePadding=dp(6)
+            setCompoundDrawablesRelative(FlowUi.icon(context,icon,FlowUi.ink(context),18),null,null,null)
+            setOnClickListener{if(LockNotificationService.unlocked(this@StudioEditorActivity))run() else finish()}
+        }
+        undoButton=action(StudioLocale.t(this,"Undo"),R.drawable.flow_ic_undo){step(true)}
+        footer.addView(undoButton,LinearLayout.LayoutParams(-2,dp(48)))
+        footer.addView(TextView(this).apply {
+            text=this@StudioEditorActivity.getString(R.string.studio_text_173);setPadding(dp(6),0,dp(6),0)
             setTextColor(FlowUi.muted(this@StudioEditorActivity)); textSize=11f; gravity=Gravity.CENTER
-        })
+        },LinearLayout.LayoutParams(0,-2,1f))
+        footer.addView(action("Reset",R.drawable.flow_ic_refresh){askReset()},LinearLayout.LayoutParams(-2,dp(48)))
+        root.addView(footer)
         setContentView(root); refresh()
         if(MultiStyleDepthClockView.depthMode(prefs)==MultiStyleDepthClockView.DepthMode.ADAPTIVE_TALL&&artwork?.scene==null&&artwork!=null)scanScene()
     }
@@ -459,9 +527,16 @@ class StudioEditorActivity : Activity() {
         }.start()
     }
     private fun refresh() {
-        if(!gesture)remember()
+        if(!gesture)remember(merge=true)
         caption.text=MultiStyleDepthClockView.style(prefs).title+"  /  "+MultiStyleDepthClockView.depthMode(prefs).title+"  /  One UI" // [BARU]
         sample.invalidate()
+    }
+    @Deprecated("Deprecated in Java")
+    override fun onRetainNonConfigurationInstance():Any?=if(::history.isInitialized)history else null
+    // Some dialogs save without telling the editor; closing one brings the focus back here.
+    override fun onWindowFocusChanged(hasFocus:Boolean){
+        super.onWindowFocusChanged(hasFocus)
+        if(hasFocus&&::undoButton.isInitialized&&!isFinishing)refresh()
     }
     override fun onResume() {
         super.onResume()
