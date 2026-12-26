@@ -189,9 +189,11 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     private fun drawPlayer(canvas:Canvas,title:String,playing:Boolean,canToggle:Boolean,live:Boolean,progress:Float?=null,artist:String="",art:Bitmap?=null,album:AlbumColours?=null){ // [BARU] Real progress in the compact player.
         val cy=capsule.centerY()
         val end=capsule.right-if(canToggle)bp(48f) else bp(12f)
+        val dancing=rhythmOn()
         barSurface(canvas,0xf01a202c.toInt())
         album?.let{albumFill(canvas,capsule,capsule.height()/2f,it)}
         val accent=album?.accent?:barTint(0xffa5d4ff.toInt())
+        if(dancing)rhythmBack(canvas,capsule,capsule.height()/2f,capsule.height()*.86f,accent)
         p.color=accent
         // [BARU] Actual cover art in the compact Now Bar.
         if(art!=null&&!art.isRecycled){
@@ -201,14 +203,19 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             p.isFilterBitmap=true
             canvas.drawBitmap(art,null,rect,p)
             canvas.restore()
-        }else for(i in 0..3){
+        }else if(dancing)rhythmBars(canvas,capsule.left+bp(14f),cy,bp(20f),4,bp(4.5f),bp(2.6f),accent)
+        else for(i in 0..3){
             val x=capsule.left+bp(15f+i*4f)
             val half=bp(if(!playing)2f else when(i){1->9f;2->6f;else->4f})
             canvas.drawRoundRect(x,cy-half,x+bp(2.5f),cy+half,bp(1f),bp(1f),p)
         }
         val start=capsule.left+bp(if(art!=null)43f else 38f)
-        barLabel(canvas,title,start,cy+bp(if(artist.isNotBlank()) -5f else if(progress!=null)1f else 5f),14f,if(album!=null)AlbumColours.INK else barInk(),end-start)
-        if(artist.isNotBlank())barLabel(canvas,artist,start,cy+bp(7f),10f,if(album!=null)AlbumColours.QUIET else barDetail(accent),end-start) // [BARU] Real artist subtitle.
+        // The bars beside the title stand in for the ones that the cover replaces.
+        val beside=dancing&&art!=null&&end-start>bp(90f)
+        val room=end-start-if(beside)bp(27f) else 0f
+        if(beside)rhythmBars(canvas,end-bp(24f),cy-bp(3f),bp(18f),4,bp(5f),bp(2.8f),accent)
+        barLabel(canvas,title,start,cy+bp(if(artist.isNotBlank()) -5f else if(progress!=null)1f else 5f),14f,if(album!=null)AlbumColours.INK else barInk(),room)
+        if(artist.isNotBlank())barLabel(canvas,artist,start,cy+bp(7f),10f,if(album!=null)AlbumColours.QUIET else barDetail(accent),room) // [BARU] Real artist subtitle.
         // [BARU] Progress appears only if the session supplies position and duration.
         if(progress!=null&&end-start>bp(12f)){
             val y=cy+bp(if(artist.isNotBlank()) 13f else 9f);val right=end-bp(5f)
@@ -339,6 +346,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         barCount=items.size
         val chosen=items[Math.floorMod(barIndex,items.size)]
         if(chosen.id=="media"){
+            rhythm.update(true,false,SystemClock.elapsedRealtime()) // A still pose in the editor.
             val actions=previewMedia?.playbackState?.actions?:0L
             drawPlayer(canvas,chosen.title,true,actions and (PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PAUSE)!=0L,false,previewMedia?.let{mediaProgress(it)},
                 album=album(SmartWidgets.track(c,previewMedia).art)) // Only its colours, so the switch has a visible effect here too.
@@ -530,6 +538,38 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             AlbumColours.of(pixels)
         }.getOrNull()
         return albumRead
+    }
+    // Dancing bars. The host decides if motion is allowed now and schedules the next frame.
+    var rhythmMotion:(()->Boolean)?=null
+    var onRhythmFrame:(()->Unit)?=null
+    private val rhythm=MusicRhythm()
+    private fun rhythmOn()=DepthStore.prefs(c).getBoolean(MusicRhythm.KEY,true)
+    private fun rhythmFrame(){if(rhythm.moving)onRhythmFrame?.invoke()}
+    /** A few crisp bars around [cy]. */
+    private fun rhythmBars(canvas:Canvas,left:Float,cy:Float,height:Float,count:Int,pitch:Float,width:Float,color:Int){
+        p.reset();p.isAntiAlias=true;p.color=color
+        for(i in 0 until count){
+            val half=max(height*rhythm.level(i,count),width)/2f;val x=left+i*pitch
+            canvas.drawRoundRect(x,cy-half,x+width,cy+half,width/2f,width/2f,p)
+        }
+        rhythmFrame()
+    }
+    /** Faint bars that rise from the bottom of a surface, behind its text. */
+    private fun rhythmBack(canvas:Canvas,area:RectF,radius:Float,height:Float,color:Int){
+        val rim=dp(1.2f);val inner=RectF(area).apply{inset(rim,rim)}
+        val corner=(min(radius,min(area.width(),area.height())/2f)-rim).coerceAtLeast(0f)
+        val count=(inner.width()/dp(8.5f)).toInt().coerceIn(6,48)
+        val pitch=inner.width()/count;val width=pitch*.62f
+        p.reset();p.isAntiAlias=true
+        p.color=color and 0xffffff or ((MusicRhythm.BACK_ALPHA*255f).toInt() shl 24)
+        val saved=canvas.save()
+        canvas.clipPath(Path().apply{addRoundRect(inner,corner,corner,Path.Direction.CW)})
+        for(i in 0 until count){
+            val x=inner.left+i*pitch+(pitch-width)/2f
+            canvas.drawRoundRect(x,inner.bottom-height*rhythm.level(i,count),x+width,inner.bottom+width,width/2f,width/2f,p)
+        }
+        canvas.restoreToCount(saved)
+        rhythmFrame()
     }
     /** Colours a finished surface and leaves its bright rim free. */
     private fun albumFill(canvas:Canvas,area:RectF,radius:Float,colours:AlbumColours){
@@ -902,8 +942,10 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 val masked=StudioV16.maskWidget(c,id)
                 val data=if(masked||id=="calendar"&&!sample)SmartWidgets.info(c,id) else info(id)
                 val radius=if(shape=="Circle"||shape=="Capsule")min(r.width(),r.height())/2f else min(dp(18f),r.height()/2)
+                var backed=false
                 if(!bare&&!prefs.getBoolean("widgets_transparent",false)&&!SmartWidgets.transparent(id)){
                     surface.draw(canvas,r,SmartWidgets.material(c,id),radius,prefs.getInt("smart_opacity_$id",74),bg,w,h,false,widgetLight(bg))
+                    backed=true
                 }
                 val custom=!masked&&WidgetPhotoStudio.draw(c,canvas,id,r,radius)
                 val album=if(id=="music"&&!masked&&!custom&&!bare&&!plainTiles)album(data.art) else null
@@ -944,6 +986,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                     val state=controller?.playbackState
                     val cmds=if(music)emptyList() else listOf("focus_start" to if(prefs.getLong("smart_focus_end",0L)>System.currentTimeMillis())"Ⅱ" else "▶","focus_reset" to "↺")
                     if(music&&interactive&&!sample)drawnMedia=controller
+                    val dancing=music&&(sample||state!=null)&&rhythmOn()
+                    if(dancing&&!custom&&(backed||album!=null))rhythmBack(canvas,r,radius,r.height()*.62f,accent)
                     val control=min(dp(44f),r.width()*(if(music).14f else .16f))
                     val controls=if(music&&(sample||state!=null))control*3f+dp(4f) else control*cmds.size
                     // The picture needs a session, and a tile that is not shared with another widget.
@@ -952,6 +996,10 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                     val x=r.left+if(side>0f)side+dp(17f) else dp(5f)
                     val tw=(r.right-controls-dp(7f)-x).coerceAtLeast(1f)
                     word(title,x,r.top+rowHeight*0.27f,10f,accent,tw,false)
+                    if(dancing){
+                        val after=x+text.measureText(title)+dp(7f) // The label just drawn set this paint's size.
+                        if(after+dp(19f)<=x+tw)rhythmBars(canvas,after,r.top+rowHeight*.27f-dp(3.5f),dp(11f),4,dp(4f),dp(2.2f),accent)
+                    }
                     word(data.value,x,r.top+rowHeight*0.61f,valueSize,ink,tw,false)
                     if(!short)word(data.detail.substringBefore(" · "),x,r.top+rowHeight*0.87f,10f,muted,tw,false)
                     if(music)mediaButtons(canvas,controller,sample,interactive,ink,dp(7f)){i->
@@ -1045,6 +1093,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             if(controller?.sessionToken!=lastMediaToken||mediaState!=lastMediaState){cached=null;lastId="";lastInfoAt=0L}
             mediaVisible=mediaActive;lastMediaToken=controller?.sessionToken;lastMediaState=mediaState
         }
+        rhythm.update(sample||mediaState==PlaybackState.STATE_PLAYING,!sample&&interactive&&rhythmMotion?.invoke()==true,SystemClock.elapsedRealtime())
         // [BARU] Leave the full player available on demand or when space is tight.
         if(!mediaActive)expandedPlayer=false
         // [BARU] Charging priority uses the same choice as preview; the full media card stays accessible.
@@ -1137,6 +1186,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         surface.draw(canvas,r,material,if(id=="music")dp(if(orbit)PLAYER_RADIUS else 28f) else radius,prefs.getInt("smart_opacity_$id",74).coerceIn(40,100),bg,w,h,false,if(id=="music")false else light)
         val ownPhoto=WidgetPhotoStudio.draw(c,canvas,id,r,radius) // [BARU]
         if(album!=null&&!ownPhoto)albumFill(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),album)
+        val dancing=id=="music"&&rhythmOn()
+        if(dancing&&!ownPhoto)rhythmBack(canvas,r,dp(if(orbit)PLAYER_RADIUS else 28f),height*.52f,accent)
         if(interactive&&pages.size>1)swipeRect.set(r)
         if(id=="music"&&interactive&&!sample)drawnMedia=controller
         // [BARU] Keep essential controls usable even in the space left by notifications.
@@ -1177,12 +1228,11 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             val artSize=dp(if(compact)36f else 52f)
             val art=RectF(r.left+dp(14f),r.top+dp(12f),r.left+dp(14f)+artSize,r.top+dp(12f)+artSize)
             cover(canvas,art,dp(10f),info.art,white)
-            val tx=art.right+dp(12f);val tw=r.right-tx-dp(36f)
+            val tx=art.right+dp(12f);val tw=r.right-tx-dp(if(dancing)46f else 16f)
             label(canvas,info.value,tx,art.top+dp(17f),16f,white,tw)
             label(canvas,info.detail.substringBefore(" · "),tx,art.top+dp(36f),12f,muted,tw)
-            val phase=SystemClock.elapsedRealtime()/170.0
-            // Decorative, not audio amplitude.
-            for(i in 0..4){val hh=dp(4f+13f*kotlin.math.abs(kotlin.math.sin(phase+i*1.3)).toFloat());val x=r.right-dp(29f)+dp(i*4f);p.color=0xaaffffff.toInt();canvas.drawRoundRect(RectF(x,art.centerY()-hh/2,x+dp(2f),art.centerY()+hh/2),dp(1f),dp(1f),p)}
+            if(dancing)rhythmBars(canvas,r.right-dp(38f),art.centerY(),dp(24f),5,dp(5f),dp(3f),accent)
+            p.reset();p.isAntiAlias=true
             val state=playback
             if(!compact&&info.progress>=0f){
                 val bar=RectF(r.left+dp(15f),r.bottom-dp(65f),r.right-dp(15f),r.bottom-dp(60f))

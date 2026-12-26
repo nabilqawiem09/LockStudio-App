@@ -42,7 +42,11 @@ internal class GlassLockChrome(private val context: Context) {
     // [BARU] New shared material and independent widget layout.
     private val premiumSurface=PremiumCardMaterial(context)
     private val notificationOptics=OpticalBackdrop() // [BARU] Cached wallpaper frost for compact notification ovals.
-    private val smartWidgets=SmartWidgetRenderer(context,premiumSurface).apply{onMediaChange={host?.invalidate()}}
+    private val smartWidgets=SmartWidgetRenderer(context,premiumSurface).apply{
+        onMediaChange={host?.invalidate()}
+        rhythmMotion={motionAllowed()}
+        onRhythmFrame={host?.let{requestStudioFrameIn(it,MusicRhythm.FRAME_MS)}}
+    }
     private var widgetBottom=0f
     private var wallpaper:android.graphics.Bitmap?=null
     // [BARU] Tactile feedback for media/widget controls, respecting Android settings.

@@ -736,4 +736,38 @@ class LockLayoutTest {
         assertNull(LockLayout.ORBIT.widgetStrip(Float.NaN,2000f,3f,180f,true))
         assertNull(LockLayout.ORBIT.widgetStrip(2992f,2261f,3f,0f,true))
     }
+
+    @Test fun rhythmMovesWhilePlayingAndSettlesOnPause(){
+        val r=MusicRhythm()
+        var now=1000L
+        fun run(playing:Boolean,motion:Boolean,frames:Int){repeat(frames){now+=MusicRhythm.FRAME_MS;r.update(playing,motion,now)}}
+        r.update(true,true,now);run(true,true,12)
+        assertEquals(1f,r.energy,0f);assertTrue(r.moving)
+        val before=(0..4).map{r.level(it,5)};run(true,true,3)
+        assertTrue(before!=(0..4).map{r.level(it,5)})
+        run(false,true,14)
+        assertFalse(r.moving) // No more frames are asked for.
+        for(i in 0..4)assertEquals(MusicRhythm.REST,r.level(i,5),.0001f)
+    }
+    @Test fun rhythmHoldsAStillPoseWithoutMotion(){
+        val r=MusicRhythm()
+        r.update(true,false,1000L);val pose=r.pose
+        r.update(true,false,9000L)
+        assertEquals(pose,r.pose);assertFalse(r.moving);assertEquals(1f,r.energy,0f)
+    }
+    @Test fun rhythmBarsStayInRange(){
+        for(t in 0L..20000L step 37L)for(i in 0 until 40)assertTrue(MusicRhythm.level(i,40,t) in MusicRhythm.REST..1f)
+    }
+    @Test fun textStaysReadableOverRhythmBars(){
+        for(cover in listOf(0xffc8a070,0xff2060c0,0xff30a040,0xffe0d030,0xffc02030,0xff808080,0xffffffff)){
+            val album=AlbumColours.of(IntArray(576){cover.toInt()})!!
+            fun over(top:Int,under:Int,alpha:Float):Int{
+                fun part(shift:Int)=((top shr shift and 255)*alpha+(under shr shift and 255)*(1f-alpha)).toInt() shl shift
+                return 0xff000000.toInt() or part(16) or part(8) or part(0)
+            }
+            val ground=over(album.accent,album.fill,MusicRhythm.BACK_ALPHA)
+            assertTrue("$cover ink",PaletteColours.contrast(AlbumColours.INK,ground)>=4.5f)
+            assertTrue("$cover quiet",PaletteColours.contrast(AlbumColours.QUIET,ground)>=4f)
+        }
+    }
 }

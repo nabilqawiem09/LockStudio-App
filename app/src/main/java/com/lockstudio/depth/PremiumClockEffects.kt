@@ -241,6 +241,11 @@ internal fun requestStudioAnimationFrame(view:View){
     if(view is MultiStyleDepthClockView)view.requestMotionFrame() else view.postInvalidateOnAnimation()
 }
 
+/** For slow decoration: the next frame comes after [delay], unless something else draws earlier. */
+internal fun requestStudioFrameIn(view:View,delay:Long){
+    if(view is MultiStyleDepthClockView)view.requestFrameIn(delay) else view.postInvalidateDelayed(delay)
+}
+
 // [BARU] Power and thermal budget shared by clock, glass and chrome.
 // [BARU] Pure, testable CPU pacing policy. Never changes device refresh rate.
 internal class FrameBudget {
