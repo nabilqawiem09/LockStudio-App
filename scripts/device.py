@@ -154,18 +154,36 @@ def bank_app():
     sys.exit("No stand-in for a bank app on this image")
 
 
+def waits_for_emulator(record):
+    """
+    True only when the stacks prove that the emulator's graphics driver caused the freeze: the main thread waits
+    for the drawing thread, and that one waits for the computer's graphics card through the emulator's own pipe
+    (qemu_pipe). Phones do not have that driver. Without this proof a freeze counts as the app's.
+    """
+    def thread(name):
+        found = re.search(rf'^"{name}".*?(?=\n\s*\n|\Z)', record.replace("\r", ""), re.M | re.S)
+        return found.group() if found else ""
+    main, drawing = thread("main"), thread("RenderThread")
+    first = next((line.strip() for line in main.splitlines() if line.strip().startswith("at ")), "")
+    steps = [line for line in drawing.splitlines() if "native: #" in line]
+    return first.startswith("at android.graphics.HardwareRenderer.n") and any("(qemu_pipe_read" in line for line in steps[:3])
+
+
 def freezes():
-    """Why Android called the app frozen, and what its threads were doing."""
+    """Android's reports that the app froze, what its threads were doing, and how many were the emulator's fault."""
     events = [line for line in sh("logcat -d -b events").splitlines() if "am_anr" in line and APP in line]
     if not events:
-        return [], ""
+        return [], "", 0
     records = sh("dumpsys dropbox --print data_app_anr").split("========================================")
-    ours = next((record for record in records if f"Process: {APP}" in record), "")
+    ours = [record for record in records if f"Process: {APP}\n" in record.replace("\r", "")]
+    emulator = sum(map(waits_for_emulator, ours))
+    # Show the app's own freeze first when there is one.
+    ours = min(ours, key=waits_for_emulator, default="")
     # The drawing threads run no Java, so only their native steps tell what they wait for.
     drawing = re.compile(r'^"?(RenderThread|hwuiTask|GPU|\S*[Vv]ulkan)', re.M)
     threads = [re.sub(r"\n +\|.*", "", thread) if drawing.search(thread) else re.sub(r"\n +(\||native:).*", "", thread)
                for thread in re.split(r"\n\s*\n", ours[ours.find("DALVIK THREADS"):])]
-    return events, "\n".join(thread for thread in threads if '"main"' in thread or "at com.lockstudio" in thread or drawing.search(thread))
+    return events, "\n".join(thread for thread in threads if '"main"' in thread or "at com.lockstudio" in thread or drawing.search(thread)), emulator
 
 
 def connection():

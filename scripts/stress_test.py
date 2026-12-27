@@ -174,10 +174,12 @@ for i, line in enumerate(lines):
 print("      guard: " + ("; ".join(re.findall(r"guard: (.*)", text)) or "nothing to repair"))
 check("every lock screen appeared", not any("appears in cycle" in name for name in failures))
 check("no crash", "CRASH" not in text)
-frozen, trace = freezes()
+frozen, trace, emulator = freezes()
 if frozen:
     print("      " + "\n      ".join(frozen + trace.splitlines()[:120]))
-check("no freeze", not frozen)
+    print(f"      {len(frozen)} freezes, {emulator} of them proven to be the emulator's graphics driver")
+# Every freeze needs its own proof, so one without a stored report still fails.
+check("no freeze caused by the app", len(frozen) <= emulator)
 check(f"no lock screen needed more than {SLOW:.0f} s", late == 0)
 check("nothing failed to draw", "could not draw" not in text)
 check("safe mode was not needed", "safe mode level" not in text)
