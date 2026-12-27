@@ -62,8 +62,8 @@ home()
 # A swipe up brings Android's PIN screen, also when it comes right after the screen turns on.
 for pause in (.2, .8, 2):
     check(f"no swipe on LockStudio is lost {pause} s after waking",
-          first_try(f"swiped after {pause} s", swipe_up, pause, 12 if pause < .5 else 5))
-print("      " + "\n      ".join(line for line in history().splitlines() if "unlock" in line or "swipe" in line), flush=True)
+          first_try(f"swiped after {pause} s", swipe_up, pause, 24 if pause < .5 else 5))
+print("      " + "\n      ".join(line for line in history().splitlines() if re.search("unlock|swipe|touch|closed", line)), flush=True)
 
 # Opening the app brings an older wallpaper to the chosen size. The scan of an older
 # wallpaper may first save its layers in a new folder, so look in the one in use.

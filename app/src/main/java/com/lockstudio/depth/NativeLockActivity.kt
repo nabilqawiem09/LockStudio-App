@@ -492,11 +492,15 @@ class NativeLockActivity : Activity() {
                                 }
                                 else -> requestUnlock()
                             }
-                        } else reset()
+                        } else {
+                            if (LockGuard.awakeForMs() < 4000L) LockDiary.note("a swipe was too short: " +
+                                "${((downY - event.rawY) / root.height.coerceAtLeast(1) * 100).toInt()}% of the height")
+                            reset()
+                        }
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> {
-                        if (dragging) LockDiary.note("a swipe was cut off by Android")
+                        if (LockGuard.awakeForMs() < 4000L) LockDiary.note("a touch was cut off by Android")
                         reset()
                         true
                     }
@@ -583,7 +587,7 @@ class NativeLockActivity : Activity() {
             return
         }
         if (!enabled() || !NativeLockSession.valid(sessionId)) {
-            closeWithoutUnlock()
+            closeWithoutUnlock("session ended before unlocking")
             return
         }
         // [BARU] Capture while the selected entry is still visible; do not look up another chat later.
@@ -630,9 +634,11 @@ class NativeLockActivity : Activity() {
             checkSystemState()
             if (finished) return
             // Nobody can cancel this fast. Android does it itself while it is still turning the screen on.
-            if (!askedAgain && power.isInteractive && android.os.SystemClock.elapsedRealtime() - askedAt < 700L) {
+            val after = android.os.SystemClock.elapsedRealtime() - askedAt
+            val waking = LockGuard.awakeForMs() < 4000L
+            if (waking) LockDiary.note("unlock: Android ended the request after $after ms")
+            if (!askedAgain && power.isInteractive && after < if (waking) 1500L else 700L) {
                 askedAgain = true
-                LockDiary.note("unlock: Android ended the request at once, asking again")
                 handler.postDelayed({ if (!finished && requesting && attempt == requestNumber) askAndroid() }, 250L)
             } else restoreAfterCancel()
         }
