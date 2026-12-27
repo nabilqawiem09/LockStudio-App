@@ -1,0 +1,187 @@
+"""Steps shared by the emulator tests. The app must be a debug build, because run-as needs one."""
+import re
+import struct
+import subprocess
+import sys
+import time
+import zlib
+from pathlib import Path
+
+APP = "com.lockstudio.depth"
+SERVICE = f"{APP}/{APP}.LockscreenAccessibilityService"
+LOCK = "NativeLockActivity"
+PIN = "1234"
+LAYER = "depth-00000000-0000-4000-8000-000000000001"
+apk, out = sys.argv[1], Path(sys.argv[2])
+out.mkdir(parents=True, exist_ok=True)
+failures = []
+
+
+def adb(*args, data=None, check=False):
+    done = subprocess.run(["adb", *args], input=data, capture_output=True, timeout=180)
+    if check and done.returncode:
+        sys.exit(f"adb {args[0]} failed: {done.stdout.decode()} {done.stderr.decode()}")
+    return done.stdout.decode(errors="replace")
+
+
+def sh(command):
+    return adb("shell", command).strip()
+
+
+def wait(condition, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if condition():
+            return True
+        time.sleep(0.4)
+    return False
+
+
+def stays(condition, seconds):
+    return not wait(lambda: not condition(), seconds)
+
+
+def check(name, ok):
+    print(("PASS  " if ok else "FAIL  ") + name, flush=True)
+    if not ok:
+        failures.append(name)
+        slug = re.sub(r"\W+", "-", name)
+        shot = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True)
+        (out / f"{slug}.png").write_bytes(shot.stdout)
+        (out / f"{slug}.txt").write_text(sh("dumpsys activity activities") + "\n" + history())
+        # The same facts in the job log, where they can be read without a download.
+        print(f"      front: {front()}, locked: {locked()}, accessibility on: {access()}")
+        print("      " + "\n      ".join(history().splitlines()[-14:]), flush=True)
+        # Whether Android stopped or froze the app, which its own history cannot tell.
+        events = [line for line in sh("logcat -d -b events").splitlines()
+                  if APP in line and re.search(r"am_(kill|proc_died|proc_start|freeze|unfreeze|crash)", line)]
+        print("      " + "\n      ".join(events[-8:]), flush=True)
+
+
+def history():
+    return sh(f"run-as {APP} cat files/lock_diary.txt")
+
+
+def png(width, height, pixel):
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    rows = (b"\0" + bytes(pixel) * width) * height
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def put(name, body):
+    adb("shell", f"run-as {APP} sh -c 'mkdir -p $(dirname {name}); cat > {name}'", data=body, check=True)
+
+
+def active_files():
+    folder = sh(f"run-as {APP} cat files/active_depth_layers")
+    return folder + " " + sh(f"run-as {APP} ls files/{folder}")
+
+
+def front():
+    text = sh("dumpsys activity activities")
+    found = re.search(r"(?:topResumedActivity|mResumedActivity)[=:].*?u0 (\S+)", text)
+    return found.group(1) if found else ""
+
+
+def access():
+    return SERVICE.lower() in sh("settings get secure enabled_accessibility_services").lower()
+
+
+def bound():
+    return "accessibility connected" in history()
+
+
+def locked():
+    return "mKeyguardShowing=true" in sh("dumpsys activity activities") or \
+        "isKeyguardShowing=true" in sh("dumpsys window policy") or "showing=true" in sh("dumpsys window policy")
+
+
+def sleep():
+    sh("input keyevent KEYCODE_SLEEP")
+    time.sleep(3)
+
+
+def wake():
+    sh("input keyevent KEYCODE_WAKEUP")
+
+
+def shown(seconds=12):
+    return wait(lambda: LOCK in front(), seconds)
+
+
+def fallback():
+    """The app says it used its overlay and that the lock screen is up."""
+    text = history()
+    return "wake: shown" in text.partition("using the overlay")[2]
+
+
+def unlock():
+    for _ in range(3):
+        sh("wm dismiss-keyguard")
+        time.sleep(1.5)
+        sh(f"input text {PIN}")
+        sh("input keyevent KEYCODE_ENTER")
+        if wait(lambda: not locked(), 6):
+            time.sleep(1)
+            return True
+        wake()
+    return False
+
+
+def home():
+    sh("input keyevent KEYCODE_HOME")
+    time.sleep(1.5)
+
+
+def enable():
+    sh(f"settings put secure enabled_accessibility_services {SERVICE}")
+    sh("settings put secure accessibility_enabled 1")
+
+
+def grant():
+    sh(f"pm grant {APP} android.permission.WRITE_SECURE_SETTINGS")
+    sh(f"pm grant {APP} android.permission.POST_NOTIFICATIONS")
+    sh(f"appops set {APP} GET_USAGE_STATS allow")
+
+
+def bank_app():
+    for name in ("com.android.contacts", "com.google.android.contacts", "com.android.deskclock",
+                 "com.google.android.deskclock", "com.android.gallery3d"):
+        if name in sh(f"pm list packages {name}"):
+            return name
+    sys.exit("No stand-in for a bank app on this image")
+
+
+def connection():
+    """The newest start of the accessibility service. The app trims its history, so starts cannot be counted."""
+    return ([""] + [line for line in history().splitlines() if "accessibility connected" in line])[-1]
+
+
+def kill():
+    """End the process the way Android does when it needs memory: no warning, no crash."""
+    sh(f"run-as {APP} sh -c 'kill -9 $(pidof {APP})'")
+
+
+def prepare(background, foreground, bank):
+    """Give the app a wallpaper, its settings and its grants, and the phone a PIN."""
+    put(f"files/{LAYER}/background.png", background)
+    put(f"files/{LAYER}/foreground.png", foreground)
+    put("files/active_depth_layers", LAYER.encode())
+    put("shared_prefs/depth_settings.xml", f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+<boolean name="overlay_enabled" value="true" />
+<boolean name="bank_shield_enabled" value="true" />
+<boolean name="bank_shield_seeded" value="true" />
+<set name="bank_shield_packages"><string>{bank}</string></set>
+<long name="revision" value="1" />
+</map>
+""".encode())
+    grant()
+    sh(f"locksettings set-pin {PIN}")
+    sh("settings put system screen_off_timeout 600000")
+    sh("settings put secure lock_screen_lock_after_timeout 0")
+    sh("locksettings set-disabled false")
+    wake()
+    unlock()

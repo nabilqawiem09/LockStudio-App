@@ -271,6 +271,7 @@ internal object LockPerformance {
     private val frameBudget=FrameBudget() // [BARU]
     private var displayHz=60f
     @Synchronized fun constrained(c:android.content.Context):Boolean{
+        if(SafeMode.reduced)return true
         if(!DepthStore.prefs(c).getBoolean("adaptive_performance",true))return false
         refresh(c)
         return limited

@@ -545,7 +545,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     var rhythmMotion:(()->Boolean)?=null
     var onRhythmFrame:(()->Unit)?=null
     private val rhythm=MusicRhythm()
-    private fun rhythmOn()=DepthStore.prefs(c).getBoolean(MusicRhythm.KEY,true)
+    private fun rhythmOn()=!SafeMode.reduced&&DepthStore.prefs(c).getBoolean(MusicRhythm.KEY,true)
     private fun rhythmFrame(){if(rhythm.moving)onRhythmFrame?.invoke()}
     /** A few crisp bars around [cy]. */
     private fun rhythmBars(canvas:Canvas,left:Float,cy:Float,height:Float,count:Int,pitch:Float,width:Float,color:Int){

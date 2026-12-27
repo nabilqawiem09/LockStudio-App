@@ -19,6 +19,8 @@ class LockStudioApp : Application() {
     override fun onCreate() {
         super.onCreate()
         LockDiary.install(this)
+        SafeMode.install(this)
+        runCatching { LockGuard.install(this) }
         runCatching { AccessGuard.watch(this) }
     }
 }
@@ -57,6 +59,7 @@ internal object LockDiary {
         app = context
         val next = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { SafeMode.crashed(context) }
             runCatching { write(context, DiaryFormat.crash(error)) }
             next?.uncaughtException(thread, error)
         }
@@ -138,7 +141,9 @@ internal object LockDiary {
             append("Bank shield: ").append(yes(BankShield.isEnabled(c)))
             append(", paused: ").append(yes(p.getBoolean(BankShield.PREF_PAUSED_BY_US, false)))
             append(", usage access: ").append(yes(BankShield.hasUsageAccess(c))).append('\n')
-            append("Wallpaper files: ").append(yes(DepthStore.hasArtwork(c))).append("\n\nWhy Android stopped the app:\n")
+            append("Safe mode: ").append(if (SafeMode.plain) "plain clock" else if (SafeMode.reduced) "effects off" else "no").append('\n')
+            append("Wallpaper files: ").append(yes(DepthStore.hasArtwork(c)))
+            append("\n\nTimes the lock screen was missing:\n").append(LockGuard.report(c)).append("\n\nWhy Android stopped the app:\n")
             append(exits(c).ifEmpty { listOf("none recorded") }.joinToString("\n"))
             append("\n\nHistory:\n").append(read(c).takeLast(250).joinToString("\n"))
         }

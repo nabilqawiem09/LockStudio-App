@@ -301,7 +301,7 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
     private fun albumBackdrop():DepthStore.Layers?{
         val prefs=DepthStore.prefs(context)
         // [BARU] A newly hidden player cannot keep its artwork during the cache interval.
-        if(!allowAlbumBackdrop||StudioV16.privateMedia(context)||!prefs.getBoolean("media_full_art",false)||!clockPower.isInteractive||
+        if(!allowAlbumBackdrop||SafeMode.reduced||StudioV16.privateMedia(context)||!prefs.getBoolean("media_full_art",false)||!clockPower.isInteractive||
             !NowBarPolicy.allowArt(prefs.getBoolean("smart_music_allowed",false),mediaSource,LockAppPrivacy.hidden(prefs))){
             releaseMediaLayers();mediaSource=null;mediaKey="";mediaCheckAt=0L;return null
         }

@@ -60,6 +60,9 @@ internal object NativeLockSession {
 
     fun hasActivity(): Boolean = active?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
 
+    /** The user can see and use it. */
+    fun isInFront(): Boolean = hasActivity() && active?.get()?.isCovered() == false
+
     // [BARU] The lock screen exists but another app is in front of it.
     fun isCovered(): Boolean = hasActivity() && active?.get()?.isCovered() == true
 
@@ -165,7 +168,7 @@ class NativeLockActivity : Activity() {
             else if (displacedAfterCall) { NativeLockSession.retryAfterCall(); yieldForCall() }
             // [BARU] An app such as the camera is above the lock screen. Stay stopped
             // beneath it, so that Android returns here when that app closes.
-            else covered = true
+            else { covered = true; LockGuard.done() }
         }
     }
     private val tick = object : Runnable {
@@ -297,13 +300,14 @@ class NativeLockActivity : Activity() {
         val view = object : MultiStyleDepthClockView(this@NativeLockActivity) {
             override fun onDraw(canvas: Canvas) {
                 // [BARU] A fault in the look must not take the lock screen down.
+                if (SafeMode.plain) { SafeFace.drawPlain(canvas, this); return }
                 SafeFace.drawSafely(canvas, this, "clock", true) { super.onDraw(canvas) }
                 SafeFace.drawSafely(canvas, this, "controls", false) { chrome.draw(canvas, this, !requesting) }
             }
 
             override fun onAttachedToWindow() {
                 super.onAttachedToWindow()
-                chrome.attach(this)
+                if (!SafeMode.plain) chrome.attach(this)
             }
 
             override fun onDetachedFromWindow() {
@@ -327,7 +331,7 @@ class NativeLockActivity : Activity() {
             override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
                 when (action) {
                     AccessibilityNodeInfo.ACTION_CLICK -> requestUnlock()
-                    AccessibilityNodeInfo.ACTION_DISMISS -> closeWithoutUnlock()
+                    AccessibilityNodeInfo.ACTION_DISMISS -> { LockGuard.done(); closeWithoutUnlock() }
                     0x01020001,0x01020002 -> if(!requesting){ // [BARU]
                         val id=chrome.shortcut(action==0x01020001)
                         if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
@@ -573,6 +577,7 @@ class NativeLockActivity : Activity() {
         pendingReplyText = replyText
         pendingReplyPost = replyPost
         requesting = true
+        LockGuard.done() // The user is on the way in; nothing may cover Android's own prompt.
         if(LockShortcutPolicy.deviceUnlocked(keyguard.isKeyguardLocked,keyguard.isDeviceLocked)){
             finishAfterUnlock()
             return
@@ -616,6 +621,7 @@ class NativeLockActivity : Activity() {
 
     private fun restoreAfterCancel() {
         requesting = false
+        LockGuard.expect()
         pendingCamera = false
         pendingShortcut=null
         pendingNotifications = false
@@ -703,6 +709,7 @@ class NativeLockActivity : Activity() {
         applyScreenshotPolicy()
         resumed = true
         covered = false
+        if (!requesting && !finished) LockGuard.shown()
         handler.removeCallbacks(checkStopped)
         beginTick()
     }
@@ -727,6 +734,7 @@ class NativeLockActivity : Activity() {
 
     @Deprecated("Back returns to the native lock screen")
     override fun onBackPressed() {
+        LockGuard.done()
         closeWithoutUnlock()
     }
 
