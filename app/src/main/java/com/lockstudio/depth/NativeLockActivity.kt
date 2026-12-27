@@ -437,6 +437,12 @@ class NativeLockActivity : Activity() {
                             chrome.finishSwipe(contentGesture,event.rawX-downX,event.rawY-downY)
                             contentGesture=0;reset();return@setOnTouchListener true
                         }
+                        // While the first picture is still being drawn, Android can deliver only the start and the
+                        // end of a quick swipe. The distance alone tells then.
+                        if (pointer != MotionEvent.INVALID_POINTER_ID && contentGesture == 0 && !dragging) {
+                            val up = downY - event.rawY
+                            dragging = up > chrome.tapReach(tappedShortcut, slop) && up > abs(event.rawX - downX)
+                        }
                         val validSwipe = pointer != MotionEvent.INVALID_POINTER_ID && dragging &&
                             root.height > 0 && downY - event.rawY >= root.height * 0.5f
                         val validTap = pointer != MotionEvent.INVALID_POINTER_ID && !dragging &&

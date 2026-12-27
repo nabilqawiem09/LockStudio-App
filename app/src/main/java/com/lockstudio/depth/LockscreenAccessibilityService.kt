@@ -811,6 +811,11 @@ class LockscreenAccessibilityService : AccessibilityService() {
                             chrome.finishSwipe(contentGesture,event.rawX-downX,event.rawY-downY)
                             contentGesture=0;resetDrag();return@setOnTouchListener true
                         }
+                        // As in NativeLockActivity: a quick swipe can arrive with only its start and its end.
+                        if (pointerId != MotionEvent.INVALID_POINTER_ID && contentGesture == 0 && !dragging) {
+                            val up = downY - event.rawY
+                            dragging = up > chrome.tapReach(shortcutDown, slop) && up > abs(event.rawX - downX)
+                        }
                         val longPress = beganOnWallpaper && pointerId != MotionEvent.INVALID_POINTER_ID && !dragging &&
                             android.os.SystemClock.uptimeMillis()-downAt>=650L &&
                             abs(event.rawX-downX)<=slop && abs(event.rawY-downY)<=slop
