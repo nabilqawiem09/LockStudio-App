@@ -55,12 +55,38 @@ internal object LockDiary {
     private val worker by lazy { Executors.newSingleThreadExecutor() }
     @Volatile private var app: Context? = null
 
+    /** Which of the app's own screens are showing, apart from the lock screen. */
+    private class Screens : Application.ActivityLifecycleCallbacks {
+        private val started = java.util.concurrent.atomic.AtomicInteger()
+        override fun onActivityStarted(a: Activity) { if (a !is NativeLockActivity) started.incrementAndGet() }
+        override fun onActivityStopped(a: Activity) { if (a !is NativeLockActivity) started.decrementAndGet() }
+        override fun onActivityCreated(a: Activity, state: android.os.Bundle?) {
+            // A screen that fails while it is being created has not started yet.
+            if (a !is NativeLockActivity) opening = true
+        }
+        override fun onActivityResumed(a: Activity) { opening = false }
+        override fun onActivityPaused(a: Activity) {}
+        override fun onActivitySaveInstanceState(a: Activity, state: android.os.Bundle) {}
+        override fun onActivityDestroyed(a: Activity) { opening = false }
+        @Volatile private var opening = false
+        fun busy() = started.get() > 0 || opening
+    }
+    private val screens = Screens()
+
     fun install(context: Application) {
         app = context
+        context.registerActivityLifecycleCallbacks(screens)
         val next = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             runCatching { SafeMode.crashed(context) }
             runCatching { write(context, DiaryFormat.crash(error)) }
+            // Android answers a second crash with a "keeps stopping" dialog and leaves the app hanging
+            // behind it, without a lock screen, until someone taps it. Ending the process here lets
+            // Android start the services again at once. With a settings screen open, Android decides.
+            if (!screens.busy() && runCatching { DepthStore.prefs(context).getBoolean("overlay_enabled", false) }.getOrDefault(false)) {
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
             next?.uncaughtException(thread, error)
         }
         note("app started, " + version(context))
