@@ -182,7 +182,8 @@ if frozen:
 check("no freeze caused by the app", len(frozen) <= emulator)
 check(f"no lock screen needed more than {SLOW:.0f} s", late == 0)
 check("nothing failed to draw", "could not draw" not in text)
-check("safe mode was not needed", "safe mode level" not in text)
+# Two freezes within 10 minutes switch it on, as they should, also when the emulator caused them.
+check("safe mode was not needed", "safe mode level" not in text or (emulator >= 2 and "CRASH" not in text))
 check("memory stays level", end_memory < start_memory + 250)
 (out / "history.txt").write_text(text)
 sys.exit(f"{len(failures)} failed: " + "; ".join(failures) if failures else 0)

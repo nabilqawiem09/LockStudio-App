@@ -117,20 +117,23 @@ def fallback():
     return "wake: shown" in text.partition("using the overlay")[2]
 
 
+def focus():
+    return (re.findall(r"mCurrentFocus=(.*)", sh("dumpsys window")) or ["none"])[-1]
+
+
 def unlock():
     for _ in range(3):
         sh("wm dismiss-keyguard")
-        time.sleep(1.5)
+        # Typing before Android's PIN screen is there loses digits. NotificationShade is the window that holds it.
+        asked = wait(lambda: "NotificationShade" in focus() or not locked(), 6)
+        time.sleep(1)
         sh(f"input text {PIN}")
         sh("input keyevent KEYCODE_ENTER")
         if wait(lambda: not locked(), 6):
             time.sleep(1)
             return True
-        # What the phone shows now tells a slow phone, a refused PIN and a lock screen in the way apart.
-        print("      PIN did not unlock yet, focus: " + (re.findall(r"mCurrentFocus=(.*)", sh("dumpsys window")) or ["none"])[-1])
-        sh("uiautomator dump /sdcard/screen.xml")
-        words = re.findall(r' (?:text|content-desc)="([^"]+)"', sh("cat /sdcard/screen.xml"))
-        print("      on the screen: " + " | ".join(words[:25]), flush=True)
+        # Not uiautomator: it turns accessibility services off while it reads the screen.
+        print(f"      PIN did not unlock yet, PIN screen {'came' if asked else 'did not come'}, focus: {focus()}", flush=True)
         wake()
     return False
 
@@ -218,6 +221,8 @@ def prepare(background, foreground, bank):
     grant()
     sh(f"locksettings set-pin {PIN}")
     sh("settings put system screen_off_timeout 600000")
+    # Android's own "Viewing full screen" hint would cover the first lock screens and take the keys.
+    sh("settings put secure immersive_mode_confirmations confirmed")
     sh("settings put secure lock_screen_lock_after_timeout 0")
     sh("locksettings set-disabled false")
     wake()
