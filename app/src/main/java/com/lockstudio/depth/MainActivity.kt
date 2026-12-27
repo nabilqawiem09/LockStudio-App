@@ -1599,6 +1599,7 @@ class MainActivity : Activity() {
             MusicRhythm.Still.REDUCED->local("\"Kurangkan gerakan\" sedang hidup dalam LockStudio.","\"Reduce motion\" is on in LockStudio.")
             MusicRhythm.Still.SYSTEM->local("Android telah mematikan animasi (Remove animations, atau skala animasi 0 dalam Developer options).","Android has turned animations off (Remove animations, or an animation scale of 0 in Developer options).")
             MusicRhythm.Still.HOT->local("Telefon terlalu panas.","The phone is too hot.")
+            MusicRhythm.Still.SAFE->local("Mod selamat sedang hidup selepas crash berulang.","Safe mode is on after repeated crashes.")
             null->null
         }
         view.text=if(reason==null)"" else local("Ombak tidak bergerak sekarang: ","The waves are not moving now: ")+reason
@@ -1607,6 +1608,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         BootRecovery.recover(this) // [BARU]
+        SafeMode.tell(this){preview.invalidate();tabPreview?.invalidate();refreshRhythmStatus()}
         // [BARU] Refresh after a saved-wallpaper scene scan in the editor.
         val latestRevision=prefs.getLong("revision",0L)
         if(loadedRevision!=latestRevision){layers=DepthStore.load(this)?:layers;loadedRevision=latestRevision}

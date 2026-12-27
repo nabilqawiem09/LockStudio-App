@@ -318,7 +318,8 @@ internal class DepthRenderer {
         var dst: RectF? = null
         // [BARU] Respect manual contour, reduced motion and low-power mode.
         // [BARU] Aquatic picks its own subject; masks painted for other modes would cut its numerals.
-        val aquatic=MultiStyleDepthClockView.depthMode(prefs)==MultiStyleDepthClockView.DepthMode.AQUATIC&&prefs.getBoolean("depth",true)&&!albumMode
+        // Safe mode draws the plain face in Standard Depth; the saved choice stays.
+        val aquatic=!SafeMode.reduced&&MultiStyleDepthClockView.depthMode(prefs)==MultiStyleDepthClockView.DepthMode.AQUATIC&&prefs.getBoolean("depth",true)&&!albumMode
         val maskSource=if(albumMode||cinematicMode||aquatic)"auto" else DepthMaskStudio.mode(prefs,layers) // [BARU]
         val spatial=layers?.spatial?.takeIf{
             maskSource=="auto"&&prefs.getBoolean("portrait_spatial",false)&&StudioV16.powerMotion(context)&& // [BARU] Same crop in preview.
@@ -390,7 +391,7 @@ internal class DepthRenderer {
         if(lockEffects)scene.behindSubject(canvas,context,w,h,sceneSubject,dst,animateClock)
 
         // Layer 2: selectable style, position, stretch and contour.
-        val mode=MultiStyleDepthClockView.depthMode(prefs) // [BARU] One mode snapshot for fit and occlusion.
+        val mode=MultiStyleDepthClockView.depthMode(prefs).let{if(SafeMode.reduced&&it==MultiStyleDepthClockView.DepthMode.AQUATIC)MultiStyleDepthClockView.DepthMode.STANDARD else it} // [BARU] One mode snapshot for fit and occlusion.
         val follow = prefs.getBoolean("depth", true) && mode == MultiStyleDepthClockView.DepthMode.FOLLOW_SHAPE
         val style = sampleStyle ?: MultiStyleDepthClockView.style(prefs)
         val adaptive = style == MultiStyleDepthClockView.ClockStyle.IOS_09 || style == MultiStyleDepthClockView.ClockStyle.SAM_03 || style == MultiStyleDepthClockView.ClockStyle.HYP_10
@@ -408,7 +409,7 @@ internal class DepthRenderer {
         }
         // [BARU] Optional transparent GIF behind clock and depth foreground.
         gifAnimating=false
-        if(prefs.getBoolean("gif_overlay_enabled",false)&&style!=MultiStyleDepthClockView.ClockStyle.SAM_13&&
+        if(!SafeMode.reduced&&prefs.getBoolean("gif_overlay_enabled",false)&&style!=MultiStyleDepthClockView.ClockStyle.SAM_13&&
             !(style==MultiStyleDepthClockView.ClockStyle.SAM_16&&FreeClockLayers.read(prefs).any{it.type=="GIF"})){
             val cfg=sampleClockConfig?:ClockConfig.read(context,sampleStyle,sampleTheme)
             val bounds=FreeClockLayers.region(context,w,h,cfg,notificationCount)
@@ -427,9 +428,9 @@ internal class DepthRenderer {
         val water=if(aquatic)aquaticWater.waterline(prefs,layers?.background,dst,h) else 0f
         val fitWater=if(aquatic)aquaticWater.waterline(prefs,layers?.background,if(dst!=null)layoutCrop else null,h) else 0f
         val palette=if(lockEffects&&sampleClockConfig==null)WallpaperPalette.now else null
-        val savedConfig=(sampleClockConfig?:ClockConfig.read(context,sampleStyle,sampleTheme)).let{if(palette!=null)it.colouredBy(palette) else it}
+        val savedConfig=(sampleClockConfig?:ClockConfig.read(context,sampleStyle,sampleTheme)).let{if(palette!=null)it.colouredBy(palette) else it}.let{if(SafeMode.reduced)it.copy(lowPower=true) else it}
         // [BARU] Style thumbnails, album art and video keep their own clock face.
-        val glassLook=if(sampleStyle==null&&!albumMode&&!cinematicMode)GlassNumerals.resolve(prefs.getString(GlassNumerals.KEY,"auto"),aquatic) else null
+        val glassLook=if(!SafeMode.reduced&&sampleStyle==null&&!albumMode&&!cinematicMode)GlassNumerals.resolve(prefs.getString(GlassNumerals.KEY,"auto"),aquatic) else null
         glassActive=glassLook!=null
         // [BARU] Faces without a clock box follow the water through their normal vertical position.
         val config=if(glassLook==null&&aquatic&&automatic&&!savedConfig.preset.adjustable&&!savedConfig.preset.name.startsWith("XM_"))savedConfig.copy(y=fitWater/h) else savedConfig

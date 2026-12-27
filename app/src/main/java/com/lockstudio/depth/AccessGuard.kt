@@ -45,11 +45,12 @@ internal object AccessGuard {
     private const val PREF_KNOWN = "access_guard_known"
     private const val PREF_USER_OFF = "access_guard_user_off"
     private const val PREF_ATTEMPTS = "access_guard_attempts"
+    private const val BIND_MS = 8000L
     private val handler = Handler(Looper.getMainLooper())
     private val token = Any()
     private var observer: ContentObserver? = null
     private var lastOn: Boolean? = null
-    private var notRunning = false
+    private var notRunningSince = 0L
 
     fun enabled(c: Context) = DepthStore.prefs(c).getBoolean(PREF_ENABLED, true)
 
@@ -63,6 +64,11 @@ internal object AccessGuard {
             Settings.Secure.getUriFor(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, created)
         observer = created
         later(c, 12_000L) // Android needs a moment to bind an enabled service itself.
+    }
+
+    /** Checks now, because a lock screen is needed. */
+    fun look(c: Context) {
+        runCatching { check(c) }.onFailure { Log.w("AccessGuard", "Check failed", it) }
     }
 
     private fun later(c: Context, delay: Long) {
@@ -107,12 +113,13 @@ internal object AccessGuard {
             p.getBoolean(PREF_USER_OFF, false), false, on,
             LockscreenAccessibilityService.recoveryConnected, recent.size)
         // Android may still be binding a service that was switched on a moment ago.
-        if (act == AccessGuardPolicy.Act.REBIND && !notRunning) {
-            notRunning = true
-            later(c, 8000L)
+        val uptime = android.os.SystemClock.elapsedRealtime()
+        if (act == AccessGuardPolicy.Act.REBIND && (notRunningSince == 0L || uptime - notRunningSince < BIND_MS)) {
+            if (notRunningSince == 0L) notRunningSince = uptime
+            later(c, notRunningSince + BIND_MS - uptime)
             return
         }
-        notRunning = false
+        notRunningSince = 0L
         if (act == AccessGuardPolicy.Act.NONE) return
         remember(p, recent + now)
         if (act == AccessGuardPolicy.Act.RESTORE) {

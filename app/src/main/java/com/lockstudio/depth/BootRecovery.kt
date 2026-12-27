@@ -18,6 +18,8 @@ import android.view.accessibility.AccessibilityManager
 // foreground watchdog, permission modification or background Activity launch.
 class BootRecoveryReceiver:BroadcastReceiver(){
     override fun onReceive(context:Context,intent:Intent){
+        if(intent.action==BootRecovery.RETURN)return // Starting the process was the whole purpose.
+        if(intent.action==BootRecovery.WATCH){LockGuard.watch(context);return}
         if(intent.action!=Intent.ACTION_BOOT_COMPLETED&&intent.action!=Intent.ACTION_MY_PACKAGE_REPLACED)return
         BootRecovery.recover(context,recordEvent=true)
         // [BARU] Restart the Bank Shield watcher and restore any paused accessibility.
@@ -26,6 +28,24 @@ class BootRecoveryReceiver:BroadcastReceiver(){
 }
 
 internal object BootRecovery{
+    const val RETURN="com.lockstudio.depth.RETURN"
+    /** After each crash Android waits four times longer before it starts the services again, soon more than
+     *  a minute. It also starts them whenever the process starts, so a one-time alarm brings them back. */
+    fun returnSoon(c:Context){
+        // An app that crashes while starting would only crash again; there the longer waits are right.
+        if(SystemClock.elapsedRealtime()-android.os.Process.getStartElapsedRealtime()<3000L)return
+        alarm(c,RETURN,android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,5000L)
+    }
+    const val WATCH="com.lockstudio.depth.WATCH"
+    /** A process that Android ends cannot ask to come back, and after a crash or a freeze Android can leave it
+     *  stopped for minutes. This alarm is already waiting then. It never wakes the phone: if it is due while
+     *  the phone sleeps, it comes at the next wake. Each call replaces the previous alarm. */
+    fun watch(c:Context,delay:Long)=alarm(c,WATCH,android.app.AlarmManager.ELAPSED_REALTIME,delay)
+    fun stopWatch(c:Context)=c.getSystemService(android.app.AlarmManager::class.java).cancel(pending(c,WATCH))
+    private fun pending(c:Context,action:String)=android.app.PendingIntent.getBroadcast(c,0,
+        Intent(action,null,c,BootRecoveryReceiver::class.java),android.app.PendingIntent.FLAG_IMMUTABLE)
+    private fun alarm(c:Context,action:String,type:Int,delay:Long)=
+        c.getSystemService(android.app.AlarmManager::class.java).set(type,SystemClock.elapsedRealtime()+delay,pending(c,action))
     private var lastAttempt=-30000L
     private val recoveryHandler=android.os.Handler(android.os.Looper.getMainLooper())
     private val retryToken=Any() // [BARU] Bounded retries, not a permanent watchdog.

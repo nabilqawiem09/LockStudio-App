@@ -11,7 +11,7 @@ import kotlin.math.sin
  */
 internal class MusicRhythm {
     /** Why the waves hold still although a song plays. */
-    enum class Still { SAVER, REDUCED, SYSTEM, HOT }
+    enum class Still { SAVER, REDUCED, SYSTEM, HOT, SAFE }
 
     /** 0 while resting, 1 while dancing; it eases between them so a pause settles instead of freezing. */
     var energy=0f
@@ -54,7 +54,7 @@ internal class MusicRhythm {
             !animators->Still.SYSTEM
             else->null
         }
-        fun still(c:android.content.Context)=still(!StudioV16.powerMotion(c),DepthStore.prefs(c).getBoolean("studio_reduce_motion",false),
+        fun still(c:android.content.Context)=if(SafeMode.reduced)Still.SAFE else still(!StudioV16.powerMotion(c),DepthStore.prefs(c).getBoolean("studio_reduce_motion",false),
             android.animation.ValueAnimator.areAnimatorsEnabled(),LockPerformance.thermal(c))
         fun frameDelay(c:android.content.Context)=
             if(LockPerformance.thermal(c)>=android.os.PowerManager.THERMAL_STATUS_MODERATE)WARM_FRAME_MS else FRAME_MS

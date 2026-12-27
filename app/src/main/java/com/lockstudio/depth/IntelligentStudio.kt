@@ -18,7 +18,7 @@ import java.util.Locale
 // [BARU] Local appearance checkpoint; never copies credentials, messages or permissions.
 internal object IntelligentStudio {
     fun t(c:Context,ms:String,en:String)=if(StudioLocale.ms(c))ms else en
-    fun motion(c:Context)=StudioV16.powerMotion(c)&&!DepthStore.prefs(c).getBoolean("studio_reduce_motion",false)&&
+    fun motion(c:Context)=!SafeMode.reduced&&StudioV16.powerMotion(c)&&!DepthStore.prefs(c).getBoolean("studio_reduce_motion",false)&&
         android.animation.ValueAnimator.areAnimatorsEnabled()
     fun checkpoint(c:Context):Boolean=runCatching{
         c.getSharedPreferences("studio_appearance_checkpoint",Context.MODE_PRIVATE).edit()
@@ -52,12 +52,14 @@ internal object IntelligentStudio {
         StudioSettingsUi.row(backup,t(a,"Backup semua dalam satu fail","Back up everything in one file")){a.startActivity(android.content.Intent(a,BackupActivity::class.java))} // [BARU]
         val repair=StudioSettingsUi.section(root,t(a,"Diagnostik & pemulihan","Diagnostics & recovery"))
         StudioSettingsUi.row(repair,t(a,"Semak dan pulihkan servis","Check and recover services")){BootRecovery.show(a)}
+        StudioSettingsUi.row(repair,t(a,"Penjaga lockscreen","Lock screen guard")+"\n"+LockGuard.status(a)){LockGuard.show(a)}
+        StudioSettingsUi.row(repair,t(a,"Mod selamat","Safe mode")+"\n"+SafeMode.status(a)){SafeMode.show(a,changed)}
         StudioSettingsUi.row(repair,t(a,"Kongsi laporan masalah","Share a problem report")){LockDiary.show(a)} // [BARU]
         StudioSettingsUi.row(repair,t(a,"Hidupkan semula Accessibility automatik","Switch accessibility back on automatically")){AccessGuard.show(a)} // [BARU]
         StudioSettingsUi.row(repair,t(a,"Laporan prestasi","Performance report")){
             AlertDialog.Builder(a).setMessage(LockPerformance.report(a)).setPositiveButton(android.R.string.ok,null).show()
         }
-        StudioSettingsUi.row(repair,t(a,"Mod selamat: matikan LockStudio","Safe mode: disable LockStudio")){
+        StudioSettingsUi.row(repair,t(a,"Matikan LockStudio","Turn LockStudio off")){
             AlertDialog.Builder(a).setMessage(t(a,"Matikan paparan LockStudio sehingga dihidupkan semula dalam System? Skrin kunci Android kekal aktif.","Disable LockStudio until re-enabled in System? Android lockscreen stays active."))
                 .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->
                     p.edit().putBoolean("overlay_enabled",false).apply();changed();notify(true)

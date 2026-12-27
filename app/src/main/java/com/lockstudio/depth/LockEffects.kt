@@ -11,7 +11,7 @@ internal object LockEffects {
     const val WAKE = "effect_wake_sequence"
     val keys = listOf(FOLD, PALETTE, CHARGE, WEATHER, WAKE)
 
-    fun on(context: Context, key: String) = DepthStore.prefs(context).getBoolean(key, false)
+    fun on(context: Context, key: String) = !SafeMode.reduced && DepthStore.prefs(context).getBoolean(key, false)
 }
 
 /** Timing of the staggered wake animation, free of Android APIs for JVM tests. */

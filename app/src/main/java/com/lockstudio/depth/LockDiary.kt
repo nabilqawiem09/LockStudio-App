@@ -19,6 +19,8 @@ class LockStudioApp : Application() {
     override fun onCreate() {
         super.onCreate()
         LockDiary.install(this)
+        SafeMode.install(this)
+        runCatching { LockGuard.install(this) }
         runCatching { AccessGuard.watch(this) }
     }
 }
@@ -30,6 +32,19 @@ internal object DiaryFormat {
     fun line(time: String, text: String) = "$time  " + text.replace('\n', ' ').replace('\r', ' ').take(MAX_LINE)
 
     fun trim(lines: List<String>): List<String> = if (lines.size <= MAX_LINES) lines else lines.takeLast(MAX_LINES * 3 / 4)
+
+    // Android's record of a freeze lists every thread. The main one, and the one it waits for, say why.
+    fun freeze(trace: Sequence<String>): List<String> {
+        val threads = mutableListOf<MutableList<String>>()
+        for (line in trace) {
+            if (line.startsWith("\"")) threads.add(mutableListOf(line.substringBefore(" prio=")))
+            else if (line.isBlank()) { if (threads.lastOrNull()?.isNotEmpty() == true) threads.add(mutableListOf()) }
+            else line.trim().let { if (it.startsWith("at ") || it.startsWith("- ")) threads.lastOrNull()?.add("  $it") }
+        }
+        val main = threads.firstOrNull { it.firstOrNull() == "\"main\"" } ?: return emptyList()
+        val others = threads.filter { it !== main && it.any { line -> "com.lockstudio" in line } }
+        return listOf("FROZEN") + main.take(24) + others.take(3).flatMap { it.take(12) }
+    }
 
     // Exception messages can quote user content, so only types and code positions are kept.
     fun crash(error: Throwable): List<String> {
@@ -53,11 +68,39 @@ internal object LockDiary {
     private val worker by lazy { Executors.newSingleThreadExecutor() }
     @Volatile private var app: Context? = null
 
+    /** Which of the app's own screens are showing, apart from the lock screen. */
+    private class Screens : Application.ActivityLifecycleCallbacks {
+        private val started = java.util.concurrent.atomic.AtomicInteger()
+        override fun onActivityStarted(a: Activity) { if (a !is NativeLockActivity) started.incrementAndGet() }
+        override fun onActivityStopped(a: Activity) { if (a !is NativeLockActivity) started.decrementAndGet() }
+        override fun onActivityCreated(a: Activity, state: android.os.Bundle?) {
+            // A screen that fails while it is being created has not started yet.
+            if (a !is NativeLockActivity) opening = true
+        }
+        override fun onActivityResumed(a: Activity) { opening = false }
+        override fun onActivityPaused(a: Activity) {}
+        override fun onActivitySaveInstanceState(a: Activity, state: android.os.Bundle) {}
+        override fun onActivityDestroyed(a: Activity) { opening = false }
+        @Volatile private var opening = false
+        fun busy() = started.get() > 0 || opening
+    }
+    private val screens = Screens()
+
     fun install(context: Application) {
         app = context
+        context.registerActivityLifecycleCallbacks(screens)
         val next = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching { SafeMode.crashed(context) }
             runCatching { write(context, DiaryFormat.crash(error)) }
+            // Android answers a second crash with a "keeps stopping" dialog and leaves the app hanging
+            // behind it, without a lock screen, until someone taps it. Ending the process here lets
+            // Android start the services again at once. With a settings screen open, Android decides.
+            if (!screens.busy() && runCatching { DepthStore.prefs(context).getBoolean("overlay_enabled", false) }.getOrDefault(false)) {
+                runCatching { BootRecovery.returnSoon(context) }
+                android.os.Process.killProcess(android.os.Process.myPid())
+                kotlin.system.exitProcess(10)
+            }
             next?.uncaughtException(thread, error)
         }
         note("app started, " + version(context))
@@ -138,7 +181,9 @@ internal object LockDiary {
             append("Bank shield: ").append(yes(BankShield.isEnabled(c)))
             append(", paused: ").append(yes(p.getBoolean(BankShield.PREF_PAUSED_BY_US, false)))
             append(", usage access: ").append(yes(BankShield.hasUsageAccess(c))).append('\n')
-            append("Wallpaper files: ").append(yes(DepthStore.hasArtwork(c))).append("\n\nWhy Android stopped the app:\n")
+            append("Safe mode: ").append(if (SafeMode.plain) "plain clock" else if (SafeMode.reduced) "effects off" else "no").append('\n')
+            append("Wallpaper files: ").append(yes(DepthStore.hasArtwork(c)))
+            append("\n\nTimes the lock screen was missing:\n").append(LockGuard.report(c)).append("\n\nWhy Android stopped the app:\n")
             append(exits(c).ifEmpty { listOf("none recorded") }.joinToString("\n"))
             append("\n\nHistory:\n").append(read(c).takeLast(250).joinToString("\n"))
         }

@@ -33,6 +33,9 @@ internal object SafeFace {
         canvas.restoreToCount(save)
     }
 
+    /** Only the plain clock, for the strictest safe mode. */
+    fun drawPlain(canvas: Canvas, view: View) = clock(canvas, view)
+
     private fun clock(canvas: Canvas, view: View) {
         val w = view.width.toFloat()
         val h = view.height.toFloat()
@@ -51,7 +54,7 @@ internal object SafeFace {
     fun artwork(context: Context): DepthStore.Layers? {
         val chosen = DepthStore.prefs(context).getLong("revision", 0L) > 0L || DepthStore.hasArtwork(context)
         if (!chosen) return null
-        try {
+        if (!SafeMode.plain) try {
             DepthStore.loadReduced(context)?.let { LockDiary.note("wallpaper loaded at half size"); return it }
         } catch (error: Throwable) {
             LockDiary.note("wallpaper failed: " + error.javaClass.simpleName)

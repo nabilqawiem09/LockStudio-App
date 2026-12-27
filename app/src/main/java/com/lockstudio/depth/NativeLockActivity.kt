@@ -56,9 +56,15 @@ internal object NativeLockSession {
         return token
     }
 
+    /** The service has just prepared this session for the current sleep. */
+    fun justArmed() = !consumed && SystemClock.elapsedRealtimeNanos() - token < 2_000_000_000L
+
     fun valid(id: Long): Boolean = id != 0L && id == token && !consumed
 
     fun hasActivity(): Boolean = active?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
+
+    /** The user can see and use it. */
+    fun isInFront(): Boolean = hasActivity() && active?.get()?.isCovered() == false
 
     // [BARU] The lock screen exists but another app is in front of it.
     fun isCovered(): Boolean = hasActivity() && active?.get()?.isCovered() == true
@@ -156,6 +162,7 @@ class NativeLockActivity : Activity() {
     private var registered = false
     // [BARU] A call Activity may appear just before the audio mode changes.
     private var resumed = false
+    private var awake = false // The display has been on since this screen was opened.
     private var displacedAfterCall = false // [BARU]
     private var covered = false // [BARU]
     internal fun isCovered() = !resumed && !finished && !requesting
@@ -165,12 +172,13 @@ class NativeLockActivity : Activity() {
             else if (displacedAfterCall) { NativeLockSession.retryAfterCall(); yieldForCall() }
             // [BARU] An app such as the camera is above the lock screen. Stay stopped
             // beneath it, so that Android returns here when that app closes.
-            else covered = true
+            else { covered = true; LockGuard.done() }
         }
     }
     private val tick = object : Runnable {
         override fun run() {
             checkSystemState()
+            checkPrompt()
             if (!finished && power.isInteractive) {
                 // [BARU] Check actual unlock sooner during authentication without
                 // redrawing the covered decorative UI at every state poll.
@@ -184,8 +192,10 @@ class NativeLockActivity : Activity() {
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> closeWithoutUnlock()
-                Intent.ACTION_SCREEN_ON -> { (drawing as? MultiStyleDepthClockView)?.restartWakeMotion();beginTick() } // [BARU] Actual wake broadcast.
+                // The service opens this screen as soon as the display goes off, and the news of that same
+                // moment can still arrive here afterwards. It must not close what was opened for the next wake.
+                Intent.ACTION_SCREEN_OFF -> if (awake && !NativeLockSession.justArmed()) closeWithoutUnlock("screen off")
+                Intent.ACTION_SCREEN_ON -> { awake = true; (drawing as? MultiStyleDepthClockView)?.restartWakeMotion();beginTick() } // [BARU] Actual wake broadcast.
                 Intent.ACTION_USER_PRESENT -> checkSystemState()
             }
         }
@@ -204,7 +214,7 @@ class NativeLockActivity : Activity() {
         sessionId = intent.getLongExtra("lock_session", 0L)
         if (!enabled() || !keyguard.isKeyguardLocked ||
             !NativeLockSession.attach(sessionId, this)) {
-            closeWithoutUnlock()
+            closeWithoutUnlock(if (!keyguard.isKeyguardLocked) "phone not locked yet" else "older session")
             return
         }
         // [BARU] A call can start while the pending Activity launch is arriving.
@@ -214,10 +224,11 @@ class NativeLockActivity : Activity() {
         }
         artwork = NativeLockSession.layers
         if (artwork == null) {
-            closeWithoutUnlock()
+            closeWithoutUnlock("no picture")
             return
         }
 
+        awake = power.isInteractive
         setShowWhenLocked(true)
         setTurnScreenOn(false)
         // [BARU] Android 16 and later need the decor view before the bars can be styled,
@@ -297,13 +308,14 @@ class NativeLockActivity : Activity() {
         val view = object : MultiStyleDepthClockView(this@NativeLockActivity) {
             override fun onDraw(canvas: Canvas) {
                 // [BARU] A fault in the look must not take the lock screen down.
+                if (SafeMode.plain) { SafeFace.drawPlain(canvas, this); return }
                 SafeFace.drawSafely(canvas, this, "clock", true) { super.onDraw(canvas) }
                 SafeFace.drawSafely(canvas, this, "controls", false) { chrome.draw(canvas, this, !requesting) }
             }
 
             override fun onAttachedToWindow() {
                 super.onAttachedToWindow()
-                chrome.attach(this)
+                if (!SafeMode.plain) chrome.attach(this)
             }
 
             override fun onDetachedFromWindow() {
@@ -327,7 +339,7 @@ class NativeLockActivity : Activity() {
             override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
                 when (action) {
                     AccessibilityNodeInfo.ACTION_CLICK -> requestUnlock()
-                    AccessibilityNodeInfo.ACTION_DISMISS -> closeWithoutUnlock()
+                    AccessibilityNodeInfo.ACTION_DISMISS -> { LockGuard.done(); closeWithoutUnlock() }
                     0x01020001,0x01020002 -> if(!requesting){ // [BARU]
                         val id=chrome.shortcut(action==0x01020001)
                         if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
@@ -425,6 +437,12 @@ class NativeLockActivity : Activity() {
                             chrome.finishSwipe(contentGesture,event.rawX-downX,event.rawY-downY)
                             contentGesture=0;reset();return@setOnTouchListener true
                         }
+                        // While the first picture is still being drawn, Android can deliver only the start and the
+                        // end of a quick swipe. The distance alone tells then.
+                        if (pointer != MotionEvent.INVALID_POINTER_ID && contentGesture == 0 && !dragging) {
+                            val up = downY - event.rawY
+                            dragging = up > chrome.tapReach(tappedShortcut, slop) && up > abs(event.rawX - downX)
+                        }
                         val validSwipe = pointer != MotionEvent.INVALID_POINTER_ID && dragging &&
                             root.height > 0 && downY - event.rawY >= root.height * 0.5f
                         val validTap = pointer != MotionEvent.INVALID_POINTER_ID && !dragging &&
@@ -480,10 +498,19 @@ class NativeLockActivity : Activity() {
                                 }
                                 else -> requestUnlock()
                             }
-                        } else reset()
+                        } else {
+                            if (LockGuard.awakeForMs() < 4000L) LockDiary.note("a swipe was too short: " +
+                                "${((downY - event.rawY) / root.height.coerceAtLeast(1) * 100).toInt()}% of the height")
+                            reset()
+                        }
                         true
                     }
-                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
+                    MotionEvent.ACTION_CANCEL -> {
+                        if (LockGuard.awakeForMs() < 4000L) LockDiary.note("a touch was cut off by Android")
+                        reset()
+                        true
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN,
                     MotionEvent.ACTION_POINTER_UP -> { reset(); true }
                     else -> true
                 }
@@ -500,7 +527,7 @@ class NativeLockActivity : Activity() {
     internal fun checkSystemState() {
         if (finished || isFinishing || isDestroyed) return
         if (!enabled() || !NativeLockSession.valid(sessionId)) {
-            closeWithoutUnlock()
+            closeWithoutUnlock("session ended or switched off")
             return
         }
         if (NativeLockSession.callActive(this)) {
@@ -511,7 +538,7 @@ class NativeLockActivity : Activity() {
         // Never interpret app authentication or a timer as device unlock.
         // Both authoritative OS lock states must be clear.
         if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) {
-            if (requesting) finishAfterUnlock() else { StudioAppearance.unlockSound(this); closeWithoutUnlock() }
+            if (requesting) finishAfterUnlock() else { StudioAppearance.unlockSound(this); closeWithoutUnlock("unlocked") }
         }
     }
 
@@ -548,12 +575,25 @@ class NativeLockActivity : Activity() {
         replyDialog?.show()
     }
 
+    private var early: (() -> Unit)? = null
+    private var earlyAt = 0L
     private fun requestUnlock(cameraAfterUnlock: Boolean = false, notificationsAfterUnlock: Boolean = false,
                               notificationKey: String? = null, openNotification: Boolean = false,
                               replyNotification: Boolean = false, replyText: String? = null, replyPost: Long? = null, editorAfterUnlock: Boolean = false,openPost:Long?=null,shortcutAfterUnlock:String?=null) {
-        if (requesting || finished || !power.isInteractive || !hasWindowFocus()) return
+        if (requesting || finished || !power.isInteractive) return
+        if (!hasWindowFocus()) {
+            // Right after a wake the user can be quicker than Android, which gives this window the focus a
+            // moment later. The request waits for that instead of being lost.
+            LockDiary.note("unlock asked before the lock screen was ready")
+            earlyAt = android.os.SystemClock.elapsedRealtime()
+            early = {
+                requestUnlock(cameraAfterUnlock, notificationsAfterUnlock, notificationKey, openNotification,
+                    replyNotification, replyText, replyPost, editorAfterUnlock, openPost, shortcutAfterUnlock)
+            }
+            return
+        }
         if (!enabled() || !NativeLockSession.valid(sessionId)) {
-            closeWithoutUnlock()
+            closeWithoutUnlock("session ended before unlocking")
             return
         }
         // [BARU] Capture while the selected entry is still visible; do not look up another chat later.
@@ -573,39 +613,55 @@ class NativeLockActivity : Activity() {
         pendingReplyText = replyText
         pendingReplyPost = replyPost
         requesting = true
+        LockGuard.done() // The user is on the way in; nothing may cover Android's own prompt.
         if(LockShortcutPolicy.deviceUnlocked(keyguard.isKeyguardLocked,keyguard.isDeviceLocked)){
             finishAfterUnlock()
             return
         }
-        val attempt = ++requestNumber
         drawing?.animate()?.cancel()
         drawing?.translationY = 0f
         drawing?.invalidate()
+        askedAgain = false
+        askAndroid()
         beginTick()
+    }
+
+    private var askedAt = 0L
+    private var askedAgain = false
+    private var promptMissingSince = 0L
+
+    /** Brings up Android's own PIN, pattern or password screen. */
+    private fun askAndroid() {
+        val attempt = ++requestNumber
+        askedAt = android.os.SystemClock.elapsedRealtime()
+        promptMissingSince = 0L
+        fun ended() {
+            if (finished || attempt != requestNumber) return
+            checkSystemState()
+            if (finished) return
+            // Nobody can cancel this fast. Android does it itself while it is still turning the screen on.
+            val after = android.os.SystemClock.elapsedRealtime() - askedAt
+            val waking = LockGuard.awakeForMs() < 4000L
+            if (waking) LockDiary.note("unlock: Android ended the request after $after ms")
+            if (!askedAgain && power.isInteractive && after < if (waking) 1500L else 700L) {
+                askedAgain = true
+                handler.postDelayed({ if (!finished && requesting && attempt == requestNumber) askAndroid() }, 250L)
+            } else restoreAfterCancel()
+        }
         try {
             keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
                     if (!finished && attempt == requestNumber) checkSystemState()
                 }
-                override fun onDismissCancelled() {
-                    if (!finished && attempt == requestNumber) {
-                        checkSystemState()
-                        if (!finished) restoreAfterCancel()
-                    }
-                }
-                override fun onDismissError() {
-                    if (!finished && attempt == requestNumber) {
-                        checkSystemState()
-                        if (!finished) restoreAfterCancel()
-                    }
-                }
+                override fun onDismissCancelled() = ended()
+                override fun onDismissError() = ended()
             })
             // GlassLock-inspired callback fallback: observe actual OS state.
             // A missing callback never counts as proof of authentication.
             handler.postDelayed({
                 if (!finished && requesting && attempt == requestNumber) {
                     checkSystemState()
-                    if (!finished) closeWithoutUnlock()
+                    if (!finished) closeWithoutUnlock("unlock not finished")
                 }
             }, 120_000L)
         } catch (error: Exception) {
@@ -614,8 +670,31 @@ class NativeLockActivity : Activity() {
         }
     }
 
+    /**
+     * Android's PIN screen takes the focus. While this window keeps it, there is no PIN screen, although Android
+     * may never say so. Touches are ignored during a request, so it is asked for once more and then given up.
+     */
+    private fun checkPrompt() {
+        if (!requesting || finished || !hasWindowFocus() || !power.isInteractive) {
+            promptMissingSince = 0L
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (promptMissingSince == 0L) promptMissingSince = now
+        if (now - promptMissingSince < if (askedAgain) 2500L else 1000L) return
+        if (askedAgain) {
+            LockDiary.note("unlock: no PIN screen from Android")
+            restoreAfterCancel()
+        } else {
+            askedAgain = true
+            LockDiary.note("unlock: the PIN screen is missing, asking again")
+            askAndroid()
+        }
+    }
+
     private fun restoreAfterCancel() {
         requesting = false
+        LockGuard.expect()
         pendingCamera = false
         pendingShortcut=null
         pendingNotifications = false
@@ -685,8 +764,10 @@ class NativeLockActivity : Activity() {
         closeWithoutUnlock()
     }
 
-    internal fun closeWithoutUnlock() {
+    // The reason goes into the problem report, except for the ordinary end when the screen goes off.
+    internal fun closeWithoutUnlock(why: String? = null) {
         if (finished) return
+        if (why != null) LockDiary.note("lock screen closed: $why")
         replyDialog?.dismiss()
         pendingReplyText = null
         finished = true
@@ -703,6 +784,7 @@ class NativeLockActivity : Activity() {
         applyScreenshotPolicy()
         resumed = true
         covered = false
+        if (!requesting && !finished) LockGuard.shown()
         handler.removeCallbacks(checkStopped)
         beginTick()
     }
@@ -710,6 +792,10 @@ class NativeLockActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && !finished) beginTick()
+        if (hasFocus) early?.let {
+            early = null
+            if (android.os.SystemClock.elapsedRealtime() - earlyAt < 2000L) handler.post(it)
+        }
     }
 
     override fun onStop() {
@@ -727,10 +813,12 @@ class NativeLockActivity : Activity() {
 
     @Deprecated("Back returns to the native lock screen")
     override fun onBackPressed() {
-        closeWithoutUnlock()
+        LockGuard.done()
+        closeWithoutUnlock("by the user")
     }
 
     override fun onDestroy() {
+        if (!finished && !isChangingConfigurations) LockDiary.note("lock screen closed: by Android")
         LockNotificationService.discardOpen(pendingOpenToken);pendingOpenToken=null
         replyDialog?.dismiss()
         replyDialog = null

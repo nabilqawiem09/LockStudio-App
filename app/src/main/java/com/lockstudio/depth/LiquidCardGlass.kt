@@ -144,7 +144,7 @@ internal object LiquidCardGlass {
     private var lens: RuntimeShader? = null
     private var lensFailed = false
 
-    fun on(context: Context) = DepthStore.prefs(context).getBoolean(KEY, true)
+    fun on(context: Context) = !SafeMode.reduced && DepthStore.prefs(context).getBoolean(KEY, true)
 
     /** Quiet text on the glass. The usual greys are too faint without a dense card behind them. */
     fun quiet(light: Boolean) = IosNotificationCard.primary(light) and 0xffffff or (0xd9 shl 24)
