@@ -144,8 +144,8 @@ def swipe_up():
 
 
 def touched():
-    """Android's record of which windows received input."""
-    return [line for line in sh("logcat -d -b events").splitlines() if "input_interaction" in line]
+    """The windows that received the last input. Android writes a line only when they change."""
+    return ([""] + [line for line in sh("logcat -d -b events").splitlines() if "input_interaction" in line])[-1]
 
 
 def first_try(name, ask, pause, rounds=6):
@@ -157,7 +157,6 @@ def first_try(name, ask, pause, rounds=6):
     good = missed = lost = 0
     for number in range(rounds):
         sleep()
-        before = touched()
         wake()
         time.sleep(pause)
         began, steps = time.time(), []
@@ -169,8 +168,8 @@ def first_try(name, ask, pause, rounds=6):
             return window
         note("awake")
         ask()
-        new = [line for line in touched() if line not in before]
-        elsewhere = bool(new) and not any("NativeLockActivity" in line for line in new)
+        window = touched()
+        elsewhere = "Interaction with" in window and "NativeLockActivity" not in window
         wait(lambda: note("asked") == "NotificationShade", 5)
         time.sleep(1)
         note("typing")
@@ -182,7 +181,7 @@ def first_try(name, ask, pause, rounds=6):
         missed += not done and elsewhere
         lost += not done and not elsewhere
         if not done:
-            print("      " + "\n      ".join(new or ["no input recorded"]))
+            print("      " + (window or "no input recorded"))
             print(f"      {name} {number + 1}: " + ", ".join(steps), flush=True)
             unlock()
         home()
