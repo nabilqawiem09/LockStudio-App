@@ -126,6 +126,7 @@ for number in range(1, cycles + 1):
     if took > SLOW:
         late += 1
         print(f"      cycle {number}: {took:.1f} s after " + ", ".join(steps[-4:]), flush=True)
+        print("      " + "\n      ".join(history().splitlines()[-24:]), flush=True)
     if killed:
         since_kill = 0
     if not appeared:
@@ -149,7 +150,6 @@ for number in range(1, cycles + 1):
 
 keep_history()
 text = "\n".join(kept)
-events = sh("logcat -d -b events")
 end_memory = memory()
 ordered = sorted(times)
 print(f"      seed {seed}: {len(times)} locks, median {statistics.median(times):.1f} s, "
@@ -158,7 +158,11 @@ print(f"      memory {start_memory} MB after 10 locks, {end_memory} MB at the en
 print("      guard: " + ("; ".join(re.findall(r"guard: (.*)", text)) or "nothing to repair"))
 check("every lock screen appeared", not any("appears in cycle" in name for name in failures))
 check("no crash", "CRASH" not in text)
-check("no freeze", not re.search(rf"am_anr.*{APP}", events))
+frozen, trace = freezes()
+if frozen:
+    print("      " + "\n      ".join(frozen + trace.splitlines()[:60]))
+check("no freeze", not frozen)
+check(f"no lock screen needed more than {SLOW:.0f} s", late == 0)
 check("nothing failed to draw", "could not draw" not in text)
 check("safe mode was not needed", "safe mode level" not in text)
 check("memory stays level", end_memory < start_memory + 250)

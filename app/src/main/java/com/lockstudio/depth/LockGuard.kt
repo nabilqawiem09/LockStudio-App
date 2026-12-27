@@ -16,7 +16,7 @@ import android.os.SystemClock
 /** Decides whether the lock screen is missing and why, free of Android APIs for JVM tests. */
 internal object LockGuardPolicy {
     enum class Look { SHOWN, NOT_NEEDED, LOST }
-    enum class Reason { SERVICE_OFF, SERVICE_STOPPED, APP_STOPPED, NO_PICTURE, STUCK, NOT_OPENED }
+    enum class Reason { SERVICE_OFF, SERVICE_STOPPED, APP_STOPPED, NO_PICTURE, STUCK, NOT_OPENED, CLOSED }
     data class Incident(val at: Long, val reason: Reason, val fixed: Boolean)
 
     const val KEPT = 20
@@ -32,10 +32,11 @@ internal object LockGuardPolicy {
         else -> Look.LOST
     }
 
-    fun reason(accessOn: Boolean, connected: Boolean, picture: Boolean, opened: Boolean): Reason = when {
+    fun reason(accessOn: Boolean, connected: Boolean, picture: Boolean, opened: Boolean, closed: Boolean = false): Reason = when {
         !accessOn -> Reason.SERVICE_OFF
         !connected -> Reason.SERVICE_STOPPED
         opened -> Reason.STUCK
+        closed -> Reason.CLOSED
         !picture -> Reason.NO_PICTURE
         else -> Reason.NOT_OPENED
     }
@@ -166,7 +167,8 @@ internal object LockGuard {
     }
 
     private fun reason(c: Context) = LockGuardPolicy.reason(BankShield.accessibilityEnabled(c),
-        LockscreenAccessibilityService.recoveryConnected, NativeLockSession.layers != null, NativeLockSession.hasActivity())
+        LockscreenAccessibilityService.recoveryConnected, NativeLockSession.layers != null, NativeLockSession.hasActivity(),
+        NativeLockSession.consumed)
 
     private fun look(c: Context) {
         val shown = LockscreenAccessibilityService.overlayShown() || NativeLockSession.isInFront()
@@ -221,6 +223,7 @@ internal object LockGuard {
             LockGuardPolicy.Reason.APP_STOPPED -> t("LockStudio terhenti semasa skrin dikunci", "LockStudio stopped while the phone was locked")
             LockGuardPolicy.Reason.NO_PICTURE -> t("Wallpaper tidak sempat dimuatkan", "The wallpaper was not loaded in time")
             LockGuardPolicy.Reason.STUCK -> t("Lockscreen dibuka tapi tidak naik ke depan", "The lock screen opened but did not come to the front")
+            LockGuardPolicy.Reason.CLOSED -> t("Lockscreen tertutup sendiri", "The lock screen closed by itself")
             LockGuardPolicy.Reason.NOT_OPENED -> t("Android tidak membuka lockscreen", "Android did not open the lock screen")
         }
         val format = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)

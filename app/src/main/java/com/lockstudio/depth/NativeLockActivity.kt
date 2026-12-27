@@ -207,7 +207,7 @@ class NativeLockActivity : Activity() {
         sessionId = intent.getLongExtra("lock_session", 0L)
         if (!enabled() || !keyguard.isKeyguardLocked ||
             !NativeLockSession.attach(sessionId, this)) {
-            closeWithoutUnlock()
+            closeWithoutUnlock(if (!keyguard.isKeyguardLocked) "phone not locked yet" else "older session")
             return
         }
         // [BARU] A call can start while the pending Activity launch is arriving.
@@ -217,7 +217,7 @@ class NativeLockActivity : Activity() {
         }
         artwork = NativeLockSession.layers
         if (artwork == null) {
-            closeWithoutUnlock()
+            closeWithoutUnlock("no picture")
             return
         }
 
@@ -504,7 +504,7 @@ class NativeLockActivity : Activity() {
     internal fun checkSystemState() {
         if (finished || isFinishing || isDestroyed) return
         if (!enabled() || !NativeLockSession.valid(sessionId)) {
-            closeWithoutUnlock()
+            closeWithoutUnlock("session ended or switched off")
             return
         }
         if (NativeLockSession.callActive(this)) {
@@ -515,7 +515,7 @@ class NativeLockActivity : Activity() {
         // Never interpret app authentication or a timer as device unlock.
         // Both authoritative OS lock states must be clear.
         if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) {
-            if (requesting) finishAfterUnlock() else { StudioAppearance.unlockSound(this); closeWithoutUnlock() }
+            if (requesting) finishAfterUnlock() else { StudioAppearance.unlockSound(this); closeWithoutUnlock("unlocked") }
         }
     }
 
@@ -610,7 +610,7 @@ class NativeLockActivity : Activity() {
             handler.postDelayed({
                 if (!finished && requesting && attempt == requestNumber) {
                     checkSystemState()
-                    if (!finished) closeWithoutUnlock()
+                    if (!finished) closeWithoutUnlock("unlock not finished")
                 }
             }, 120_000L)
         } catch (error: Exception) {
@@ -691,8 +691,10 @@ class NativeLockActivity : Activity() {
         closeWithoutUnlock()
     }
 
-    internal fun closeWithoutUnlock() {
+    // The reason goes into the problem report, except for the ordinary end when the screen goes off.
+    internal fun closeWithoutUnlock(why: String? = null) {
         if (finished) return
+        if (why != null) LockDiary.note("lock screen closed: $why")
         replyDialog?.dismiss()
         pendingReplyText = null
         finished = true
@@ -735,10 +737,11 @@ class NativeLockActivity : Activity() {
     @Deprecated("Back returns to the native lock screen")
     override fun onBackPressed() {
         LockGuard.done()
-        closeWithoutUnlock()
+        closeWithoutUnlock("by the user")
     }
 
     override fun onDestroy() {
+        if (!finished && !isChangingConfigurations) LockDiary.note("lock screen closed: by Android")
         LockNotificationService.discardOpen(pendingOpenToken);pendingOpenToken=null
         replyDialog?.dismiss()
         replyDialog = null

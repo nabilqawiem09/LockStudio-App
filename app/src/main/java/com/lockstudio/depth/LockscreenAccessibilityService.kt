@@ -386,6 +386,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
 
     // [BARU] Only a genuine wake event schedules recovery. No perpetual watchdog,
     // no new session after Back, authentication, a call or a manual disable.
+    private var reopened = 0
     private fun recoverOnWake() {
         val generation = ++wakeGeneration
         for (delay in longArrayOf(250L, 650L, 1200L, 2100L, 3200L, 4500L)) {
@@ -400,6 +401,12 @@ class LockscreenAccessibilityService : AccessibilityService() {
                         else if (delay >= 2100L && stuck()) {
                             LockGuard.suspect(LockGuardPolicy.Reason.STUCK)
                             openNativeLock(NativeLockSession.token)
+                        } else if (delay >= 1200L && NativeLockSession.consumed && LockGuard.expected() &&
+                            LockGuard.awakeForMs() >= 1000L && reopened < 2) {
+                            // It closed although the phone is locked and the user did nothing.
+                            reopened++
+                            LockGuard.suspect(LockGuardPolicy.Reason.CLOSED)
+                            reopenIfLocked()
                         }
                     } else if (root == null) showIfLocked()
                 }
@@ -548,6 +555,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
             onScreenOn = {
                 handler.removeCallbacks(showAfterWake)
                 // [BARU] Never attach while the display is off or before a lock cycle.
+                reopened = 0
                 if (armedForWake && !dismissedForCycle) {
                     recoverOnWake()
                     if (nativeMode()) {

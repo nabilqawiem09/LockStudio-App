@@ -154,6 +154,14 @@ def bank_app():
     sys.exit("No stand-in for a bank app on this image")
 
 
+def freezes():
+    """Why Android called the app frozen, with what its main thread was doing."""
+    events = [line for line in sh("logcat -d -b events").splitlines() if "am_anr" in line and APP in line]
+    trace = sh("dumpsys dropbox --print data_app_anr") if events else ""
+    main = re.search(r'"main" prio=.*?(?=\n\s*\n)', trace, re.S)
+    return events, main.group(0) if main else trace[:3000]
+
+
 def connection():
     """The newest start of the accessibility service. The app trims its history, so starts cannot be counted."""
     return ([""] + [line for line in history().splitlines() if "accessibility connected" in line])[-1]

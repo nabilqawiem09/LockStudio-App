@@ -23,6 +23,7 @@ class LockGuardPolicyTest {
         assertEquals(SERVICE_OFF, LockGuardPolicy.reason(false, false, false, false))
         assertEquals(SERVICE_STOPPED, LockGuardPolicy.reason(true, false, false, false))
         assertEquals(STUCK, LockGuardPolicy.reason(true, true, true, true))
+        assertEquals(CLOSED, LockGuardPolicy.reason(true, true, false, false, true))
         assertEquals(NO_PICTURE, LockGuardPolicy.reason(true, true, false, false))
         assertEquals(NOT_OPENED, LockGuardPolicy.reason(true, true, true, false))
     }
