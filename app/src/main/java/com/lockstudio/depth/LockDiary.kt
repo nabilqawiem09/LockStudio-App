@@ -84,6 +84,7 @@ internal object LockDiary {
             // behind it, without a lock screen, until someone taps it. Ending the process here lets
             // Android start the services again at once. With a settings screen open, Android decides.
             if (!screens.busy() && runCatching { DepthStore.prefs(context).getBoolean("overlay_enabled", false) }.getOrDefault(false)) {
+                runCatching { BootRecovery.returnSoon(context) }
                 android.os.Process.killProcess(android.os.Process.myPid())
                 kotlin.system.exitProcess(10)
             }
