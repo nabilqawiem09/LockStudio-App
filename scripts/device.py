@@ -54,8 +54,8 @@ def check(name, ok):
         print("      " + "\n      ".join(history().splitlines()[-14:]), flush=True)
         # Whether Android stopped or froze the app, which its own history cannot tell.
         events = [line for line in sh("logcat -d -b events").splitlines()
-                  if APP in line and re.search(r"am_(kill|proc_died|proc_start|freeze|unfreeze|crash)", line)]
-        print("      " + "\n      ".join(events[-8:]), flush=True)
+                  if APP in line and re.search(r"am_(kill|proc_died|proc_start|freeze|unfreeze|crash|schedule_service_restart)", line)]
+        print("      " + "\n      ".join(events[-12:]), flush=True)
 
 
 def history():

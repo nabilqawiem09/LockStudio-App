@@ -201,5 +201,16 @@ for level, crashes in ((1, 1), (2, 2)):  # One crash is already on record from t
     check(f"lock screen appears in safe mode level {level}", shown(15))
     check(f"PIN unlocks the phone in safe mode level {level}", unlock())
 
+# After several crashes Android lets a stopped app wait, for minutes or longer. The app's own alarm must bring it back.
+sleep()
+wake()
+check("lock screen appears before the app is stopped again", shown(15))
+time.sleep(3)
+before = connection()
+kill()
+check("the app starts again soon after crashes and a stop", wait(lambda: connection() != before, 25))
+check("lock screen returns after crashes and a stop", shown(15))
+unlock()
+
 print("\nHistory after the restore:\n" + history())
 sys.exit(f"{len(failures)} failed: " + "; ".join(failures) if failures else 0)

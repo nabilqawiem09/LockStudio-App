@@ -62,6 +62,8 @@ internal object LockGuard {
     private const val FILE = "lock_guard" // Not part of a backup: it describes this phone.
     private const val LOOK_MS = 7000L
     private const val AGAIN_MS = 6500L
+    private const val WATCH_AWAKE_MS = 9000L // Android keeps an alarm under 10 seconds on time.
+    private const val WATCH_ASLEEP_MS = 60_000L
     private val handler = Handler(Looper.getMainLooper())
     private var app: Context? = null
     private var expected = false
@@ -119,7 +121,15 @@ internal object LockGuard {
     private fun setExpected(value: Boolean) {
         if (expected == value) return
         expected = value
-        app?.let { prefs(it).edit().putBoolean("expected", value).apply() }
+        val c = app ?: return
+        prefs(c).edit().putBoolean("expected", value).apply()
+        if (value) watch(c) else runCatching { BootRecovery.stopWatch(c) }
+    }
+
+    /** Keeps an alarm waiting that starts the app again if Android ends it while the lock screen is needed. */
+    fun watch(c: Context) {
+        if (!expected || !on(c) || !locked(c) && awake(c)) return
+        runCatching { BootRecovery.watch(c, if (awake(c)) WATCH_AWAKE_MS else WATCH_ASLEEP_MS) }
     }
 
     fun shown() {
@@ -146,6 +156,7 @@ internal object LockGuard {
         retried = false
         if (!on(c)) return
         expect()
+        watch(c)
         // Nothing would open the lock screen at the next wake, so the repair starts now.
         if (!LockscreenAccessibilityService.recoveryConnected) AccessGuard.look(c)
     }
@@ -153,6 +164,7 @@ internal object LockGuard {
     private fun screenOn(c: Context) {
         awakeAt = SystemClock.elapsedRealtime()
         if (!on(c) || !expected) return
+        watch(c)
         if (!LockscreenAccessibilityService.recoveryConnected) AccessGuard.look(c)
         schedule(c, LOOK_MS)
     }
