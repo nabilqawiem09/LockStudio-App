@@ -217,7 +217,7 @@ def waits_for_emulator(record):
     """
     True only when the stacks prove that the emulator's graphics driver caused the freeze: the main thread waits
     for the drawing thread, and that one waits for the computer's graphics card through the emulator's own pipe
-    (qemu_pipe). Phones do not have that driver. Without this proof a freeze counts as the app's.
+    (qemu_pipe, reading or writing). Phones do not have that driver. Without this proof a freeze counts as the app's.
     """
     def thread(name):
         found = re.search(rf'^"{name}".*?(?=\n\s*\n|\Z)', record.replace("\r", ""), re.M | re.S)
@@ -225,7 +225,7 @@ def waits_for_emulator(record):
     main, drawing = thread("main"), thread("RenderThread")
     first = next((line.strip() for line in main.splitlines() if line.strip().startswith("at ")), "")
     steps = [line for line in drawing.splitlines() if "native: #" in line]
-    return first.startswith("at android.graphics.HardwareRenderer.n") and any("(qemu_pipe_read" in line for line in steps[:3])
+    return first.startswith("at android.graphics.HardwareRenderer.n") and any(re.search(r"\(qemu_pipe_(read|write)\b", line) for line in steps[:3])
 
 
 def dropbox(tag):
