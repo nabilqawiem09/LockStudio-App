@@ -116,50 +116,60 @@ adb("emu", "gsm", "cancel", "5551234")
 check("lock screen returns after a call", shown(15))
 unlock()
 
-# Answered calls. Android does not report a quiet call to apps until it is answered.
-def answered_call(loud):
-    sh(f"cmd media_session volume --stream 2 --set {5 if loud else 0}")
+# Answered calls. Android may not report a silent call to apps until it is answered.
+def audio_mode():
+    return (re.findall(r"Actual mode\s*=\s*(\S+)", sh("dumpsys audio")) or ["unknown"])[0]
+
+
+def call_screen():
+    return "incallui" in front().lower()
+
+
+def answered_call(ringer, asleep):
+    """A call that comes with the display off always opens the call screen; otherwise it may only be a banner."""
+    sh(f"cmd audio set-ringer-mode {ringer}")
     sleep()
-    wake()
-    shown()
+    if not asleep:
+        wake()
+        shown()
     adb("emu", "gsm", "call", "5551234")
     time.sleep(6)
     ringing = audio_mode()
     sh("input keyevent KEYCODE_CALL")
     time.sleep(4)
-    print(f"      {'loud' if loud else 'quiet'} call: {ringing} while ringing, {audio_mode()} after answering, front: {front()}", flush=True)
+    print(f"      {ringer} call, ringer {sh('settings get global mode_ringer')}: {ringing} while ringing, "
+          f"{audio_mode()} after answering, front: {front()}", flush=True)
 
 
-def audio_mode():
-    text = sh("dumpsys audio")
-    found = re.search(r"mode \(external\)\s*[=:]\s*(\S+)", text, re.I) or re.search(r"\bMODE_(?:NORMAL|RINGTONE|IN_CALL|IN_COMMUNICATION)\b", text)
-    return found.group(found.lastindex or 0) if found else "unknown"
-
-
-for loud in (True, False):
-    kind = "loud" if loud else "quiet"
-    answered_call(loud)
+def end_call():
     adb("emu", "gsm", "cancel", "5551234")
-    check(f"lock screen returns after an answered {kind} call", shown(12))
-    time.sleep(4)
-    check(f"lock screen stays after an answered {kind} call", LOCK in front())
+
+
+for ringer in ("NORMAL", "VIBRATE", "SILENT"):
+    kind = f"{ringer.lower()} call"
+    for asleep in (False, True):
+        when = "asleep" if asleep else "awake"
+        answered_call(ringer, asleep)
+        if asleep:
+            check(f"{kind}, {when}: LockStudio does not cover the call screen", call_screen() and stays(call_screen, 5))
+        end_call()
+        check(f"{kind}, {when}: lock screen returns after it was answered", shown(12))
+        check(f"{kind}, {when}: lock screen stays", stays(lambda: LOCK in front(), 4))
+        unlock()
+        home()
+    answered_call(ringer, True)
+    home()
+    check(f"{kind}: lock screen shows when the call screen is left", shown(12))
+    end_call()
+    check(f"{kind}: lock screen is still up when that call ends", stays(lambda: LOCK in front(), 6))
     unlock()
     home()
-    answered_call(loud)
-    home()
-    check(f"lock screen shows when the screen of a {kind} call is left", shown(12))
-    adb("emu", "gsm", "cancel", "5551234")
-    time.sleep(6)
-    check(f"lock screen is up after that {kind} call ends", LOCK in front())
-    unlock()
-    home()
-answered_call(True)
-check("lock screen does not cover the call screen", stays(lambda: LOCK not in front(), 6))
+answered_call("NORMAL", True)
 sleep()
 wake()
-time.sleep(5)
-print(f"      after locking during a call, front: {front()}", flush=True)
-adb("emu", "gsm", "cancel", "5551234")
+time.sleep(6)
+check("locking during a call shows LockStudio or the call screen", call_screen() or LOCK in front())
+end_call()
 check("lock screen returns after a call that was locked", shown(12))
 unlock()
 

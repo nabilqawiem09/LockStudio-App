@@ -774,7 +774,7 @@ class NativeLockActivity : Activity() {
             closeWithoutUnlock()
             return
         }
-        closeWithoutUnlock()
+        closeWithoutUnlock("for a call")
     }
 
     // The reason goes into the problem report, except for the ordinary end when the screen goes off.
