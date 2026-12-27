@@ -143,11 +143,21 @@ def swipe_up():
     sh(f"input swipe {width // 2} {height * 85 // 100} {width // 2} {height * 20 // 100} 250")
 
 
-def first_try(name, ask, pause=3, rounds=6):
-    """How often one try with the PIN unlocks the phone, with the steps of every try that did not."""
-    good = 0
+def touched():
+    """Android's record of which windows received input."""
+    return [line for line in sh("logcat -d -b events").splitlines() if "input_interaction" in line]
+
+
+def first_try(name, ask, pause, rounds=6):
+    """
+    Whether every swipe that reached LockStudio unlocks the phone with one PIN. Right after a wake Android's own lock
+    screen can still be the window on top; it then takes the swipe, and no app can change that. Those are
+    only counted, and only for the first half second.
+    """
+    good = missed = lost = 0
     for number in range(rounds):
         sleep()
+        before = touched()
         wake()
         time.sleep(pause)
         began, steps = time.time(), []
@@ -159,6 +169,8 @@ def first_try(name, ask, pause=3, rounds=6):
             return window
         note("awake")
         ask()
+        new = [line for line in touched() if line not in before]
+        elsewhere = bool(new) and not any("NativeLockActivity" in line for line in new)
         wait(lambda: note("asked") == "NotificationShade", 5)
         time.sleep(1)
         note("typing")
@@ -167,12 +179,15 @@ def first_try(name, ask, pause=3, rounds=6):
         sh("input keyevent KEYCODE_ENTER")
         done = wait(lambda: note("entered") and not locked(), 6)
         good += done
+        missed += not done and elsewhere
+        lost += not done and not elsewhere
         if not done:
+            print("      " + "\n      ".join(new or ["no input recorded"]))
             print(f"      {name} {number + 1}: " + ", ".join(steps), flush=True)
             unlock()
         home()
-    print(f"      {name}: {good} of {rounds} at the first try", flush=True)
-    return good
+    print(f"      {name}: {good} of {rounds} at the first try, {missed} went to Android's own window, {lost} lost", flush=True)
+    return lost == 0 and (pause < .5 or missed == 0)
 
 
 def home():

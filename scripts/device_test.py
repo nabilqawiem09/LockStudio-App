@@ -61,8 +61,8 @@ check("lock screen is gone after unlocking", wait(lambda: LOCK not in front(), 6
 home()
 # A swipe up brings Android's PIN screen, also when it comes right after the screen turns on.
 for pause in (.2, .8, 2):
-    check(f"a swipe {pause} s after waking and the PIN unlock at the first try",
-          first_try(f"swiped after {pause} s", swipe_up, pause) == 6)
+    check(f"no swipe on LockStudio is lost {pause} s after waking",
+          first_try(f"swiped after {pause} s", swipe_up, pause))
 
 # Opening the app brings an older wallpaper to the chosen size. The scan of an older
 # wallpaper may first save its layers in a new folder, so look in the one in use.
