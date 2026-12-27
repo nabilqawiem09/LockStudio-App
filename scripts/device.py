@@ -126,6 +126,11 @@ def unlock():
         if wait(lambda: not locked(), 6):
             time.sleep(1)
             return True
+        # What the phone shows now tells a slow phone, a refused PIN and a lock screen in the way apart.
+        print("      PIN did not unlock yet, focus: " + (re.findall(r"mCurrentFocus=(.*)", sh("dumpsys window")) or ["none"])[-1])
+        sh("uiautomator dump /sdcard/screen.xml")
+        words = re.findall(r' (?:text|content-desc)="([^"]+)"', sh("cat /sdcard/screen.xml"))
+        print("      on the screen: " + " | ".join(words[:25]), flush=True)
         wake()
     return False
 
