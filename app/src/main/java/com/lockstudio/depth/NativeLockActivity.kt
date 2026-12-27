@@ -56,6 +56,9 @@ internal object NativeLockSession {
         return token
     }
 
+    /** The service has just prepared this session for the current sleep. */
+    fun justArmed() = !consumed && SystemClock.elapsedRealtimeNanos() - token < 2_000_000_000L
+
     fun valid(id: Long): Boolean = id != 0L && id == token && !consumed
 
     fun hasActivity(): Boolean = active?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
@@ -159,6 +162,7 @@ class NativeLockActivity : Activity() {
     private var registered = false
     // [BARU] A call Activity may appear just before the audio mode changes.
     private var resumed = false
+    private var awake = false // The display has been on since this screen was opened.
     private var displacedAfterCall = false // [BARU]
     private var covered = false // [BARU]
     internal fun isCovered() = !resumed && !finished && !requesting
@@ -187,8 +191,10 @@ class NativeLockActivity : Activity() {
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_SCREEN_OFF -> closeWithoutUnlock()
-                Intent.ACTION_SCREEN_ON -> { (drawing as? MultiStyleDepthClockView)?.restartWakeMotion();beginTick() } // [BARU] Actual wake broadcast.
+                // The service opens this screen as soon as the display goes off, and the news of that same
+                // moment can still arrive here afterwards. It must not close what was opened for the next wake.
+                Intent.ACTION_SCREEN_OFF -> if (awake && !NativeLockSession.justArmed()) closeWithoutUnlock("screen off")
+                Intent.ACTION_SCREEN_ON -> { awake = true; (drawing as? MultiStyleDepthClockView)?.restartWakeMotion();beginTick() } // [BARU] Actual wake broadcast.
                 Intent.ACTION_USER_PRESENT -> checkSystemState()
             }
         }
@@ -221,6 +227,7 @@ class NativeLockActivity : Activity() {
             return
         }
 
+        awake = power.isInteractive
         setShowWhenLocked(true)
         setTurnScreenOn(false)
         // [BARU] Android 16 and later need the decor view before the bars can be styled,
