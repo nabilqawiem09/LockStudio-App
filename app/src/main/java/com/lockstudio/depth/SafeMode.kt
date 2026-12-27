@@ -103,7 +103,13 @@ internal object SafeMode {
         if (newest > seen) prefs(c).edit().putLong("exits_seen", newest).commit()
         if (seen < 0L) return
         exits.filter { it.timestamp > seen && (it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || it.reason == ApplicationExitInfo.REASON_ANR) }
-            .sortedBy { it.timestamp }.forEach { crashed(c, it.timestamp) }
+            .sortedBy { it.timestamp }.forEach { exit ->
+                crashed(c, exit.timestamp)
+                // Where a freeze happened, for the problem report.
+                if (exit.reason == ApplicationExitInfo.REASON_ANR) runCatching {
+                    exit.traceInputStream?.bufferedReader()?.useLines { DiaryFormat.freeze(it) }
+                }.getOrNull()?.forEach { LockDiary.note(it) }
+            }
     }
 
     fun leave(c: Context) {

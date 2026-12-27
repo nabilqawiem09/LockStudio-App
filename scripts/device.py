@@ -155,11 +155,14 @@ def bank_app():
 
 
 def freezes():
-    """Why Android called the app frozen, with what its main thread was doing."""
+    """Why Android called the app frozen, and what its threads were doing."""
     events = [line for line in sh("logcat -d -b events").splitlines() if "am_anr" in line and APP in line]
-    trace = sh("dumpsys dropbox --print data_app_anr") if events else ""
-    main = re.search(r'"main" prio=.*?(?=\n\s*\n)', trace, re.S)
-    return events, main.group(0) if main else trace[:3000]
+    if not events:
+        return [], ""
+    records = sh("dumpsys dropbox --print data_app_anr").split("========================================")
+    ours = next((record for record in records if f"Process: {APP}" in record), "")
+    threads = [re.sub(r"\n +(\||native:).*", "", thread) for thread in re.split(r"\n\s*\n", ours)]
+    return events, "\n".join(thread for thread in threads if '"main"' in thread or "com.lockstudio" in thread or "RenderThread" in thread)
 
 
 def connection():

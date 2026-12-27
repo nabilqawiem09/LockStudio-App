@@ -67,6 +67,24 @@ class StabilityPolicyTest {
         assertTrue(lines.any { it.contains("caused by java.lang.RuntimeException") })
         assertFalse(lines.any { it.contains("private words") })
     }
+    @Test fun aFreezeKeepsTheMainThreadAndOurOwn() {
+        val trace = """
+            |----- pid 1 -----
+            |"Signal Catcher" daemon prio=10 tid=6 Runnable
+            |  at other.Code.run(Code.java:1)
+            |
+            |"main" prio=5 tid=1 Blocked
+            |  | group="main"
+            |  at com.lockstudio.depth.Draw.now(Draw.kt:5)
+            |  - waiting to lock <0x1> held by thread 9
+            |
+            |"Thread-2" prio=5 tid=9 Native
+            |  at com.lockstudio.depth.Load.now(Load.kt:7)
+            |""".trimMargin()
+        assertEquals(listOf("FROZEN", "\"main\"", "  at com.lockstudio.depth.Draw.now(Draw.kt:5)",
+            "  - waiting to lock <0x1> held by thread 9", "\"Thread-2\"", "  at com.lockstudio.depth.Load.now(Load.kt:7)"),
+            DiaryFormat.freeze(trace.lineSequence()))
+    }
     @Test fun diaryStaysSmall() {
         assertEquals(300, DiaryFormat.trim(List(401) { "$it" }).size)
         assertEquals("400", DiaryFormat.trim(List(401) { "$it" }).last())

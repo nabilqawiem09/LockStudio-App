@@ -112,7 +112,7 @@ for number in range(1, cycles + 1):
     sh("input keyevent KEYCODE_SLEEP")
     time.sleep(chance.uniform(.4, 2.0))
     since_kill += 1
-    killed = since_kill > 14 and chance.random() < .2
+    killed = since_kill > 8 and chance.random() < .3
     in_sleep = chance.random() < .5
     before = connection() if killed else 0
     if killed and in_sleep:
@@ -176,7 +176,7 @@ check("every lock screen appeared", not any("appears in cycle" in name for name 
 check("no crash", "CRASH" not in text)
 frozen, trace = freezes()
 if frozen:
-    print("      " + "\n      ".join(frozen + trace.splitlines()[:60]))
+    print("      " + "\n      ".join(frozen + trace.splitlines()[:120]))
 check("no freeze", not frozen)
 check(f"no lock screen needed more than {SLOW:.0f} s", late == 0)
 check("nothing failed to draw", "could not draw" not in text)

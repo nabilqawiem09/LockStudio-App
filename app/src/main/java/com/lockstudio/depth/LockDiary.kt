@@ -33,6 +33,19 @@ internal object DiaryFormat {
 
     fun trim(lines: List<String>): List<String> = if (lines.size <= MAX_LINES) lines else lines.takeLast(MAX_LINES * 3 / 4)
 
+    // Android's record of a freeze lists every thread. The main one, and the one it waits for, say why.
+    fun freeze(trace: Sequence<String>): List<String> {
+        val threads = mutableListOf<MutableList<String>>()
+        for (line in trace) {
+            if (line.startsWith("\"")) threads.add(mutableListOf(line.substringBefore(" prio=")))
+            else if (line.isBlank()) { if (threads.lastOrNull()?.isNotEmpty() == true) threads.add(mutableListOf()) }
+            else line.trim().let { if (it.startsWith("at ") || it.startsWith("- ")) threads.lastOrNull()?.add("  $it") }
+        }
+        val main = threads.firstOrNull { it.firstOrNull() == "\"main\"" } ?: return emptyList()
+        val others = threads.filter { it !== main && it.any { line -> "com.lockstudio" in line } }
+        return listOf("FROZEN") + main.take(24) + others.take(3).flatMap { it.take(12) }
+    }
+
     // Exception messages can quote user content, so only types and code positions are kept.
     fun crash(error: Throwable): List<String> {
         val out = mutableListOf<String>()
