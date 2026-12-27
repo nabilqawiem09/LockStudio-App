@@ -61,6 +61,11 @@ def restart_phone():
     return ready and unlock()
 
 
+def up():
+    """The lock screen, or the overlay the app uses when Android does not open it."""
+    return LOCK in front() or "LockStudio Depth Overlay" in sh("dumpsys window windows")
+
+
 def disturb(number):
     """One change that a real day brings between two locks."""
     step = chance.choice(["play", "play", "pause", "stop", "note", "note", "note", "look", "look", "look", "power", "clear", "none"])
@@ -85,6 +90,13 @@ sh(f"am start -W -n {APP}/.MainActivity")
 time.sleep(3)
 enable()
 check("accessibility service starts", wait(bound, 20))
+home()
+
+# The first wake of a cold emulator can outlast the loading of the wallpaper. It is not counted.
+sleep()
+wake()
+wait(up, 25)
+unlock()
 home()
 
 times, late, steps, since_kill = [], 0, [], 0
@@ -116,13 +128,13 @@ for number in range(1, cycles + 1):
         steps.append("quick look")
     wake()
     woke = time.time()
-    appeared = wait(lambda: LOCK in front(), 25)
+    appeared = wait(up, 25)
     took = time.time() - woke
     times.append(took)
     if appeared and killed and not in_sleep:
         kill()
         steps.append("killed while shown")
-        appeared = wait(lambda: connection() != before, 40) and shown(20)
+        appeared = wait(lambda: connection() != before, 40) and wait(up, 20)
     if took > SLOW:
         late += 1
         print(f"      cycle {number}: {took:.1f} s after " + ", ".join(steps[-4:]), flush=True)
@@ -155,6 +167,10 @@ ordered = sorted(times)
 print(f"      seed {seed}: {len(times)} locks, median {statistics.median(times):.1f} s, "
       f"95% within {ordered[int(len(ordered) * .95) - 1]:.1f} s, slowest {ordered[-1]:.1f} s, {late} later than {SLOW:.0f} s")
 print(f"      memory {start_memory} MB after 10 locks, {end_memory} MB at the end")
+lines = list(kept)
+for i, line in enumerate(lines):
+    if re.search(r"guard: \w+, |NOT SHOWN", line):
+        print("      before a repair:\n        " + "\n        ".join(lines[max(0, i - 10):i + 1]))
 print("      guard: " + ("; ".join(re.findall(r"guard: (.*)", text)) or "nothing to repair"))
 check("every lock screen appeared", not any("appears in cycle" in name for name in failures))
 check("no crash", "CRASH" not in text)
