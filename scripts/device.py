@@ -161,8 +161,11 @@ def freezes():
         return [], ""
     records = sh("dumpsys dropbox --print data_app_anr").split("========================================")
     ours = next((record for record in records if f"Process: {APP}" in record), "")
-    threads = [re.sub(r"\n +(\||native:).*", "", thread) for thread in re.split(r"\n\s*\n", ours)]
-    return events, "\n".join(thread for thread in threads if '"main"' in thread or "com.lockstudio" in thread or "RenderThread" in thread)
+    # The drawing threads run no Java, so only their native steps tell what they wait for.
+    drawing = re.compile(r'^"?(RenderThread|hwuiTask|GPU|\S*[Vv]ulkan)', re.M)
+    threads = [re.sub(r"\n +\|.*", "", thread) if drawing.search(thread) else re.sub(r"\n +(\||native:).*", "", thread)
+               for thread in re.split(r"\n\s*\n", ours[ours.find("DALVIK THREADS"):])]
+    return events, "\n".join(thread for thread in threads if '"main"' in thread or "at com.lockstudio" in thread or drawing.search(thread))
 
 
 def connection():

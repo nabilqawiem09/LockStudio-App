@@ -200,7 +200,9 @@ class LockscreenAccessibilityService : AccessibilityService() {
             // session is prepared then, so that it is ready for the next wake.
             if (!awake && (!NativeLockSession.waitingForCallEnd || !keyguard.isKeyguardLocked)) return
             if (!keyguard.isKeyguardLocked) {
-                if (!keyguard.isDeviceLocked) {
+                // Android locks a moment after the display goes off, so a quick wake can come first. Taking
+                // that for an unlock would end the session that is about to be needed.
+                if (!keyguard.isDeviceLocked && LockGuard.awakeForMs() >= LockGuardPolicy.QUICK_MS) {
                     NativeLockSession.userPresent()
                     return
                 }
