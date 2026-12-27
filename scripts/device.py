@@ -143,13 +143,13 @@ def swipe_up():
     sh(f"input swipe {width // 2} {height * 85 // 100} {width // 2} {height * 20 // 100} 250")
 
 
-def first_try(name, ask, rounds=6):
+def first_try(name, ask, pause=3, rounds=6):
     """How often one try with the PIN unlocks the phone, with the steps of every try that did not."""
     good = 0
     for number in range(rounds):
         sleep()
         wake()
-        time.sleep(3)
+        time.sleep(pause)
         began, steps = time.time(), []
 
         def note(what):
