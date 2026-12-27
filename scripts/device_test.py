@@ -116,6 +116,53 @@ adb("emu", "gsm", "cancel", "5551234")
 check("lock screen returns after a call", shown(15))
 unlock()
 
+# Answered calls. Android does not report a quiet call to apps until it is answered.
+def answered_call(loud):
+    sh(f"cmd media_session volume --stream 2 --set {5 if loud else 0}")
+    sleep()
+    wake()
+    shown()
+    adb("emu", "gsm", "call", "5551234")
+    time.sleep(6)
+    ringing = audio_mode()
+    sh("input keyevent KEYCODE_CALL")
+    time.sleep(4)
+    print(f"      {'loud' if loud else 'quiet'} call: {ringing} while ringing, {audio_mode()} after answering, front: {front()}", flush=True)
+
+
+def audio_mode():
+    text = sh("dumpsys audio")
+    found = re.search(r"mode \(external\)\s*[=:]\s*(\S+)", text, re.I) or re.search(r"\bMODE_(?:NORMAL|RINGTONE|IN_CALL|IN_COMMUNICATION)\b", text)
+    return found.group(found.lastindex or 0) if found else "unknown"
+
+
+for loud in (True, False):
+    kind = "loud" if loud else "quiet"
+    answered_call(loud)
+    adb("emu", "gsm", "cancel", "5551234")
+    check(f"lock screen returns after an answered {kind} call", shown(12))
+    time.sleep(4)
+    check(f"lock screen stays after an answered {kind} call", LOCK in front())
+    unlock()
+    home()
+    answered_call(loud)
+    home()
+    check(f"lock screen shows when the screen of a {kind} call is left", shown(12))
+    adb("emu", "gsm", "cancel", "5551234")
+    time.sleep(6)
+    check(f"lock screen is up after that {kind} call ends", LOCK in front())
+    unlock()
+    home()
+answered_call(True)
+check("lock screen does not cover the call screen", stays(lambda: LOCK not in front(), 6))
+sleep()
+wake()
+time.sleep(5)
+print(f"      after locking during a call, front: {front()}", flush=True)
+adb("emu", "gsm", "cancel", "5551234")
+check("lock screen returns after a call that was locked", shown(12))
+unlock()
+
 # The app ends while its lock screen is up. It must return without another wake.
 sleep()
 wake()
