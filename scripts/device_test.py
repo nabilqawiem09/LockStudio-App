@@ -47,11 +47,6 @@ prepare(png(360, 800, (20, 60, 90, 255)), png(360, 800, (0, 0, 0, 0)), bank)
 sh(f"am start -W -n {APP}/.MainActivity")
 time.sleep(3)
 home()
-first_try("stock lock screen, asked by command", lambda: sh("wm dismiss-keyguard"))
-first_try("stock lock screen, swiped", swipe_up)
-for pause in (.2, .8, 1.6):
-    first_try(f"stock lock screen, asked after {pause} s", lambda: sh("wm dismiss-keyguard"), pause)
-    first_try(f"stock lock screen, swiped after {pause} s", swipe_up, pause)
 enable()
 check("accessibility service starts", wait(bound, 20))
 home()
@@ -64,12 +59,10 @@ check("lock screen appears after waking", shown() or wait(fallback, 4))
 check("PIN unlocks the phone", unlock())
 check("lock screen is gone after unlocking", wait(lambda: LOCK not in front(), 6))
 home()
-first_try("LockStudio, asked by command", lambda: sh("wm dismiss-keyguard"))
-first_try("LockStudio, swiped", swipe_up)
-for pause in (.2, .8, 1.6):
-    first_try(f"LockStudio, asked after {pause} s", lambda: sh("wm dismiss-keyguard"), pause)
-    first_try(f"LockStudio, swiped after {pause} s", swipe_up, pause)
-print("\n".join(history().splitlines()[-60:]), flush=True)
+# A swipe up brings Android's PIN screen, also when it comes right after the screen turns on.
+for pause in (.2, .8, 2):
+    check(f"a swipe {pause} s after waking and the PIN unlock at the first try",
+          first_try(f"swiped after {pause} s", swipe_up, pause) == 6)
 
 # Opening the app brings an older wallpaper to the chosen size. The scan of an older
 # wallpaper may first save its layers in a new folder, so look in the one in use.

@@ -559,10 +559,23 @@ class NativeLockActivity : Activity() {
         replyDialog?.show()
     }
 
+    private var early: (() -> Unit)? = null
+    private var earlyAt = 0L
     private fun requestUnlock(cameraAfterUnlock: Boolean = false, notificationsAfterUnlock: Boolean = false,
                               notificationKey: String? = null, openNotification: Boolean = false,
                               replyNotification: Boolean = false, replyText: String? = null, replyPost: Long? = null, editorAfterUnlock: Boolean = false,openPost:Long?=null,shortcutAfterUnlock:String?=null) {
-        if (requesting || finished || !power.isInteractive || !hasWindowFocus()) return
+        if (requesting || finished || !power.isInteractive) return
+        if (!hasWindowFocus()) {
+            // Right after a wake the user can be quicker than Android, which gives this window the focus a
+            // moment later. The request waits for that instead of being lost.
+            LockDiary.note("unlock asked before the lock screen was ready")
+            earlyAt = android.os.SystemClock.elapsedRealtime()
+            early = {
+                requestUnlock(cameraAfterUnlock, notificationsAfterUnlock, notificationKey, openNotification,
+                    replyNotification, replyText, replyPost, editorAfterUnlock, openPost, shortcutAfterUnlock)
+            }
+            return
+        }
         if (!enabled() || !NativeLockSession.valid(sessionId)) {
             closeWithoutUnlock()
             return
@@ -726,6 +739,10 @@ class NativeLockActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && !finished) beginTick()
+        if (hasFocus) early?.let {
+            early = null
+            if (android.os.SystemClock.elapsedRealtime() - earlyAt < 2000L) handler.post(it)
+        }
     }
 
     override fun onStop() {
