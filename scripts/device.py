@@ -138,6 +138,43 @@ def unlock():
     return False
 
 
+def swipe_up():
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+    sh(f"input swipe {width // 2} {height * 85 // 100} {width // 2} {height * 20 // 100} 250")
+
+
+def first_try(name, ask, rounds=6):
+    """How often one try with the PIN unlocks the phone, with the steps of every try that did not."""
+    good = 0
+    for number in range(rounds):
+        sleep()
+        wake()
+        time.sleep(3)
+        began, steps = time.time(), []
+
+        def note(what):
+            window = focus()
+            window = next((short for short in ("NativeLockActivity", "NotificationShade", "Launcher") if short in window), window[-60:])
+            steps.append(f"{time.time() - began:.1f} {what}: {window}")
+            return window
+        note("awake")
+        ask()
+        wait(lambda: note("asked") == "NotificationShade", 5)
+        time.sleep(1)
+        note("typing")
+        sh(f"input text {PIN}")
+        note("typed")
+        sh("input keyevent KEYCODE_ENTER")
+        done = wait(lambda: note("entered") and not locked(), 6)
+        good += done
+        if not done:
+            print(f"      {name} {number + 1}: " + ", ".join(steps), flush=True)
+            unlock()
+        home()
+    print(f"      {name}: {good} of {rounds} at the first try", flush=True)
+    return good
+
+
 def home():
     sh("input keyevent KEYCODE_HOME")
     time.sleep(1.5)
