@@ -105,6 +105,9 @@ internal object SafeMode {
         exits.filter { it.timestamp > seen && (it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE || it.reason == ApplicationExitInfo.REASON_ANR) }
             .sortedBy { it.timestamp }.forEach { exit ->
                 crashed(c, exit.timestamp)
+                // The crash handler never saw this one, so nothing else would tell of it.
+                if (exit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE)
+                    LockDiary.note("CRASH in native code, signal ${exit.status} ${exit.description.orEmpty()}".trim())
                 // Where a freeze happened, for the problem report.
                 if (exit.reason == ApplicationExitInfo.REASON_ANR) runCatching {
                     exit.traceInputStream?.bufferedReader()?.useLines { DiaryFormat.freeze(it) }

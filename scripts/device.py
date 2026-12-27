@@ -228,13 +228,20 @@ def waits_for_emulator(record):
     return first.startswith("at android.graphics.HardwareRenderer.n") and any("(qemu_pipe_read" in line for line in steps[:3])
 
 
+def dropbox(tag):
+    """Android's own reports about the app. Unlike the log they outlive a restart."""
+    records = sh(f"dumpsys dropbox --print {tag}").split("========================================")
+    return [record for record in records if f"Process: {APP}\n" in record.replace("\r", "")]
+
+
 def freezes():
     """Android's reports that the app froze, what its threads were doing, and how many were the emulator's fault."""
     events = [line for line in sh("logcat -d -b events").splitlines() if "am_anr" in line and APP in line]
+    ours = dropbox("data_app_anr")
+    # A freeze is counted when either source knows of it.
+    events = (events + ["reported by Android's dropbox"] * len(ours))[:max(len(events), len(ours))]
     if not events:
         return [], "", 0
-    records = sh("dumpsys dropbox --print data_app_anr").split("========================================")
-    ours = [record for record in records if f"Process: {APP}\n" in record.replace("\r", "")]
     emulator = sum(map(waits_for_emulator, ours))
     # Show the app's own freeze first when there is one.
     ours = min(ours, key=waits_for_emulator, default="")
@@ -243,6 +250,12 @@ def freezes():
     threads = [re.sub(r"\n +\|.*", "", thread) if drawing.search(thread) else re.sub(r"\n +(\||native:).*", "", thread)
                for thread in re.split(r"\n\s*\n", ours[ours.find("DALVIK THREADS"):])]
     return events, "\n".join(thread for thread in threads if '"main"' in thread or "at com.lockstudio" in thread or drawing.search(thread)), emulator
+
+
+def exits():
+    """Why each process of the app ended, as Android remembers it, newest first."""
+    text = sh(f"dumpsys activity exit-info {APP}")
+    return [f"{when}  {why}" for when, why in re.findall(r"timestamp=(\S+ \S+).*?(reason=.*?)(?:\n|$)", text, re.S)]
 
 
 def connection():

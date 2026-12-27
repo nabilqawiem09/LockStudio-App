@@ -173,7 +173,16 @@ for i, line in enumerate(lines):
         print("      before a repair:\n        " + "\n        ".join(lines[max(0, i - 10):i + 1]))
 print("      guard: " + ("; ".join(re.findall(r"guard: (.*)", text)) or "nothing to repair"))
 check("every lock screen appeared", not any("appears in cycle" in name for name in failures))
-check("no crash", "CRASH" not in text)
+told = [line for line in lines if re.search("safe mode|CRASH|FROZEN", line)]
+print("      crashes, freezes and safe mode in the history: " + ("\n        ".join([""] + told) if told else "none"))
+native = dropbox("data_app_native_crash")
+for record in native:
+    print("      " + "\n      ".join(record.strip().splitlines()[:60]))
+crashed = [line for line in exits() if "CRASH" in line]
+print("      ends of the app:\n        " + "\n        ".join(exits()[:16]))
+if crashed or native:
+    print("      " + "\n      ".join(sh("logcat -d -b crash").splitlines()[-90:]))
+check("no crash", "CRASH" not in text and not native and not crashed)
 frozen, trace, emulator = freezes()
 if frozen:
     print("      " + "\n      ".join(frozen + trace.splitlines()[:120]))
