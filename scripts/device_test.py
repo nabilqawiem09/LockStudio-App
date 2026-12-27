@@ -126,19 +126,32 @@ def call_screen():
 
 
 def answered_call(ringer, asleep):
-    """A call that comes with the display off always opens the call screen; otherwise it may only be a banner."""
-    sh(f"cmd audio set-ringer-mode {ringer}")
-    sleep()
-    if not asleep:
-        wake()
-        shown()
-    adb("emu", "gsm", "call", "5551234")
-    time.sleep(6)
-    ringing = audio_mode()
-    sh("input keyevent KEYCODE_CALL")
-    time.sleep(4)
-    print(f"      {ringer} call, ringer {sh('settings get global mode_ringer')}: {ringing} while ringing, "
-          f"{audio_mode()} after answering, front: {front()}", flush=True)
+    """
+    A call that comes with the display off always opens the call screen; otherwise it may only be a banner.
+    The emulated modem sometimes drops a call before it is answered. Android's audio mode shows that, whatever
+    LockStudio does, and only then is the call made again.
+    """
+    for _ in range(3):
+        sh(f"cmd audio set-ringer-mode {ringer}")
+        sleep()
+        if not asleep:
+            wake()
+            shown()
+        adb("emu", "gsm", "call", "5551234")
+        time.sleep(6)
+        ringing = audio_mode()
+        sh("input keyevent KEYCODE_CALL")
+        time.sleep(4)
+        answered = audio_mode()
+        print(f"      {ringer} call, ringer {sh('settings get global mode_ringer')}: {ringing} while ringing, "
+              f"{answered} after answering, front: {front()}", flush=True)
+        if answered == "MODE_IN_CALL":
+            return
+        end_call()
+        time.sleep(3)
+        unlock()
+        home()
+    check(f"the emulator connects a {ringer.lower()} call", False)
 
 
 def end_call():
