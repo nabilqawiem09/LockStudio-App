@@ -47,7 +47,12 @@ internal object NativeLockSession {
     private var retried = false
     var retryFrom = 0L
         private set
+    /** The user left the screen of an answered call, so LockStudio may show while that call goes on. */
+    var besideCall = false
     private var active: WeakReference<NativeLockActivity>? = null
+
+    /** How long ago this lock began. */
+    fun ageMs() = (SystemClock.elapsedRealtimeNanos() - token) / 1_000_000L
 
     fun arm(): Long {
         clear()
@@ -97,6 +102,7 @@ internal object NativeLockSession {
     fun detachForCall(activity: NativeLockActivity): Boolean {
         if (active?.get() !== activity || consumed) return false
         active = null
+        besideCall = false
         waitingForCallEnd = true
         return true
     }
@@ -119,6 +125,7 @@ internal object NativeLockSession {
     }
 
     fun clear() {
+        besideCall = false
         recoveredAt = 0L
         retried = false
         retryFrom = 0L
@@ -136,6 +143,9 @@ internal object NativeLockSession {
         if (current != null) current.checkSystemState()
         else clear()
     }
+
+    /** A call is going on and LockStudio must keep out of its way. */
+    fun callHasScreen(context: Context) = !besideCall && callActive(context)
 
     // Best-effort call guard, without READ_PHONE_STATE or access to call data.
     fun callActive(context: Context): Boolean = try {
@@ -168,7 +178,7 @@ class NativeLockActivity : Activity() {
     internal fun isCovered() = !resumed && !finished && !requesting
     private val checkStopped = Runnable {
         if (!resumed && !finished && !requesting && power.isInteractive) {
-            if (NativeLockSession.callActive(this)) yieldForCall()
+            if (NativeLockSession.callHasScreen(this)) yieldForCall()
             else if (displacedAfterCall) { NativeLockSession.retryAfterCall(); yieldForCall() }
             // [BARU] An app such as the camera is above the lock screen. Stay stopped
             // beneath it, so that Android returns here when that app closes.
@@ -218,7 +228,7 @@ class NativeLockActivity : Activity() {
             return
         }
         // [BARU] A call can start while the pending Activity launch is arriving.
-        if (NativeLockSession.callActive(this)) {
+        if (NativeLockSession.callHasScreen(this)) {
             yieldForCall()
             return
         }
@@ -530,7 +540,8 @@ class NativeLockActivity : Activity() {
             closeWithoutUnlock("session ended or switched off")
             return
         }
-        if (NativeLockSession.callActive(this)) {
+        // Beneath the call screen there is nothing to give way to, only an unlock to notice.
+        if (!covered && NativeLockSession.callHasScreen(this)) {
             yieldForCall()
             return
         }
@@ -755,8 +766,10 @@ class NativeLockActivity : Activity() {
     // Never revive a session after a user-initiated authentication request.
     internal fun yieldForCall() {
         if (finished) return
-        // [BARU] After a call taken above another app, that app keeps the screen.
-        if (requesting || covered || !enabled() || !keyguard.isKeyguardLocked ||
+        // A silent call is only noticed once it is answered, when its screen is already above this one.
+        // Closing now would leave Android's own lock screen after the call. Stay beneath, as for any app.
+        if (covered && !requesting && enabled() && NativeLockSession.valid(sessionId)) return
+        if (requesting || !enabled() || !keyguard.isKeyguardLocked ||
             !NativeLockSession.detachForCall(this)) {
             closeWithoutUnlock()
             return
@@ -806,7 +819,7 @@ class NativeLockActivity : Activity() {
         displacedAfterCall = NativeLockSession.displacedAfterCall()
         handler.removeCallbacks(checkStopped)
         if (!requesting && power.isInteractive && !finished) {
-            if (NativeLockSession.callActive(this)) yieldForCall()
+            if (NativeLockSession.callHasScreen(this)) yieldForCall()
             else handler.postDelayed(checkStopped, 750L)
         }
     }

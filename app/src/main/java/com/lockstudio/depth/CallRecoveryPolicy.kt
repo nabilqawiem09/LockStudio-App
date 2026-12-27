@@ -14,6 +14,8 @@ internal object CallRecoveryPolicy {
     fun active(mode: Int): Boolean = mode == AudioManager.MODE_RINGTONE ||
         mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
 
+    fun answered(mode: Int): Boolean = active(mode) && mode != AudioManager.MODE_RINGTONE
+
     // callNotice: whether a call notification is showing, or null without notification access.
     // Internet calls can fall silent between ringing and connecting, or while changing
     // audio route, so they need proof that the call is gone before the short wait applies.

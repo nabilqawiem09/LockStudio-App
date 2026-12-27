@@ -77,7 +77,7 @@ internal object LockGuard {
     private fun awake(c: Context) = c.getSystemService(PowerManager::class.java).isInteractive
     private fun locked(c: Context) = c.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
-    private fun yielded(c: Context) = NativeLockSession.callActive(c) || NativeLockSession.waitingForCallEnd ||
+    private fun yielded(c: Context) = NativeLockSession.callHasScreen(c) || NativeLockSession.waitingForCallEnd ||
         LockscreenAccessibilityService.appAbove()
     fun awakeForMs() = SystemClock.elapsedRealtime() - awakeAt
 
