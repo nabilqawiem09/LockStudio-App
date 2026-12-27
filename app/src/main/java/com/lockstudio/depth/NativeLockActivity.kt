@@ -178,6 +178,7 @@ class NativeLockActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             checkSystemState()
+            checkPrompt()
             if (!finished && power.isInteractive) {
                 // [BARU] Check actual unlock sooner during authentication without
                 // redrawing the covered decorative UI at every state poll.
@@ -494,7 +495,12 @@ class NativeLockActivity : Activity() {
                         } else reset()
                         true
                     }
-                    MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
+                    MotionEvent.ACTION_CANCEL -> {
+                        if (dragging) LockDiary.note("a swipe was cut off by Android")
+                        reset()
+                        true
+                    }
+                    MotionEvent.ACTION_POINTER_DOWN,
                     MotionEvent.ACTION_POINTER_UP -> { reset(); true }
                     else -> true
                 }
@@ -602,28 +608,41 @@ class NativeLockActivity : Activity() {
             finishAfterUnlock()
             return
         }
-        val attempt = ++requestNumber
         drawing?.animate()?.cancel()
         drawing?.translationY = 0f
         drawing?.invalidate()
+        askedAgain = false
+        askAndroid()
         beginTick()
+    }
+
+    private var askedAt = 0L
+    private var askedAgain = false
+    private var promptMissingSince = 0L
+
+    /** Brings up Android's own PIN, pattern or password screen. */
+    private fun askAndroid() {
+        val attempt = ++requestNumber
+        askedAt = android.os.SystemClock.elapsedRealtime()
+        promptMissingSince = 0L
+        fun ended() {
+            if (finished || attempt != requestNumber) return
+            checkSystemState()
+            if (finished) return
+            // Nobody can cancel this fast. Android does it itself while it is still turning the screen on.
+            if (!askedAgain && power.isInteractive && android.os.SystemClock.elapsedRealtime() - askedAt < 700L) {
+                askedAgain = true
+                LockDiary.note("unlock: Android ended the request at once, asking again")
+                handler.postDelayed({ if (!finished && requesting && attempt == requestNumber) askAndroid() }, 250L)
+            } else restoreAfterCancel()
+        }
         try {
             keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() {
                     if (!finished && attempt == requestNumber) checkSystemState()
                 }
-                override fun onDismissCancelled() {
-                    if (!finished && attempt == requestNumber) {
-                        checkSystemState()
-                        if (!finished) restoreAfterCancel()
-                    }
-                }
-                override fun onDismissError() {
-                    if (!finished && attempt == requestNumber) {
-                        checkSystemState()
-                        if (!finished) restoreAfterCancel()
-                    }
-                }
+                override fun onDismissCancelled() = ended()
+                override fun onDismissError() = ended()
             })
             // GlassLock-inspired callback fallback: observe actual OS state.
             // A missing callback never counts as proof of authentication.
@@ -636,6 +655,28 @@ class NativeLockActivity : Activity() {
         } catch (error: Exception) {
             Log.w("LockStudioNative", "Native keyguard request unavailable", error)
             restoreAfterCancel()
+        }
+    }
+
+    /**
+     * Android's PIN screen takes the focus. While this window keeps it, there is no PIN screen, although Android
+     * may never say so. Touches are ignored during a request, so it is asked for once more and then given up.
+     */
+    private fun checkPrompt() {
+        if (!requesting || finished || !hasWindowFocus() || !power.isInteractive) {
+            promptMissingSince = 0L
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (promptMissingSince == 0L) promptMissingSince = now
+        if (now - promptMissingSince < if (askedAgain) 2500L else 1000L) return
+        if (askedAgain) {
+            LockDiary.note("unlock: no PIN screen from Android")
+            restoreAfterCancel()
+        } else {
+            askedAgain = true
+            LockDiary.note("unlock: the PIN screen is missing, asking again")
+            askAndroid()
         }
     }
 
