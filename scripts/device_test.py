@@ -116,6 +116,76 @@ adb("emu", "gsm", "cancel", "5551234")
 check("lock screen returns after a call", shown(15))
 unlock()
 
+# Answered calls. Android may not report a silent call to apps until it is answered.
+def audio_mode():
+    return (re.findall(r"Actual mode\s*=\s*(\S+)", sh("dumpsys audio")) or ["unknown"])[0]
+
+
+def call_screen():
+    return "incallui" in front().lower()
+
+
+def answered_call(ringer, asleep):
+    """
+    A call that comes with the display off always opens the call screen; otherwise it may only be a banner.
+    The emulated modem sometimes drops a call before it is answered. Android's audio mode shows that, whatever
+    LockStudio does, and only then is the call made again.
+    """
+    for _ in range(3):
+        sh(f"cmd audio set-ringer-mode {ringer}")
+        sleep()
+        if not asleep:
+            wake()
+            shown()
+        adb("emu", "gsm", "call", "5551234")
+        time.sleep(6)
+        ringing = audio_mode()
+        sh("input keyevent KEYCODE_CALL")
+        time.sleep(4)
+        answered = audio_mode()
+        print(f"      {ringer} call, ringer {sh('settings get global mode_ringer')}: {ringing} while ringing, "
+              f"{answered} after answering, front: {front()}", flush=True)
+        if answered == "MODE_IN_CALL":
+            return
+        end_call()
+        time.sleep(3)
+        unlock()
+        home()
+    check(f"the emulator connects a {ringer.lower()} call", False)
+
+
+def end_call():
+    adb("emu", "gsm", "cancel", "5551234")
+
+
+for ringer in ("NORMAL", "VIBRATE", "SILENT"):
+    kind = f"{ringer.lower()} call"
+    for asleep in (False, True):
+        when = "asleep" if asleep else "awake"
+        answered_call(ringer, asleep)
+        if asleep:
+            check(f"{kind}, {when}: LockStudio does not cover the call screen", call_screen() and stays(call_screen, 5))
+        end_call()
+        check(f"{kind}, {when}: lock screen returns after it was answered", shown(12))
+        check(f"{kind}, {when}: lock screen stays", stays(lambda: LOCK in front(), 4))
+        unlock()
+        home()
+    answered_call(ringer, True)
+    home()
+    check(f"{kind}: lock screen shows when the call screen is left", shown(12))
+    end_call()
+    check(f"{kind}: lock screen is still up when that call ends", stays(lambda: LOCK in front(), 6))
+    unlock()
+    home()
+answered_call("NORMAL", True)
+sleep()
+wake()
+time.sleep(6)
+check("locking during a call shows LockStudio or the call screen", call_screen() or LOCK in front())
+end_call()
+check("lock screen returns after a call that was locked", shown(12))
+unlock()
+
 # The app ends while its lock screen is up. It must return without another wake.
 sleep()
 wake()

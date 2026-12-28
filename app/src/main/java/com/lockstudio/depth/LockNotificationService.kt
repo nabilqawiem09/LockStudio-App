@@ -143,6 +143,11 @@ class LockNotificationService : NotificationListenerService() {
             runCatching { service.activeNotifications?.any {
                 it.notification.category == android.app.Notification.CATEGORY_CALL } }.getOrNull()
         }
+        /** The app that shows a call notification, if any. */
+        internal fun callPackage(): String? = instance?.takeIf { connected }?.let { service ->
+            runCatching { service.activeNotifications?.firstOrNull {
+                it.notification.category == android.app.Notification.CATEGORY_CALL }?.packageName }.getOrNull()
+        }
         internal fun lockEntries(): List<Entry> = instance?.readLockEntries().orEmpty()
         // [BARU] App names only; access follows existing Android authentication.
         internal fun notificationApps(context:Context):List<Pair<String,String>>{

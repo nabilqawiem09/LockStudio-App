@@ -155,11 +155,15 @@ class LockscreenAccessibilityService : AccessibilityService() {
     private val audio by lazy { getSystemService(AudioManager::class.java) }
     private var callQuietSince = 0L
     private var lastCallMode = AudioManager.MODE_NORMAL
+    private var callModeAt = 0L
     // [BARU] Android 12+ reports the end of a call at once; older versions poll.
     private var modeListener: AudioManager.OnModeChangedListener? = null
 
     private fun noteCallMode(mode: Int) {
+        if (!CallRecoveryPolicy.answered(mode)) NativeLockSession.besideCall = false
         if (CallRecoveryPolicy.active(mode)) {
+            if (CallRecoveryPolicy.answered(mode) != CallRecoveryPolicy.answered(lastCallMode) || callQuietSince != 0L)
+                callModeAt = SystemClock.elapsedRealtime()
             lastCallMode = mode
             callQuietSince = 0L
         } else if (callQuietSince == 0L) callQuietSince = SystemClock.elapsedRealtime()
@@ -213,9 +217,22 @@ class LockscreenAccessibilityService : AccessibilityService() {
             var next = 750L
             val mode = audio.mode
             noteCallMode(mode)
-            if (CallRecoveryPolicy.active(mode)) {
+            if (!NativeLockSession.isCovered()) callAbove = false // Android already returned here.
+            if (CallRecoveryPolicy.active(mode) && !NativeLockSession.besideCall) {
                 NativeLockSession.markCallInterrupted()
                 if (awake && modeListener == null) next = 300L
+                if (NativeLockSession.isCovered() && isCallApp(lastWindow)) callAbove = true
+                if (awake && CallRecoveryPolicy.answered(mode) && callScreenGone()) showBesideCall()
+            } else if (awake && NativeLockSession.isCovered()) {
+                // Usage access tells exactly when the app above is gone. Without it, the end of the call does.
+                val ended = callAbove && !CallRecoveryPolicy.active(mode) && SystemClock.elapsedRealtime() - callQuietSince >=
+                    CallRecoveryPolicy.settle(lastCallMode, LockNotificationService.callNotice())
+                if (ended || returns < 4 && appLeft()) {
+                    callAbove = false
+                    returns++
+                    LockDiary.note(if (ended) "back after a call" else "back after another app")
+                    returnToFront()
+                } else if (callAbove) next = 200L
             } else if (NativeLockSession.waitingForCallEnd) {
                 val quiet = SystemClock.elapsedRealtime() -
                     maxOf(callQuietSince, NativeLockSession.retryFrom)
@@ -240,6 +257,35 @@ class LockscreenAccessibilityService : AccessibilityService() {
             }
             if (NativeLockSession.valid(id) && (awake || next < 750L)) handler.postDelayed(this, next)
         }
+    }
+
+    // The call screen came above LockStudio before Android reported the call.
+    private var callAbove = false
+    private var returns = 0 // Tries in this lock; Android may refuse one.
+    private fun isCallApp(pkg: String?) = pkg != null && (pkg == LockNotificationService.callPackage() ||
+        pkg == runCatching { getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage }.getOrNull())
+
+    /** Another app was open above the lock screen in this lock and is gone. Needs usage access. */
+    private fun appLeft() = FrontApp.state(this, NativeLockSession.ageMs(), homePackage)
+        ?.let { FrontAppPolicy.left(it, System.currentTimeMillis()) } == true
+
+    private fun callScreenGone() = FrontApp.state(this, NativeLockSession.ageMs(), homePackage)?.let {
+        FrontAppPolicy.callScreenGone(it, System.currentTimeMillis(), LockGuard.awakeForMs(),
+            SystemClock.elapsedRealtime() - callModeAt)
+    } == true
+
+    /** The user left the call screen while the call goes on. A new ringing call still takes the screen. */
+    private fun showBesideCall() {
+        NativeLockSession.besideCall = true
+        if (NativeLockSession.isCovered()) returnToFront()
+        else if (NativeLockSession.layers != null && NativeLockSession.takeCallRecovery()) {
+            wakeAttempts = 0
+            lastNativeLaunchAt = -5000L
+            tryNativeLaunch()
+            val id = NativeLockSession.token
+            handler.postDelayed({ if (NativeLockSession.valid(id)) tryNativeLaunch() }, 900L)
+        } else { NativeLockSession.besideCall = false; return }
+        LockDiary.note("shown beside a call")
     }
 
     // [BARU] Leaving the camera with the home gesture shows Android's lock screen, not
@@ -296,7 +342,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
         if (!connected || !armedForWake || dismissedForCycle || !nativeMode() ||
             !prefs.getBoolean("overlay_enabled", false) || !NativeLockSession.valid(id) ||
             !NativeLockSession.isCovered() || !power.isInteractive ||
-            !keyguard.isKeyguardLocked || NativeLockSession.callActive(this)) return
+            !keyguard.isKeyguardLocked || NativeLockSession.callHasScreen(this)) return
         appWindowAt = 0L
         cameraReleasedAt = 0L
         openNativeLock(id)
@@ -316,7 +362,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
             !prefs.getBoolean("overlay_enabled", false) || !NativeLockSession.valid(id) ||
             NativeLockSession.layers == null || NativeLockSession.hasActivity() ||
             !keyguard.isKeyguardLocked) return
-        if (NativeLockSession.callActive(this)) {
+        if (NativeLockSession.callHasScreen(this)) {
             NativeLockSession.markCallInterrupted()
             return
         }
@@ -396,7 +442,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 if (generation == wakeGeneration && connected && armedForWake &&
                     !dismissedForCycle && power.isInteractive &&
                     prefs.getBoolean("overlay_enabled", false) &&
-                    keyguard.isKeyguardLocked && !NativeLockSession.callActive(this)) {
+                    keyguard.isKeyguardLocked && !NativeLockSession.callHasScreen(this)) {
                     if (nativeMode()) {
                         if (NativeLockSession.valid(NativeLockSession.token) &&
                             !NativeLockSession.hasActivity()) tryNativeLaunch()
@@ -433,7 +479,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
     private fun reopenIfLocked(): Boolean {
         if (!connected) return false
         if (!prefs.getBoolean("overlay_enabled", false) || !power.isInteractive || !keyguard.isKeyguardLocked ||
-            NativeLockSession.callActive(this)) return true
+            NativeLockSession.callHasScreen(this)) return true
         armedForWake = true
         dismissedForCycle = false
         overlayFallback = false
@@ -451,7 +497,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
         val stuck = stuck()
         if (!connected || !nativeMode() || !armedForWake || dismissedForCycle || root != null ||
             !NativeLockSession.valid(NativeLockSession.token) || (NativeLockSession.hasActivity() && !stuck) ||
-            NativeLockSession.waitingForCallEnd || NativeLockSession.callActive(this) ||
+            NativeLockSession.waitingForCallEnd || NativeLockSession.callHasScreen(this) ||
             appWindowAt > 0L || camerasInUse.isNotEmpty() ||
             !power.isInteractive || !keyguard.isKeyguardLocked) return
         LockDiary.note("lock screen did not open, using the overlay")
@@ -473,7 +519,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
             root != null || (NativeLockSession.hasActivity() && !NativeLockSession.isCovered()) -> "wake: shown"
             stuck() -> "wake: NOT SHOWN, opened but not in front"
             NativeLockSession.isCovered() -> "wake: another app is above it"
-            NativeLockSession.callActive(this) || NativeLockSession.waitingForCallEnd -> "wake: waiting for a call"
+            NativeLockSession.callHasScreen(this) || NativeLockSession.waitingForCallEnd -> "wake: waiting for a call"
             dismissedForCycle || (nativeMode() && NativeLockSession.consumed) -> "wake: closed by the user or a restart"
             nativeMode() && NativeLockSession.layers == null -> "wake: NOT SHOWN, wallpaper not loaded"
             else -> "wake: NOT SHOWN after $wakeAttempts tries"
@@ -538,6 +584,8 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 handler.removeCallbacks(returnAfterCamera)
                 appWindowAt = 0L
                 cameraReleasedAt = 0L
+                callAbove = false
+                returns = 0
                 NativeLockSession.clear()
                 // [BARU] Apply scheduled profile off the UI thread before arming.
                 if(armedForWake&&prefs.getString("wallpaper_rotation","off")!="off"){
@@ -625,7 +673,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
         connected && armedForWake && !dismissedForCycle && (!nativeMode() || overlayFallback) &&
             prefs.getBoolean("overlay_enabled", false) &&
             power.isInteractive && keyguard.isKeyguardLocked &&
-            !NativeLockSession.callActive(this)
+            !NativeLockSession.callHasScreen(this)
 
     @Suppress("DEPRECATION")
     private fun showIfLocked() {
