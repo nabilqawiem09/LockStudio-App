@@ -35,12 +35,15 @@ def recorded(name):
     return [tuple(pixels[at:at + 3]) for at in range(0, len(pixels) - 2, 3)]
 
 
-def blend(frame, home):
-    """Whether a frame is the second picture partly faded into the Home screen, equally much everywhere."""
+def blend(frame, picture, home):
+    """
+    Whether a frame is the second picture partly faded into the Home screen, equally much everywhere.
+    The picture is compared as it was recorded, because a recording can shift its colour a little.
+    """
     for step in range(2, 9):
         part = step / 10
         if all(abs(lit * (1 - part) + behind * part - seen) < 16
-               for colours in zip(frame, home) for seen, behind, lit in zip(*colours, LIT)):
+               for colours in zip(frame, picture, home) for seen, lit, behind in zip(*colours)):
             return True
     return False
 
@@ -81,7 +84,7 @@ def comes_alive():
             print(f"      after it: {list(dict.fromkeys(rest))[:60]}", flush=True)
             # Sliding away would show the picture unchanged in one part of the screen after it has left another.
             slides = any(min(map(away, frame)) < 25 and max(map(away, frame)) > 110 for frame in rest)
-            return True, not slides and any(blend(frame, rest[-1]) for frame in rest)
+            return True, not slides and any(blend(frame, frames[full[-1]], rest[-1]) for frame in rest)
     return False, False
 
 
