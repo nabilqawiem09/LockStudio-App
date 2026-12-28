@@ -1,4 +1,5 @@
 """Steps shared by the emulator tests. The app must be a debug build, because run-as needs one."""
+import base64
 import re
 import struct
 import subprocess
@@ -12,7 +13,13 @@ SERVICE = f"{APP}/{APP}.LockscreenAccessibilityService"
 LOCK = "NativeLockActivity"
 PIN = "1234"
 LAYER = "depth-00000000-0000-4000-8000-000000000001"
-LIT = (250, 200, 40, 255)
+# A plain picture in this colour, 9 by 20 pixels. A real JPEG, because restoring a backup checks for one.
+LIT = (250, 200, 40)
+LIT_JPEG = base64.b64decode("""
+/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCw
+sODg4RERT/xABNAAEBAAAAAAAAAAAAAAAAAAAABwEBAQEAAAAAAAAAAAAAAAAAAAYHEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAA
+AAAA/8AAEQgAFAAIAwESAAISAAMSAP/aAAwDAQACEQMRAD8AooyYUwAA/9k=
+""")
 apk, out = sys.argv[1], Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 failures = []
@@ -273,7 +280,7 @@ def prepare(background, foreground, bank):
     """Give the app a wallpaper, its settings and its grants, and the phone a PIN."""
     put(f"files/{LAYER}/background.png", background)
     put(f"files/{LAYER}/foreground.png", foreground)
-    put(f"files/{LAYER}/lit.jpg", png(360, 800, LIT))  # Android looks at the content, not the name.
+    put(f"files/{LAYER}/lit.jpg", LIT_JPEG)
     put("files/active_depth_layers", LAYER.encode())
     put("shared_prefs/depth_settings.xml", f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
