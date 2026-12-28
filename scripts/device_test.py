@@ -5,6 +5,7 @@ Usage: device_test.py app-debug.apk output-folder
 Needs one running emulator and a debug APK, because it uses run-as.
 """
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -20,6 +21,18 @@ def photo_file():
     path = out / "device-test.png"
     path.write_bytes(png(600, 600, (220, 90, 40, 255)))
     return path
+
+
+def print_pixels():
+    """How many near-white pixels are where the fingerprint appears."""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    width, height = struct.unpack("<II", raw[:8])
+    body = raw[len(raw) - width * height * 4:]
+    count = 0
+    for y in range(height * 72 // 100, height * 79 // 100, 2):
+        row = body[(y * width + width * 42 // 100) * 4:(y * width + width * 58 // 100) * 4]
+        count += sum(1 for i in range(0, len(row), 4) if min(row[i:i + 3]) > 190)
+    return count
 
 
 def tap_photo():
@@ -64,6 +77,27 @@ for pause in (.2, .8, 2):
     check(f"no swipe on LockStudio is lost {pause} s after waking",
           first_try(f"swiped after {pause} s", swipe_up, pause, 24 if pause < .5 else 5))
 print("      " + "\n      ".join(line for line in history().splitlines() if re.search("unlock|swipe|touch|closed", line)), flush=True)
+
+# The fingerprint is hidden until a finger is on it or close to it. CANCEL lifts the finger without a tap.
+home()
+sleep()
+wake()
+shown()
+time.sleep(5)
+wide, tall = map(int, re.findall(r"(\d+)x(\d+)", sh("wm size"))[-1])
+hidden = print_pixels()
+for place, x in (("on", 50), ("near", 32)):
+    spot = f"{wide * x // 100} {tall * 756 // 1000}"
+    sh(f"input motionevent DOWN {spot}")
+    time.sleep(.7)
+    touched_pixels = print_pixels()
+    sh(f"input motionevent CANCEL {spot}")
+    time.sleep(2.5)
+    print(f"      white pixels: {hidden} before, {touched_pixels} touched {place} it, {print_pixels()} after", flush=True)
+    check(f"the fingerprint appears when touched {place} it", touched_pixels > hidden + 150)
+    check(f"the fingerprint hides again after a touch {place} it", print_pixels() <= hidden + 20)
+unlock()
+home()
 
 # Opening the app brings an older wallpaper to the chosen size. The scan of an older
 # wallpaper may first save its layers in a new folder, so look in the one in use.
