@@ -10,6 +10,11 @@ import kotlin.math.roundToInt
 // [BARU] Bounded overlap protection for all clock styles.
 internal class DepthReadability{
     private val edge=96 // [BARU] More precise mask sampling.
+    /** Shared by all renderers of a wallpaper. */
+    private companion object{
+        val refinements=PictureCache<Bitmap>()
+        val cleaned=PictureCache<Bitmap?>()
+    }
     private class Proxy(val bitmap:Bitmap,val alpha:IntArray,val coverage:Float)
     private var first:Proxy?=null
     private var second:Proxy?=null
@@ -46,7 +51,10 @@ internal class DepthReadability{
     fun refineSubject(focus:Bitmap?,original:Bitmap):Bitmap{
         if(focus==null||focus.isRecycled||focus.width!=original.width||focus.height!=original.height)return original
         if(refinedFocus===focus&&refinedOriginal===original)return refined?:focus
-        refinedFocus=focus;refinedOriginal=original;refined=null
+        refinedFocus=focus;refinedOriginal=original
+        return refinements.get(focus,original){mergeSubject(focus,original)}.also{refined=it}
+    }
+    private fun mergeSubject(focus:Bitmap,original:Bitmap):Bitmap{
         return runCatching{
             val sw=128
             val sh=(128f*focus.height/focus.width).roundToInt().coerceIn(32,320)
@@ -97,7 +105,6 @@ internal class DepthReadability{
             c.drawBitmap(focus,null,rect,paint) // [BARU] Recover agreed instance details.
             mask.recycle()
             result.prepareToDraw()
-            refined=result
             result
         }.getOrDefault(focus)
     }
@@ -109,7 +116,10 @@ internal class DepthReadability{
     private var cleanResult:Bitmap?=null
     fun cleanAutoMask(source:Bitmap):Bitmap?{
         if(source===cleanSource)return cleanResult
-        cleanSource=source;cleanResult=null
+        cleanSource=source
+        return cleaned.get(source){clean(source)}.also{cleanResult=it}
+    }
+    private fun clean(source:Bitmap):Bitmap?{
         if(!usableSubject(source)||source.isRecycled)return null
         return runCatching{
             val scale=minOf(1f,384f/maxOf(source.width,source.height))
@@ -177,7 +187,7 @@ internal class DepthReadability{
             }
             out.prepareToDraw()
             if(usableSubject(out))out else null
-        }.getOrNull().also{cleanResult=it}
+        }.getOrNull()
     }
 
     private var cachedBitmap:Bitmap?=null

@@ -179,6 +179,8 @@ internal class AquaticRenderer {
     private val inside=PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     private val washLayer=Paint().apply{xfermode=cutout}
     private val matrix=Matrix()
+    /** What one look at the wallpaper found. */
+    private class Water(val line:Float?,val edge:FloatArray?,val brightness:FloatArray?)
     private var source:Bitmap?=null
     private var line:Float?=null
     private var edge:FloatArray?=null
@@ -192,6 +194,12 @@ internal class AquaticRenderer {
 
     fun release(){source=null;line=null;edge=null;texture=null;brightness=null}
 
+    companion object{
+    private val seen=PictureCache<Water>()
+
+    /** Analyses the wallpaper before the first frame needs it. */
+    fun read(bitmap:Bitmap){water(bitmap)}
+
     private fun pixels(bitmap:Bitmap,w:Int,h:Int):IntArray?{
         val small=runCatching{Bitmap.createScaledBitmap(bitmap,w,h,true)}.getOrNull()?:return null
         val cpu=if(small.config==Bitmap.Config.HARDWARE)small.copy(Bitmap.Config.ARGB_8888,false) else small
@@ -200,18 +208,24 @@ internal class AquaticRenderer {
     }
 
     // Analyse a small copy once per wallpaper, never per animation frame.
-    private fun prepare(bitmap:Bitmap){
-        if(source===bitmap)return
-        source=bitmap;line=null;edge=null
-        texture=BitmapShader(bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
+    private fun water(bitmap:Bitmap)=seen.get(bitmap){
         // Halving steps average fine waves; one bilinear jump would only sample them.
         val medium=if(bitmap.width>768&&bitmap.config!=Bitmap.Config.HARDWARE)
             runCatching{Bitmap.createScaledBitmap(bitmap,384,832,true)}.getOrNull()?:bitmap else bitmap
         val proxy=pixels(medium,96,416)
-        edge=proxy?.let{AquaticPolicy.frontEdge(it,96,416)}
-        brightness=proxy?.let{AquaticPolicy.rowBrightness(it,96,416)}
-        line=edge?.let{it.sorted()[it.size/2]}?:pixels(medium,64,96)?.let{AquaticPolicy.detect(it,64,96)}
+        val edge=proxy?.let{AquaticPolicy.frontEdge(it,96,416)}
+        val brightness=proxy?.let{AquaticPolicy.rowBrightness(it,96,416)}
+        val line=edge?.let{it.sorted()[it.size/2]}?:pixels(medium,64,96)?.let{AquaticPolicy.detect(it,64,96)}
         if(medium!==bitmap)medium.recycle()
+        Water(line,edge,brightness)
+    }
+    }
+
+    private fun prepare(bitmap:Bitmap){
+        if(source===bitmap)return
+        val water=water(bitmap)
+        source=bitmap;line=water.line;edge=water.edge;brightness=water.brightness
+        texture=BitmapShader(bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
     }
 
     fun waterline(prefs:android.content.SharedPreferences,bitmap:Bitmap?,crop:RectF?,h:Float):Float{

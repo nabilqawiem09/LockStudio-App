@@ -59,8 +59,9 @@ internal object LiquidGlassPolicy {
     }
 }
 
-/** Darkest and brightest areas of the wallpaper, read once per picture. Main thread only. */
+/** Darkest and brightest areas of the wallpaper, read once per picture. Main thread only, except [grid]. */
 internal object BackdropLevels {
+    private val grids = PictureCache<FloatArray?>()
     private const val COLUMNS = 24
     private const val ROWS = 48
     private var source: Bitmap? = null
@@ -89,7 +90,7 @@ internal object BackdropLevels {
         if (image !== source || image.generationId != generation) {
             source = image
             generation = image.generationId
-            levels = runCatching { read(image) }.getOrNull()
+            levels = grid(image)
         }
         val grid = levels ?: return false
         for (y in cell(box.top, dest.top, dest.height(), ROWS)..cell(box.bottom, dest.top, dest.height(), ROWS))
@@ -97,6 +98,9 @@ internal object BackdropLevels {
                 visit(grid[y * COLUMNS + x])
         return true
     }
+
+    /** Any thread. */
+    fun grid(image: Bitmap): FloatArray? = grids.get(image) { runCatching { read(image) }.getOrNull() }
 
     private fun read(image: Bitmap): FloatArray {
         // Halving steps average every pixel, where one large step would skip most of them.
@@ -163,6 +167,18 @@ internal object LiquidCardGlass {
     fun card(context: Context, canvas: Canvas, image: Bitmap?, screenW: Float, screenH: Float, box: RectF, radius: Float, expanded: Boolean, light: Boolean) =
         draw(context, canvas, image, screenW, screenH, box, radius, expanded, light, frost = NotificationFrost.on(context))
 
+    /** Prepares the wallpaper for the glass of the closed cards, the buttons and the Now Bar. Any thread. */
+    fun read(context: Context, image: Bitmap, screenW: Float, screenH: Float) {
+        if (!cards(context) || image.isRecycled) return
+        BackdropLevels.grid(image)
+        val place = RectF()
+        WallpaperFrame.place(place, image, WallpaperFrame.of(image), screenW, screenH)
+        for (frost in listOf(false, true)) if (if (frost) NotificationFrost.on(context) else on(context))
+            OpticalTextureCache.get(image, place.width() / image.width, blur(frost, false) * context.resources.displayMetrics.density)
+    }
+
+    private fun blur(frost: Boolean, expanded: Boolean) = if (frost) NotificationFrost.BLUR_DP else if (expanded) 7f else 4.5f
+
     /** Quiet text on the glass. The usual greys are too faint without a dense card behind them. */
     fun quiet(light: Boolean) = IosNotificationCard.primary(light) and 0xffffff or (0xd9 shl 24)
 
@@ -178,7 +194,7 @@ internal object LiquidCardGlass {
         WallpaperFrame.place(dest, image, WallpaperFrame.of(image), screenW, screenH)
         val width = dest.width()
         val height = dest.height()
-        val texture = OpticalTextureCache.get(image, width / image.width, (if (frost) NotificationFrost.BLUR_DP else if (expanded) 7f else 4.5f) * density) ?: return false
+        val texture = OpticalTextureCache.get(image, width / image.width, blur(frost, expanded) * density) ?: return false
         val photo = BitmapShader(texture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         place.setScale(width / texture.width, height / texture.height)
         place.postTranslate(dest.left, dest.top)

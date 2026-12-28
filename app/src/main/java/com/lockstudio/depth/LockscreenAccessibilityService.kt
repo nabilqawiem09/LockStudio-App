@@ -134,6 +134,9 @@ class LockscreenAccessibilityService : AccessibilityService() {
             }
             // [BARU] The full picture is tried again after the next unlock.
             val artwork = saved ?: SafeFace.artwork(context)
+            // A new process shows the picture at once and reads it meanwhile; otherwise it is read before it is used.
+            val cold = ColdStart.pending
+            if (!cold && artwork != null) ColdStart.read(context, artwork)
             handler.post {
                 if (generation == cacheGeneration) {
                     warmingRevision = null
@@ -153,6 +156,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
                     }
                 }
             }
+            if (cold && artwork != null) ColdStart.read(context, artwork)
         }.start()
     }
 
@@ -716,8 +720,9 @@ class LockscreenAccessibilityService : AccessibilityService() {
         val drawing = object : MultiStyleDepthClockView(this@LockscreenAccessibilityService) {
             override fun onDraw(canvas: Canvas) {
                 if (SafeMode.plain) { SafeFace.drawPlain(canvas, this); return }
-                SafeFace.drawSafely(canvas, this, "clock", true) { super.onDraw(canvas) }
-                SafeFace.drawSafely(canvas, this, "controls", false) { chrome.draw(canvas, this) }
+                ColdStart.draw(canvas, this, layerProvider(),
+                    { SafeFace.drawSafely(canvas, this, "clock", true) { super.onDraw(canvas) } },
+                    { parts -> SafeFace.drawSafely(canvas, this, "controls", false) { chrome.draw(canvas, this, parts = parts) } })
             }
 
             override fun onAttachedToWindow() {

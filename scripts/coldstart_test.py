@@ -68,7 +68,7 @@ check("accessibility service starts", wait(bound, 20))
 home()
 print("      disk cache: " + sh(f"run-as {APP} sh -c 'ls -la cache code_cache' ").replace("\n", "\n      "))
 
-first, held = [], []
+first, held, seen_anrs = [], [], sh("logcat -d -b events").count("am_anr")
 for number in range(1, rounds + 1):
     probe("look", chance.randrange(1 << 16))
     if chance.random() < .6:
@@ -82,7 +82,7 @@ for number in range(1, rounds + 1):
         wake()
         wait(lambda: LOCK in front(), 10)
         time.sleep(1)
-    traced = number % 6 == 1
+    traced = number % 8 == 1
     sh("logcat -c")
     if traced:
         sh("atrace --async_start -b 60000 gfx view")
@@ -92,10 +92,11 @@ for number in range(1, rounds + 1):
         wake()
     time.sleep(13)
     trace = sh("atrace --async_stop") if traced else ""
-    lines = [re.sub(r"^.*?LockFrames: ", "", line) for line in sh("logcat -d -v time -s LockFrames").splitlines() if "LockFrames" in line]
+    lines = [re.sub(r"^.*?LockFrames\(\s*\d+\): ", "", line) for line in sh("logcat -d -v time -s LockFrames").splitlines() if "LockFrames" in line]
     frames = [list(map(int, m)) for m in re.findall(r"^(\d+) frame (\d+) total (\d+)", "\n".join(lines), re.M)]
     stall = max([int(x) for x in re.findall(r"main held (\d+)", "\n".join(lines))] or [0])
-    frozen = "am_anr" in sh("logcat -d -b events")
+    anrs = sh("logcat -d -b events").count("am_anr")
+    frozen, seen_anrs = anrs > seen_anrs, anrs
     begin = next((at for at, count, total in frames if count == 1), None)
     first.append(begin or 99999)
     held.append(stall)
