@@ -13,12 +13,12 @@ SERVICE = f"{APP}/{APP}.LockscreenAccessibilityService"
 LOCK = "NativeLockActivity"
 PIN = "1234"
 LAYER = "depth-00000000-0000-4000-8000-000000000001"
-# A plain picture in this colour, 9 by 20 pixels. A real JPEG, because restoring a backup checks for one.
+# A plain picture in this colour, 36 by 80 pixels. A real JPEG, because restoring a backup checks for one.
 LIT = (250, 200, 40)
 LIT_JPEG = base64.b64decode("""
 /9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCw
 sODg4RERT/xABNAAEBAAAAAAAAAAAAAAAAAAAABwEBAQEAAAAAAAAAAAAAAAAAAAYHEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAA
-AAAA/8AAEQgAFAAIAwESAAISAAMSAP/aAAwDAQACEQMRAD8AooyYUwAA/9k=
+AAAA/8AAEQgAUAAkAwESAAISAAMSAP/aAAwDAQACEQMRAD8AooyYUwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//2Q==
 """)
 apk, out = sys.argv[1], Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
