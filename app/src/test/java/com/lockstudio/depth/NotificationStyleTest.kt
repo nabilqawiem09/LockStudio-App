@@ -41,6 +41,14 @@ class NotificationStyleTest {
     }
 
     @Test
+    fun timelineKeepsFacesClearButNeverVanishes() {
+        assertEquals(3, policy.timeline(300f, 300f, 7).rows)
+        assertEquals(2, policy.timeline(300f, 140f, 7).rows)
+        assertEquals(1, policy.timeline(300f, 0f, 7).rows)
+        assertEquals(0, policy.timeline(60f, 0f, 7).rows)
+    }
+
+    @Test
     fun reservedHeightHoldsEveryRow() {
         for (cards in 1..6) {
             assertEquals(minOf(cards, 3), policy.timeline(policy.reserveDp(NotificationStyle.TIMELINE, cards)!!, cards).rows)

@@ -1156,9 +1156,8 @@ internal class GlassLockChrome(private val context: Context) {
 
     /** The newest message in one line, then a pill with a count for every app. False without room for it. */
     private fun pillCards(canvas:Canvas,visible:List<LockNotificationService.Companion.Entry>,counts:Map<String,Int>,area:RectF):Boolean{
-        val room=NotificationStylePolicy.room(area.top,headBottom,area.bottom)/density
-        // One line may cover a face when there is no other place for it.
-        val rows=max(NotificationStylePolicy.pillRows(room,visible.size),NotificationStylePolicy.pillRows(area.height()/density,1))
+        // The pills are the smallest form already, so they do not shrink further next to a face.
+        val rows=NotificationStylePolicy.pillRows(area.height()/density,visible.size)
         if(rows==0)return false
         val newest=visible.first()
         val apps=visible.drop(1).groupBy{appIdentity(it)}.values.toList()
@@ -1180,7 +1179,7 @@ internal class GlassLockChrome(private val context: Context) {
             cardHits.add(RectF(box).apply{inset(-reach,-reach)} to first)
         }
         pills.more?.let{box->
-            NotificationStyles.more(context,canvas,box,chips.drop(pills.chips.size).sumOf{it.count},behind)
+            NotificationStyles.more(context,canvas,box,chips.size-pills.chips.size,behind)
             moreHit.set(box);moreHit.inset(-reach,-reach)
         }
         contentArea.set(area.left,pills.main.top-reach,area.right,area.bottom)
@@ -1189,9 +1188,9 @@ internal class GlassLockChrome(private val context: Context) {
 
     /** All alerts in one panel, newest first, along a line of times. False without room for it. */
     private fun timelineCards(canvas:Canvas,visible:List<LockNotificationService.Companion.Entry>,counts:Map<String,Int>,area:RectF,total:Int):Boolean{
-        val plan=NotificationStylePolicy.timeline(NotificationStylePolicy.room(area.top,headBottom,area.bottom)/density,visible.size)
+        val plan=NotificationStylePolicy.timeline(area.height()/density,NotificationStylePolicy.room(area.top,headBottom,area.bottom)/density,visible.size)
         if(plan.rows==0){
-            // Next to a face or under the player, one card stands for all of them.
+            // Under the player, one card stands for all of them.
             if(area.height()<dp(PlayerSpot.CARDS_DP-1f))return false
             groupKeys.clear()
             foldedCard(canvas,visible,total,area.left,area.right,area.bottom,false)
@@ -1209,7 +1208,7 @@ internal class GlassLockChrome(private val context: Context) {
         }
         if(plan.footerDp>0f){
             val footer=RectF(panel.left,panel.bottom-dp(plan.footerDp),panel.right,panel.bottom)
-            NotificationStyles.timelineFooter(context,canvas,footer,visible.drop(plan.rows).sumOf{counts[it.key]?:1})
+            NotificationStyles.timelineFooter(context,canvas,footer,visible.size-plan.rows)
             moreHit.set(footer)
         }
         contentArea.set(panel)

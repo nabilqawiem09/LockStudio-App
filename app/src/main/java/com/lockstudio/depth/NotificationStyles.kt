@@ -56,6 +56,12 @@ internal object NotificationStylePolicy {
         else -> 1
     }
 
+    /** As many rows as fit below the faces, which [clearDp] keeps free. One row always shows when [roomDp] holds it. */
+    fun timeline(roomDp: Float, clearDp: Float, cards: Int): Timeline {
+        val clear = timeline(min(roomDp, clearDp), cards)
+        return if (clear.rows > 0) clear else timeline(min(roomDp, PADDING_DP + ROW_DP + FOOTER_DP), cards)
+    }
+
     /** As many rows as fit; the footer names the rest. */
     fun timeline(roomDp: Float, cards: Int): Timeline {
         if (roomDp.isFinite()) for (rows in min(cards, NotificationStackPolicy.previewCount) downTo 1) {
@@ -171,8 +177,10 @@ internal object NotificationStyles {
 
     /** The time of day; older alerts show their age, since a time alone would look like today's. */
     private fun clock(context: Context, entry: LockNotificationService.Companion.Entry) =
-        if (android.text.format.DateUtils.isToday(entry.postTime)) android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(entry.postTime))
+        if (day(entry.postTime) == day(System.currentTimeMillis())) android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(entry.postTime))
         else IosNotificationCard.time(context, entry)
+
+    private fun day(time: Long) = java.time.Instant.ofEpochMilli(time).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
 
     fun samples(context: Context): List<Item> {
         val body = StudioLocale.t(context, "Example message • not a real notification")
@@ -259,7 +267,7 @@ internal object NotificationStyles {
         val both = rows > 1 && chips.isNotEmpty()
         val end = bottom - if (both) (NotificationStylePolicy.CHIP_DP + NotificationStylePolicy.PILL_GAP_DP) * d else 0f
         val extra = if (main.count > 1) measure(context, "+${number(main.count - 1)}", 12f, true) + 8f * d else 0f
-        val wanted = 65f * d + measure(context, main.title, 14f, true) + measure(context, main.body, 13f, false) + extra
+        val wanted = 73f * d + measure(context, main.title, 14f, true) + measure(context, main.body, 13f, false) + extra
         val half = min(wanted, right - left) / 2f
         val first = RectF(centre - half, end - NotificationStylePolicy.PILL_DP * d, centre + half, end)
         if (!both) return Pills(first, emptyList(), null)
@@ -358,10 +366,9 @@ internal object NotificationStyles {
     fun preview(context: Context, canvas: Canvas, left: Float, right: Float, top: Float, bottom: Float, headBottom: Float, behind: Backdrop): Boolean {
         val d = context.resources.displayMetrics.density
         val items = samples(context)
-        val room = NotificationStylePolicy.room(top, headBottom, bottom) / d
         when (NotificationStyle.current(context)) {
             NotificationStyle.PILLS -> {
-                val rows = NotificationStylePolicy.pillRows(room, items.size).coerceAtLeast(NotificationStylePolicy.pillRows((bottom - top) / d, 1))
+                val rows = NotificationStylePolicy.pillRows((bottom - top) / d, items.size)
                 if (rows == 0) return false
                 val pills = place(context, items[0], items.drop(1), left, right, bottom, rows)
                 pill(context, canvas, pills.main, items[0], behind)
@@ -369,7 +376,7 @@ internal object NotificationStyles {
                 pills.more?.let { more(context, canvas, it, items.size - 1 - pills.chips.size, behind) }
             }
             NotificationStyle.TIMELINE -> {
-                val plan = NotificationStylePolicy.timeline(room, items.size)
+                val plan = NotificationStylePolicy.timeline((bottom - top) / d, NotificationStylePolicy.room(top, headBottom, bottom) / d, items.size)
                 if (plan.rows == 0) return false
                 val box = RectF(left, bottom - plan.heightDp * d, right, bottom)
                 val shown = items.take(plan.rows)
