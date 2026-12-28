@@ -569,14 +569,17 @@ class NativeLockActivity : Activity() {
     private var glowing = false
     private var unlockSeenAt = 0L
 
+    private var litTurn = 0
+
     /** The second picture is read while the display is still off, so that unlocking never waits for it. */
     private fun prepareLit(root: FrameLayout) {
+        val turn = ++litTurn // A picture still being read for an earlier wallpaper is dropped.
         if (SafeMode.plain || !AliveUnlock.wanted(this)) return
         val app = applicationContext
         Thread {
             val picture = AliveUnlock.load(app) ?: return@Thread
             handler.post {
-                if (finished || isDestroyed || glowing) return@post
+                if (finished || isDestroyed || glowing || turn != litTurn) return@post
                 lit = LitView(this, picture).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     visibility = View.GONE
@@ -590,11 +593,9 @@ class NativeLockActivity : Activity() {
         if (finished || isDestroyed || glowing || artwork === next) return
         artwork = next
         drawing?.invalidate()
-        // The second picture belongs to the wallpaper. A window without one cannot be made see-through
-        // while it is showing, so there the effect waits for the next lock.
-        val old = lit ?: return
-        val root = old.parent as? FrameLayout ?: return
-        root.removeView(old)
+        // The second picture belongs to the wallpaper, so it changes too.
+        val root = drawing?.parent as? FrameLayout ?: return
+        lit?.let(root::removeView)
         lit = null
         prepareLit(root)
     }
