@@ -84,8 +84,10 @@ def comes_alive():
             rest = frames[full[-1] + 1:]
             print(f"      after it: {list(dict.fromkeys(rest))[:60]}", flush=True)
             shows = True
-            if not rest:
-                continue  # The recorder stopped before the picture had gone, so this recording cannot tell.
+            if len(set(rest)) < 2:
+                # The recorder stopped before or during the fade, so this recording cannot tell. Without any
+                # fade there is only the Home screen left, in every recording, and the check still fails.
+                continue
             # Sliding away would show the picture unchanged in one part of the screen after it has left another.
             slides = any(min(map(away, frame)) < 25 and max(map(away, frame)) > 110 for frame in rest)
             return True, not slides and any(blend(frame, frames[full[-1]], rest[-1]) for frame in rest)
