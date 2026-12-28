@@ -49,7 +49,7 @@ android {
         // [BARU] Conversation tap-to-expand and inbox notification reading.
         // [BARU] Single-source Now Bar parity for live and preview rendering.
         versionCode = 197 // [BARU]
-        versionName = "16.0.43-beta1" // [BARU] A second picture blends in on unlock.
+        versionName = "16.0.43-beta1" // [BARU] A second picture on unlock, and the fingerprint appears only when touched.
     }
     // [BARU] Optional owner-managed stable signing credentials from Actions secrets.
     // Never store a private signing key in repository source or APK.

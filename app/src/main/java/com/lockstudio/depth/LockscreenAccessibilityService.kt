@@ -811,6 +811,8 @@ class LockscreenAccessibilityService : AccessibilityService() {
             }
         }
         container.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
+                chrome.releaseFingerprint()
             if (closing) {
                 true
             } else {
@@ -823,12 +825,12 @@ class LockscreenAccessibilityService : AccessibilityService() {
                         downY = event.rawY
                         dragging = false
                         shortcutDown = chrome.hit(event.x, event.y)
-                        if (shortcutDown == GlassLockChrome.Action.AUTH) chrome.pressFingerprint()
                         tappedCardKey = chrome.cardKey(event.x, event.y)
                         downAt = android.os.SystemClock.uptimeMillis()
                         contentGesture=chrome.contentGesture(event.x,event.y)
                         contentMoved=false;lastContentY=event.rawY
                         beganOnWallpaper = shortcutDown == GlassLockChrome.Action.NONE && contentGesture==0
+                        chrome.pressFingerprint(event.x, event.y, beganOnWallpaper)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {

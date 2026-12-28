@@ -349,9 +349,15 @@ internal class GlassLockChrome(private val context: Context) {
         if(kind==4&&abs(dx)>dp(24f)&&abs(dx)>abs(dy))listPage(if(dx<0)1 else -1) // [BARU]
         host?.invalidate()
     }
-    // [BARU] One fingerprint for every depth mode, shared by both engines.
+    // [BARU] One fingerprint for every depth mode, shared by both engines and hidden until touched.
     private val fingerprintEffects = FingerprintEffects(context)
-    fun pressFingerprint() { host?.let { fingerprintEffects.press(it) } }
+    /** Shows the hidden icon for a touch on it, or on bare wallpaper ([free]) close to it. */
+    fun pressFingerprint(x: Float, y: Float, free: Boolean) {
+        if (authHit.isEmpty) return
+        val near = free && kotlin.math.hypot(x - authHit.centerX(), y - authHit.centerY()) <= dp(100f)
+        if (near || hit(x, y) == Action.AUTH) host?.let { fingerprintEffects.press(it) }
+    }
+    fun releaseFingerprint() { host?.let { fingerprintEffects.release(it) } }
     private var attachedAt = 0L
     private var chargeAt = 0L
     private var pluggedBefore: Boolean? = null
@@ -1239,7 +1245,6 @@ internal class GlassLockChrome(private val context: Context) {
             }
             OrbitChromePreview.shortcuts(context,canvas,w,h,paint,wallpaper)
             smartWidgets.previewBar(canvas,w,h,authY,wallpaper) // [BARU]
-            fingerprintEffects.draw(canvas,view,w/2,authY)
             paint.reset();paint.isAntiAlias=true;paint.color=0xe6ffffff.toInt()
             canvas.drawRoundRect(RectF(w/2-dp(25f),h-dp(13f),w/2+dp(25f),h-dp(9f)),dp(3f),dp(3f),paint)
             return
@@ -1267,7 +1272,6 @@ internal class GlassLockChrome(private val context: Context) {
             IosNotificationCard.draw(context,canvas,r,"LockStudio · "+StudioLocale.t(context,"Sample"),
                 StudioLocale.t(context,"Live preview"),StudioLocale.t(context,"Example message • not a real notification"),"2m",null,drawSurface=false,surfaceAlreadyDrawn=surface)
         }
-        fingerprintEffects.draw(canvas,view,w/2f,h*FingerprintLocation.y(context))
     }
 
     /** Fades and lifts one part of the screen into place after waking; -1 once it rests. */
@@ -1369,7 +1373,7 @@ internal class GlassLockChrome(private val context: Context) {
         }else notificationLightAt=-1L
         // [BARU] Ornamental icon; Android still controls actual authentication.
         fingerprintEffects.draw(canvas,view,cx,ay)
-        // [BARU] Fingerprint icon only; retain the accessible name and native authentication.
+        // [BARU] The shortcut works while its icon is hidden.
         authHit.set(cx-dp(55f), ay-dp(37f), cx+dp(55f), ay+dp(45f))
         paint.style = Paint.Style.FILL; paint.color = 0xe6ffffff.toInt()
         // [BARU] Original Orbit bottom indicator, not a copy of a system navigation handle.

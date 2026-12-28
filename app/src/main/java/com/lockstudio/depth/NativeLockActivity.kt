@@ -399,6 +399,8 @@ class NativeLockActivity : Activity() {
                 .setInterpolator(DecelerateInterpolator()).start()
         }
         root.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
+                chrome.releaseFingerprint()
             if (requesting || finished) {
                 true
             } else {
@@ -411,12 +413,12 @@ class NativeLockActivity : Activity() {
                         downY = event.rawY
                         dragging = false
                         tappedShortcut = chrome.hit(event.x, event.y)
-                        if (tappedShortcut == GlassLockChrome.Action.AUTH) chrome.pressFingerprint()
                         tappedCardKey = chrome.cardKey(event.x, event.y)
                         downAt = android.os.SystemClock.uptimeMillis()
                         contentGesture=chrome.contentGesture(event.x,event.y)
                         contentMoved=false;lastContentY=event.rawY
                         beganOnWallpaper = tappedShortcut == GlassLockChrome.Action.NONE && contentGesture==0
+                        chrome.pressFingerprint(event.x, event.y, beganOnWallpaper)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -879,7 +881,9 @@ class NativeLockActivity : Activity() {
         if (hasFocus && !finished) beginTick()
         if (hasFocus) early?.let {
             early = null
-            if (android.os.SystemClock.elapsedRealtime() - earlyAt < 2000L) handler.post(it)
+            val waited = android.os.SystemClock.elapsedRealtime() - earlyAt
+            LockDiary.note("lock screen ready $waited ms after unlock was asked")
+            if (waited < 2000L) handler.post(it)
         }
     }
 

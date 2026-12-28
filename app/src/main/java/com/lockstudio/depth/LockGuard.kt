@@ -62,8 +62,9 @@ internal object LockGuard {
     private const val FILE = "lock_guard" // Not part of a backup: it describes this phone.
     private const val LOOK_MS = 7000L
     private const val AGAIN_MS = 6500L
-    private const val WATCH_AWAKE_MS = 9000L // Android keeps an alarm under 10 seconds on time.
-    private const val WATCH_ASLEEP_MS = 60_000L
+    // Android keeps an alarm under 10 seconds on time; a minute can become almost two. It never wakes the
+    // phone, and Android holds it back while the screen is off, so it is due as soon as the screen turns on.
+    private const val WATCH_MS = 9000L
     private val handler = Handler(Looper.getMainLooper())
     private var app: Context? = null
     private var expected = false
@@ -129,7 +130,7 @@ internal object LockGuard {
     /** Keeps an alarm waiting that starts the app again if Android ends it while the lock screen is needed. */
     fun watch(c: Context) {
         if (!expected || !on(c) || !locked(c) && awake(c)) return
-        runCatching { BootRecovery.watch(c, if (awake(c)) WATCH_AWAKE_MS else WATCH_ASLEEP_MS) }
+        runCatching { BootRecovery.watch(c, WATCH_MS) }
     }
 
     fun shown() {
