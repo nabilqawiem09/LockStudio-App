@@ -605,8 +605,10 @@ class NativeLockActivity : Activity() {
         drawing?.translationY = 0f
         // The Home screen wallpaper gets ready behind this screen, which still covers it.
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        var left = false
         val leave = Runnable {
-            if (glowing) {
+            if (glowing && !left) {
+                left = true
                 glowing = false
                 leaveUnlocked(true)
                 // Locked again in the meantime: the lock screen stays, without the picture above it.
@@ -639,8 +641,8 @@ class NativeLockActivity : Activity() {
      */
     private fun fadeIntoWallpaper(leave: Runnable) {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-        content?.animate()?.alpha(0f)?.setDuration(AlivePolicy.FADE)?.start()
-        handler.postDelayed(leave, AlivePolicy.FADE + 30L)
+        content?.animate()?.alpha(0f)?.setDuration(AlivePolicy.FADE)?.withEndAction(leave)?.start()
+        handler.postDelayed(leave, AlivePolicy.FADE * 8) // Never stay here, should the animation not end.
     }
 
     private fun coverWallpaper() {
