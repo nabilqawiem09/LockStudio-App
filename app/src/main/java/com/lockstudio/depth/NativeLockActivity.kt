@@ -529,6 +529,7 @@ class NativeLockActivity : Activity() {
             }
         }
         setContentView(root)
+        content = root
         prepareLit(root)
     }
 
@@ -557,6 +558,7 @@ class NativeLockActivity : Activity() {
     }
 
     private var lit: LitView? = null
+    private var content: View? = null
     private var glowing = false
     private var unlockSeenAt = 0L
 
@@ -568,6 +570,8 @@ class NativeLockActivity : Activity() {
             val picture = AliveUnlock.load(app) ?: return@Thread
             handler.post {
                 if (finished || isDestroyed || glowing) return@post
+                // Only a window that may be see-through can fade into the wallpaper. Changed now, while the display is off.
+                window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
                 lit = LitView(this, picture).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     visibility = View.GONE
@@ -599,19 +603,51 @@ class NativeLockActivity : Activity() {
         StudioAppearance.unlockSound(this)
         drawing?.animate()?.cancel()
         drawing?.translationY = 0f
+        // The Home screen wallpaper gets ready behind this screen, which still covers it.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         val leave = Runnable {
             if (glowing) {
                 glowing = false
                 leaveUnlocked(true)
                 // Locked again in the meantime: the lock screen stays, without the picture above it.
-                if (!finished) { view.reset(); view.visibility = View.GONE }
+                if (!finished) { view.reset(); view.visibility = View.GONE; coverWallpaper() }
+            }
+        }
+        var fading = false
+        val fade = Runnable {
+            if (glowing && !fading) {
+                fading = true
+                fadeIntoWallpaper(leave)
             }
         }
         view.visibility = View.VISIBLE
         // A touch skips the rest.
-        view.setOnTouchListener { _, _ -> handler.removeCallbacks(leave); handler.post(leave); true }
+        view.setOnTouchListener { _, _ ->
+            if (!fading) {
+                handler.removeCallbacks(fade)
+                handler.post(fade)
+            }
+            true
+        }
         view.start()
-        handler.postDelayed(leave, AlivePolicy.DURATION + 60L)
+        handler.postDelayed(fade, AlivePolicy.DURATION + 60L)
+    }
+
+    /**
+     * The launcher decides how this window leaves, and some slide it down over the same picture on the Home screen.
+     * No app can switch that off, so the window is made empty first. Then there is nothing left to see sliding.
+     */
+    private fun fadeIntoWallpaper(leave: Runnable) {
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        content?.animate()?.alpha(0f)?.setDuration(AlivePolicy.FADE)?.start()
+        handler.postDelayed(leave, AlivePolicy.FADE + 30L)
+    }
+
+    private fun coverWallpaper() {
+        content?.animate()?.cancel()
+        content?.alpha = 1f
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
     }
 
     private fun leaveUnlocked(alive: Boolean) {

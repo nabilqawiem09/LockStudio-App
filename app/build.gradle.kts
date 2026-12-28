@@ -48,8 +48,8 @@ android {
         // [BARU] Auto Fit/widget parity update remains compatible with stable signing.
         // [BARU] Conversation tap-to-expand and inbox notification reading.
         // [BARU] Single-source Now Bar parity for live and preview rendering.
-        versionCode = 197 // [BARU]
-        versionName = "16.0.43-beta1" // [BARU] A second picture on unlock, and the fingerprint appears only when touched.
+        versionCode = 198 // [BARU]
+        versionName = "16.0.44-beta1" // [BARU] The second picture fades into the Home screen instead of sliding away.
     }
     // [BARU] Optional owner-managed stable signing credentials from Actions secrets.
     // Never store a private signing key in repository source or APK.

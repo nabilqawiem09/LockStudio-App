@@ -24,14 +24,24 @@ def photo_file():
 
 
 def recorded(name):
-    """The colour in the middle of every frame of a screen recording."""
+    """The colours near the top, in the middle and near the bottom of every frame of a screen recording."""
     film = out / name
     adb("pull", f"/sdcard/{name}", str(film))
-    done = subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-vf", "crop=2:2:iw/2:ih/2,scale=1:1,format=rgb24",
+    done = subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-vf", "crop=4:ih*8/10:iw/2:ih/10,scale=1:3:flags=area,format=rgb24",
                            "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True, timeout=60)
     if done.returncode:
         print("      " + done.stderr.decode(errors="replace").strip()[-300:])
-    return [tuple(done.stdout[at:at + 3]) for at in range(0, len(done.stdout) - 2, 3)]
+    pixels = [tuple(done.stdout[at:at + 3]) for at in range(0, len(done.stdout) - 2, 3)]
+    return [tuple(pixels[at:at + 3]) for at in range(0, len(pixels) - 2, 3)]
+
+
+def is_lit(colour):
+    return away(colour) < 40
+
+
+def away(colour):
+    """How far a colour is from the second picture."""
+    return max(abs(a - b) for a, b in zip(colour, LIT))
 
 
 def comes_alive():
@@ -49,11 +59,14 @@ def comes_alive():
         sh("pkill -INT screenrecord")
         said = recorder.communicate(timeout=30)[0].decode(errors="replace").strip()
         home()
-        colours = recorded(name)
-        print(f"      {len(colours)} frames while unlocking: {list(dict.fromkeys(colours))[:60]} {said}", flush=True)
-        if any(all(abs(a - b) < 40 for a, b in zip(colour, LIT)) for colour in colours):
-            return True
-    return False
+        frames = recorded(name)
+        print(f"      {len(frames)} frames while unlocking: {list(dict.fromkeys(frames))[:60]} {said}", flush=True)
+        full = [at for at, frame in enumerate(frames) if all(map(is_lit, frame))]
+        if full:
+            # Sliding away would show the picture unchanged in one part of the screen after it has left another.
+            rest = [sorted(map(away, frame)) for frame in frames[full[-1] + 1:]]
+            return True, not any(parts[0] < 25 and parts[-1] > 110 for parts in rest)
+    return False, False
 
 
 def print_pixels():
@@ -105,7 +118,9 @@ check("lock screen appears after waking", shown() or wait(fallback, 4))
 check("PIN unlocks the phone", unlock())
 check("lock screen is gone after unlocking", wait(lambda: LOCK not in front(), 6))
 home()
-check("the second picture shows while unlocking", comes_alive())
+alive, fades = comes_alive()
+check("the second picture shows while unlocking", alive)
+check("the second picture fades away as a whole", fades)
 check("the app notes the second picture", "unlock: second picture" in history())
 # A swipe up brings Android's PIN screen, also when it comes right after the screen turns on.
 for pause in (.2, .8, 2):

@@ -29,6 +29,8 @@ import kotlin.math.roundToInt
 /** Timing and framing of the effect, free of Android APIs for JVM tests. */
 internal object AlivePolicy {
     const val DURATION = 700L
+    /** Then the lock screen fades into the Home screen wallpaper. */
+    const val FADE = 200L
 
     /** How much of the second picture shows: a soft start, like a lamp warming up, and a soft end. */
     fun glow(elapsed: Long): Float {
