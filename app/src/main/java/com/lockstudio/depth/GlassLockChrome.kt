@@ -1168,14 +1168,15 @@ internal class GlassLockChrome(private val context: Context) {
         val pills=NotificationStyles.place(context,main,chips,area.left,area.right,area.bottom,rows)
         val behind=backdrop()
         val reach=dp(4f)
-        moved(canvas,newest,pills.main,area){NotificationStyles.pill(context,canvas,RectF(pills.main).apply{offset(it,0f)},main,behind)}
+        val lane=RectF(0f,area.top,surfaceW,area.bottom) // A swiped pill leaves over the edge of the screen.
+        moved(canvas,newest,pills.main,lane){NotificationStyles.pill(context,canvas,RectF(pills.main).apply{offset(it,0f)},main,behind)}
         cardHits.add(RectF(pills.main).apply{inset(0f,-reach)} to newest)
         // The only line stands for everything, so it opens the whole list.
         if(alone)moreHit.set(pills.main)
         pills.chips.forEachIndexed{i,box->
             val first=apps[i].first()
             if(apps[i].size>1||groupKeys.containsKey(first.key))groupKeys[first.key]=appScope(first)
-            moved(canvas,first,box,area){NotificationStyles.chip(context,canvas,RectF(box).apply{offset(it,0f)},chips[i],behind)}
+            moved(canvas,first,box,lane){NotificationStyles.chip(context,canvas,RectF(box).apply{offset(it,0f)},chips[i],behind)}
             cardHits.add(RectF(box).apply{inset(-reach,-reach)} to first)
         }
         pills.more?.let{box->
