@@ -1002,7 +1002,7 @@ internal class GlassLockChrome(private val context: Context) {
                 val fill=if(primary)if(light)0x220078ff else 0x3377b4ff else if(light)0x14717179 else 0x22ffffff
                 if(LiquidCardGlass.cards(context))LiquidCardGlass.row(context,canvas,visual,dp(12f),light,fill)
                 else{paint.reset();paint.isAntiAlias=true;paint.color=fill;canvas.drawRoundRect(visual,dp(12f),dp(12f),paint)}
-                label(canvas,title,visual.centerX(),visual.centerY()+dp(5f),13f,if(primary)if(light)0xff005bbb.toInt() else 0xffb4d6ff.toInt() else IosNotificationCard.primary(light),true,visual.width()-dp(10f))
+                label(canvas,title,visual.centerX(),visual.centerY()+dp(5f),13f,if(primary&&!(NotificationFrost.on(context)&&LiquidCardGlass.cards(context)))if(light)0xff005bbb.toInt() else 0xffb4d6ff.toInt() else IosNotificationCard.primary(light),true,visual.width()-dp(10f))
             }
             if(item.replyLabel!=null){
                 replyHit.set(left+dp(6f),actionsTop,mid,cardBottom)
@@ -1317,6 +1317,7 @@ internal class GlassLockChrome(private val context: Context) {
         (view as? MultiStyleDepthClockView)?.keepWidgetsBelow(smartWidgets.playerOpen)
         arrangement=(view as? MultiStyleDepthClockView)?.widgetArrangement()
         surfaceW=w;surfaceH=h;wallpaper=(view as? MultiStyleDepthClockView)?.layerProvider?.invoke()?.background // [BARU]
+        NotificationFrost.backdrop(context,wallpaper,w,h)
         // [BARU] Orbit editor preview matches real bounded accessory geometry.
         if(layout==LockLayout.ORBIT){
             val authY=h*FingerprintLocation.y(context)
@@ -1403,6 +1404,7 @@ internal class GlassLockChrome(private val context: Context) {
         val layers=(view as? MultiStyleDepthClockView)?.displayArtwork?: (view as? MultiStyleDepthClockView)?.layerProvider?.invoke()
         wallpaper=if(prefs.getBoolean("portrait_enabled",false))layers?.portrait?:layers?.background else layers?.background
         surfaceW=w;surfaceH=h // [BARU] Set before drawing shortcuts, not only cards.
+        NotificationFrost.backdrop(context,wallpaper,w,h)
         headBottom=NotificationFold.headBottom(context,layers,w,h)
         val woke=(view as? MultiStyleDepthClockView)?.wakeSequence()
         actualClockBottom=(view as? MultiStyleDepthClockView)?.actualClockBottom()

@@ -1120,7 +1120,7 @@ class MainActivity : Activity() {
         toggle(local("Liquid glass","Liquid glass"),LiquidCardGlass.KEY,true)
         label(local("Notifikasi, widget, butang dan Now Bar jadi kaca jernih yang membengkokkan wallpaper di tepi. Bila dimatikan, semuanya kembali gelap seperti dulu.","Notifications, widgets, buttons and the Now Bar become clear glass that bends the wallpaper at its edge. Turn this off for the earlier, denser look."),12f)
         toggle(local("Frost glass","Frost glass"),NotificationFrost.KEY,false)
-        label(local("Kaca susu untuk kad notifikasi, senarai dan mesej yang dibuka. Pilih cerah atau gelap pada Tema notifikasi. Widget, butang dan Now Bar tidak berubah.","Milky glass for the notification cards, the list and opened messages. Choose light or dark under Notification theme. Widgets, buttons and the Now Bar stay as they are."),12f)
+        label(local("Kaca jernih yang kabur untuk kad notifikasi, senarai dan mesej yang dibuka; warna wallpaper kekal nampak. Pilih cerah atau gelap pada Tema notifikasi. Widget, butang dan Now Bar tidak berubah.","Clear frosted glass for the notification cards, the list and opened messages; the wallpaper keeps its colours. Choose light or dark under Notification theme. Widgets, buttons and the Now Bar stay as they are."),12f)
         // [BARU] Cards follow the shared matte surface and transparency switch.
         choice(local("Tema notifikasi","Notification theme"),"smart_notification_theme","dark",listOf("dark","light","system"),listOf(local("Gelap","Dark"),local("Cerah","Light"),local("Sistem","System")))
         toggle(local("Kumpulkan notifikasi","Group notifications"),"smart_notification_group",true)

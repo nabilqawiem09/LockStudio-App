@@ -122,6 +122,7 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
         }else{
             if(examples.isNotEmpty()&&mode!=3)widgetBottom=widgets.draw(canvas,w,h,end-86*d,layers?.background,false,sampleTop=top,sampleIds=examples)
             if(p.getBoolean("glass_notifications",true)){
+                NotificationFrost.backdrop(context,layers?.background,w,h)
                 val y=max(top,widgetBottom+8*d).coerceAtLeast(end-116*d)
                 if(end-y>=70*d){
                     val r=RectF(16*d,y,w-16*d,end)

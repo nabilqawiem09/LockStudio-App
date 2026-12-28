@@ -86,11 +86,14 @@ internal object NotificationLooks {
     // [BARU] Single GlassLock notification design; only the color theme is selectable.
     // [BARU] Only the two approved standard materials. Unknown/old variants normalize safely.
     fun material(c:Context)=if(DepthStore.prefs(c).getString("notification_glass_material","liquid")=="frosted")"frosted" else "liquid"
-    /** Theme of the notification cards. Frosted cards keep the chosen theme when all colours follow the wallpaper. */
-    fun light(c:Context)=if(NotificationFrost.on(c))chosen(c) else shared(c)
+    /** Whether the notification cards carry dark text. Frosted cards keep the chosen theme when all colours follow the wallpaper. */
+    fun light(c:Context)=if(!NotificationFrost.on(c))shared(c) else if(SafeMode.reduced)chosen(c) else NotificationFrost.darkText(chosen(c))
     /** Theme of the widgets. */
     fun shared(c:Context)=WallpaperPalette.now?.light?:chosen(c)
-    private fun chosen(c:Context)=when(DepthStore.prefs(c).getString("smart_notification_theme","dark")){"light"->true;"system"->StudioAppearance.light(c);else->false}
+    /** Theme of solid cards outside the lock screen. */
+    fun solid(c:Context)=if(NotificationFrost.on(c))chosen(c) else shared(c)
+    /** The theme picked for the notification cards. */
+    fun chosen(c:Context)=when(DepthStore.prefs(c).getString("smart_notification_theme","dark")){"light"->true;"system"->StudioAppearance.light(c);else->false}
     fun configure(a:Activity,changed:()->Unit){
         val p=DepthStore.prefs(a)
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(20,12,20,12)}

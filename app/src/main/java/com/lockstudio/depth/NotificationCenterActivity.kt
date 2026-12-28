@@ -130,11 +130,11 @@ class NotificationCenterActivity : Activity() {
                         orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(6),dp(12),dp(6))
                         background=android.graphics.drawable.GradientDrawable().apply{
                             cornerRadius=dp(14).toFloat()
-                            setColor(if(NotificationLooks.light(this@NotificationCenterActivity))0xffe7e7eb.toInt() else 0xff222226.toInt())
+                            setColor(if(NotificationLooks.solid(this@NotificationCenterActivity))0xffe7e7eb.toInt() else 0xff222226.toInt())
                         }
                     }
                     val stamp=if(message.timestamp>0L)android.text.format.DateFormat.getTimeFormat(this).format(java.util.Date(message.timestamp)) else ""
-                    val light=NotificationLooks.light(this)
+                    val light=NotificationLooks.solid(this)
                     row.addView(TextView(this).apply{text=message.sender+"  "+stamp;textSize=12f;typeface=Typeface.DEFAULT_BOLD;setTextColor(IosNotificationCard.secondary(light))})
                     row.addView(TextView(this).apply{text=message.body;textSize=14f;setTextColor(IosNotificationCard.primary(light));setPadding(0,dp(4),0,0)})
                     details.addView(row,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(6)})

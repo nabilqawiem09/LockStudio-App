@@ -103,7 +103,7 @@ internal object IosNotificationCard {
         canvas.drawText(value.toString(),r.centerX(),r.centerY()-(p.ascent()+p.descent())/2f,p)
     }
     fun bind(c:Context,view:View,n:LockNotificationService.Companion.Entry){
-        val light=NotificationLooks.light(c)
+        val light=NotificationLooks.solid(c)
         // [BARU] Use measured bounds, including large font / display sizes.
         val d=c.resources.displayMetrics.density
         val capsule=GradientDrawable().apply{cornerRadius=42f*d;setColor(capsuleFill(light))}

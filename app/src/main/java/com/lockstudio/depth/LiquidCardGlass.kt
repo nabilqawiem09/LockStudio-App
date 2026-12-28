@@ -60,7 +60,7 @@ internal object LiquidGlassPolicy {
 }
 
 /** Darkest and brightest areas of the wallpaper, read once per picture. Main thread only. */
-private object BackdropLevels {
+internal object BackdropLevels {
     private const val COLUMNS = 24
     private const val ROWS = 48
     private var source: Bitmap? = null
@@ -69,23 +69,33 @@ private object BackdropLevels {
 
     /** Grey range under [box], where [dest] is the wallpaper's place on screen. */
     fun range(image: Bitmap, dest: RectF, box: RectF): Pair<Float, Float> {
+        var low = 1f
+        var high = 0f
+        // Without a reading, assume the worst case for both themes.
+        if (!each(image, dest, box) { low = min(low, it); high = max(high, it) }) return 0f to 1f
+        return low to high
+    }
+
+    /** Average grey under [box]; a middle grey without a reading. */
+    fun average(image: Bitmap, dest: RectF, box: RectF): Float {
+        var sum = 0f
+        var count = 0
+        return if (each(image, dest, box) { sum += it; count++ }) sum / count else .5f
+    }
+
+    private fun cell(at: Float, start: Float, size: Float, count: Int) = ((at - start) / size * count).toInt().coerceIn(0, count - 1)
+
+    private inline fun each(image: Bitmap, dest: RectF, box: RectF, visit: (Float) -> Unit): Boolean {
         if (image !== source || image.generationId != generation) {
             source = image
             generation = image.generationId
             levels = runCatching { read(image) }.getOrNull()
         }
-        // Without a reading, assume the worst case for both themes.
-        val grid = levels ?: return 0f to 1f
-        fun cell(at: Float, start: Float, size: Float, count: Int) = ((at - start) / size * count).toInt().coerceIn(0, count - 1)
-        var low = 1f
-        var high = 0f
+        val grid = levels ?: return false
         for (y in cell(box.top, dest.top, dest.height(), ROWS)..cell(box.bottom, dest.top, dest.height(), ROWS))
-            for (x in cell(box.left, dest.left, dest.width(), COLUMNS)..cell(box.right, dest.left, dest.width(), COLUMNS)) {
-                val level = grid[y * COLUMNS + x]
-                low = min(low, level)
-                high = max(high, level)
-            }
-        return low to high
+            for (x in cell(box.left, dest.left, dest.width(), COLUMNS)..cell(box.right, dest.left, dest.width(), COLUMNS))
+                visit(grid[y * COLUMNS + x])
+        return true
     }
 
     private fun read(image: Bitmap): FloatArray {
@@ -174,28 +184,36 @@ internal object LiquidCardGlass {
         place.postTranslate(dest.left, dest.top)
         photo.setLocalMatrix(place)
         val corner = radius.coerceIn(0f, min(box.width(), box.height()) / 2f)
-        val tint = WallpaperPalette.now?.card(light) ?: if (light) 0xfff4f6fb.toInt() else 0xff141a26.toInt()
         val (darkest, brightest) = BackdropLevels.range(image, dest, box)
 
         val saved = canvas.save()
         shape.rewind()
         shape.addRoundRect(box, corner, corner, Path.Direction.CW)
         canvas.clipPath(shape)
-        val softened = if (frost) flat(canvas, photo, box, NotificationFrost.SATURATION) else backdrop(context, canvas, photo, box, corner, density, light)
-        val peak = if (softened) LiquidGlassPolicy.soften(brightest) else brightest
-        val readable = LiquidGlassPolicy.tintAlpha(darkest, peak, LiquidGlassPolicy.grey(tint), light)
-        val alpha = ((if (frost) NotificationFrost.tintAlpha(readable, light) else readable) + denser.coerceAtLeast(0f)).coerceAtMost(1f)
-        paint.reset()
-        paint.color = tint and 0xffffff or ((alpha * 255f).toInt() shl 24)
-        canvas.drawRect(box, paint)
+        val bright = if (frost) NotificationLooks.chosen(context) else light
         if (frost) {
+            val look = FrostPolicy.look(bright, light)
+            val shader = NotificationFrost.shader(canvas, photo, look)
+            if (shader == null) flat(canvas, photo, box, NotificationFrost.colours(look, darkest, brightest)) else {
+                paint.reset()
+                paint.isAntiAlias = true
+                paint.shader = shader
+                canvas.drawRect(box, paint)
+            }
             paint.reset()
             paint.shader = NotificationFrost.grain
+            canvas.drawRect(box, paint)
+        } else {
+            val tint = WallpaperPalette.now?.card(light) ?: if (light) 0xfff4f6fb.toInt() else 0xff141a26.toInt()
+            val peak = if (backdrop(context, canvas, photo, box, corner, density, light)) LiquidGlassPolicy.soften(brightest) else brightest
+            val readable = LiquidGlassPolicy.tintAlpha(darkest, peak, LiquidGlassPolicy.grey(tint), light)
+            paint.reset()
+            paint.color = tint and 0xffffff or (((readable + denser.coerceAtLeast(0f)).coerceAtMost(1f) * 255f).toInt() shl 24)
             canvas.drawRect(box, paint)
         }
         // Light from above, gone before it reaches the text of a compact card.
         val sheen = min(box.height() * .45f, 46f * density)
-        paint.shader = LinearGradient(0f, box.top, 0f, box.top + sheen, if (light) 0x55ffffff else 0x1fffffff, 0x00ffffff, Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, box.top, 0f, box.top + sheen, if (light) 0x55ffffff else if (bright) 0x33ffffff else 0x1fffffff, 0x00ffffff, Shader.TileMode.CLAMP)
         canvas.drawRect(box.left, box.top, box.right, box.top + sheen, paint)
         canvas.restoreToCount(saved)
         rim(canvas, box, corner, density, 1.2f, 1f)
@@ -227,19 +245,19 @@ internal object LiquidCardGlass {
             Log.w("LockStudioOptics", "Lens unavailable; cards stay flat", e)
         }
         // Android 12 and older, software canvases and power saving: the same glass without the bend.
-        return flat(canvas, photo, box, SATURATION)
+        flat(canvas, photo, box, ColorMatrix().apply { setSaturation(SATURATION) })
+        return false
     }
 
-    /** The blurred wallpaper without a bend. Bright areas stay as they are, so this is always false. */
-    private fun flat(canvas: Canvas, photo: BitmapShader, box: RectF, saturation: Float): Boolean {
+    /** The blurred wallpaper without a bend. */
+    private fun flat(canvas: Canvas, photo: BitmapShader, box: RectF, colours: ColorMatrix) {
         paint.reset()
         paint.isAntiAlias = true
         paint.isFilterBitmap = true
         paint.shader = photo
-        paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(saturation) })
+        paint.colorFilter = ColorMatrixColorFilter(colours)
         canvas.drawRect(box, paint)
         paint.colorFilter = null
-        return false
     }
 
     /** A bright line on the lit corner that fades along the sides and returns opposite. */
