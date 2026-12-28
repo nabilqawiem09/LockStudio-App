@@ -79,7 +79,7 @@ def comes_alive():
         for _ in range(8):
             sh("input tap 30 1300")
         sh("settings put system show_touches 0")
-        time.sleep(.5)
+        time.sleep(2)
         sh("pkill -INT screenrecord")
         sh("settings put global animator_duration_scale 1")
         said = recorder.communicate(timeout=30)[0].decode(errors="replace").strip()
