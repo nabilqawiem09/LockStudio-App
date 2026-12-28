@@ -24,19 +24,43 @@ def photo_file():
 
 
 def recorded(name):
-    """The colour in the middle of every frame of a screen recording."""
+    """The colours near the top, in the middle and near the bottom of every frame of a screen recording."""
     film = out / name
     adb("pull", f"/sdcard/{name}", str(film))
-    done = subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-vf", "crop=2:2:iw/2:ih/2,scale=1:1,format=rgb24",
+    done = subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-vf", "crop=4:ih*8/10:iw/2:ih/10,scale=1:3:flags=area,format=rgb24",
                            "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True, timeout=60)
     if done.returncode:
         print("      " + done.stderr.decode(errors="replace").strip()[-300:])
-    return [tuple(done.stdout[at:at + 3]) for at in range(0, len(done.stdout) - 2, 3)]
+    pixels = [tuple(done.stdout[at:at + 3]) for at in range(0, len(done.stdout) - 2, 3)]
+    return [tuple(pixels[at:at + 3]) for at in range(0, len(pixels) - 2, 3)]
+
+
+def blend(frame, picture, home):
+    """
+    Whether a frame is the second picture partly faded into the Home screen, equally much everywhere.
+    The picture is compared as it was recorded, because a recording can shift its colour a little.
+    """
+    for step in range(2, 9):
+        part = step / 10
+        if all(abs(lit * (1 - part) + behind * part - seen) < 16
+               for colours in zip(frame, picture, home) for seen, lit, behind in zip(*colours)):
+            return True
+    return False
+
+
+def is_lit(colour):
+    return away(colour) < 40
+
+
+def away(colour):
+    """How far a colour is from the second picture."""
+    return max(abs(a - b) for a, b in zip(colour, LIT))
 
 
 def comes_alive():
     """Unlock while the screen is recorded: a single screenshot can take longer than the whole effect."""
-    for number in range(3):
+    shows = False
+    for number in range(4):
         sleep()
         wake()
         shown()
@@ -44,16 +68,28 @@ def comes_alive():
         recorder = subprocess.Popen(["adb", "shell", f"screenrecord --size 320x720 --time-limit 60 /sdcard/{name}"],
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         time.sleep(1.5)
+        # An emulator records few frames, so the fade takes a second here instead of a fifth of it.
+        sh("settings put global animator_duration_scale 5")
         unlock()
-        time.sleep(1)
+        wait(lambda: LOCK not in front(), 8)
+        time.sleep(2)
         sh("pkill -INT screenrecord")
+        sh("settings put global animator_duration_scale 1")
         said = recorder.communicate(timeout=30)[0].decode(errors="replace").strip()
         home()
-        colours = recorded(name)
-        print(f"      {len(colours)} frames while unlocking: {list(dict.fromkeys(colours))[:60]} {said}", flush=True)
-        if any(all(abs(a - b) < 40 for a, b in zip(colour, LIT)) for colour in colours):
-            return True
-    return False
+        frames = recorded(name)
+        print(f"      {len(frames)} frames while unlocking: {list(dict.fromkeys(frames))[:60]} {said}", flush=True)
+        full = [at for at, frame in enumerate(frames) if all(map(is_lit, frame))]
+        if full:
+            rest = frames[full[-1] + 1:]
+            print(f"      after it: {list(dict.fromkeys(rest))[:60]}", flush=True)
+            shows = True
+            if not rest:
+                continue  # The recorder stopped before the picture had gone, so this recording cannot tell.
+            # Sliding away would show the picture unchanged in one part of the screen after it has left another.
+            slides = any(min(map(away, frame)) < 25 and max(map(away, frame)) > 110 for frame in rest)
+            return True, not slides and any(blend(frame, frames[full[-1]], rest[-1]) for frame in rest)
+    return shows, False
 
 
 def print_pixels():
@@ -66,6 +102,18 @@ def print_pixels():
         row = body[(y * width + width * 42 // 100) * 4:(y * width + width * 58 // 100) * 4]
         count += sum(1 for i in range(0, len(row), 4) if min(row[i:i + 3]) > 190)
     return count
+
+
+def screen_colour():
+    """The colour of the wallpaper on the left edge, half way down, where no part of the lock screen is."""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    width, height = struct.unpack("<II", raw[:8])
+    at = len(raw) - width * height * 4 + (height * 55 // 100 * width + 4) * 4
+    return tuple(raw[at:at + 3])
+
+
+def shows(colour, seconds=10):
+    return wait(lambda: max(abs(a - b) for a, b in zip(screen_colour(), colour)) < 30, seconds)
 
 
 def tap_photo():
@@ -105,13 +153,18 @@ check("lock screen appears after waking", shown() or wait(fallback, 4))
 check("PIN unlocks the phone", unlock())
 check("lock screen is gone after unlocking", wait(lambda: LOCK not in front(), 6))
 home()
-check("the second picture shows while unlocking", comes_alive())
+alive, fades = comes_alive()
+check("the second picture shows while unlocking", alive)
+check("the second picture fades away as a whole", fades)
 check("the app notes the second picture", "unlock: second picture" in history())
 # A swipe up brings Android's PIN screen, also when it comes right after the screen turns on.
 for pause in (.2, .8, 2):
     check(f"no swipe on LockStudio is lost {pause} s after waking",
           first_try(f"swiped after {pause} s", swipe_up, pause, 24 if pause < .5 else 5))
 print("      " + "\n      ".join(line for line in history().splitlines() if re.search("unlock|swipe|touch|closed", line)), flush=True)
+
+check("Android is not asked for its PIN screen again after the unlock",
+      not re.search(r"unlock: second picture\n.*the PIN screen is missing", history()))
 
 # The fingerprint is hidden until a finger is on it or close to it. CANCEL lifts the finger without a tap.
 home()
@@ -133,6 +186,27 @@ for place, x in (("on", 50), ("near", 32)):
     check(f"the fingerprint hides again after a touch {place} it", print_pixels() <= hidden + 20)
 unlock()
 home()
+
+# Focus modes: each has its own wallpaper, and a button on the lock screen goes to the next one.
+normal, special = (20, 60, 90), (120, 30, 140)
+sh(f"am broadcast -W -n {APP}/.FocusProbe -a create --es name Work --ei colour {(255 << 24 | 120 << 16 | 30 << 8 | 140) - (1 << 32)}")
+sleep()
+wake()
+shown()
+check("the lock screen shows the wallpaper of the focus mode", shows(special))
+density = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
+button = f"{round(wide - 45 * density)} {round(min(tall * .91, tall - 71 * density))}"
+sh(f"input tap {button}")
+check("the focus button brings the normal wallpaper back", shows(normal))
+check("the focus button does not unlock the phone", locked() and LOCK in front())
+sh(f"input tap {button}")
+check("the focus button turns the mode on again", shows(special))
+sh(f"input tap {button}")
+print(f"      colour: {screen_colour()}, " + "; ".join(line for line in history().splitlines()[-12:] if "focus" in line), flush=True)
+shows(normal)
+unlock()
+home()
+sh(f"am broadcast -W -n {APP}/.FocusProbe -a clear")
 
 # Opening the app brings an older wallpaper to the chosen size. The scan of an older
 # wallpaper may first save its layers in a new folder, so look in the one in use.

@@ -228,11 +228,24 @@ class MainActivity : Activity() {
             defaults.putString("master_material",if(prefs.getBoolean("master_gradient",false))"gradient" else "preset")
         defaults.apply()
         activeTab = (state?.getInt("dashboard_tab") ?: 0).coerceIn(0,5)
+        adjustNext = state?.getBoolean("adjust_next") ?: false
         FlowAccent.follow(prefs, layers?.background)
         shownAccent = FlowAccent.style(prefs)
         FlowUi.apply(this)
         buildUi()
         prefs.registerOnSharedPreferenceChangeListener(liveSettings)
+        if(state==null)pickIfAsked()
+    }
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pickIfAsked()
+    }
+    /** A focus mode asks for its wallpaper here, so it goes through the same steps as any other. */
+    private fun pickIfAsked(){
+        if(!intent.getBooleanExtra(FocusModes.PICK,false))return
+        intent.removeExtra(FocusModes.PICK)
+        if(!busy&&!PhotoPicker.open(this,PhotoPicker.IMAGE,100))status.text=getString(R.string.studio_text_018)
     }
 
     private var shownAccent = 0
@@ -240,7 +253,7 @@ class MainActivity : Activity() {
     private fun recolor() {
         if (isDestroyed || isFinishing || busy || !hasWindowFocus()) return
         if (loadedRevision == prefs.getLong("revision", 0L)) FlowAccent.follow(prefs, layers?.background)
-        if (FlowAccent.style(prefs) != shownAccent) recreate()
+        if (FlowAccent.style(prefs) != shownAccent) recreate() else offerAdjust()
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -250,6 +263,7 @@ class MainActivity : Activity() {
     // [BARU] Restore the selected tab across Activity recreation.
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("dashboard_tab", activeTab)
+        outState.putBoolean("adjust_next", adjustNext)
         super.onSaveInstanceState(outState)
     }
 
@@ -470,6 +484,9 @@ class MainActivity : Activity() {
                 layers=updated;loadedRevision=prefs.getLong("revision",0L);syncClockSliders();tabPreview?.invalidate()
             }
         }
+        intelligentTargets["focus_modes"]=0 to button(local("Mod fokus","Focus modes"),R.drawable.flow_ic_focus){
+            if(!busy)startActivity(Intent(this,FocusModesActivity::class.java))
+        }.also{row->settingSync.add{FlowUi.row(row,local("Mod fokus","Focus modes"),FocusModes.active(this)?.name?:local("Biasa","Normal"))}}
         // [BARU] Saved wallpaper profiles and portable backup.
         intelligentTargets["profiles"]=0 to button(local("Profil wallpaper & backup","Wallpaper profiles & backup")+"  ›",R.drawable.flow_ic_profiles){
             if(!busy)WallpaperProfiles.configure(this){refreshProfileArtwork()}
@@ -480,6 +497,9 @@ class MainActivity : Activity() {
         intelligentTargets[PhotoQuality.KEY]=0 to button(local("Kualiti wallpaper","Wallpaper quality"),R.drawable.flow_ic_picture){
             if(!busy)choosePhotoQuality()
         }.also{qualityRow=it;showPhotoQuality()}
+        intelligentTargets["wallpaper_frame"]=0 to button(WallpaperFrame.title(this),R.drawable.flow_ic_crop){
+            if(!busy)adjustWallpaper()
+        }.also{row->settingSync.add{FlowUi.row(row,WallpaperFrame.title(this),WallpaperFrame.status(this))}}
         intelligentTargets["cinematic_video"]=0 to button("Cinematic Video Studio  ›",R.drawable.flow_ic_movie){
             if(!busy)CinematicStudio.show(this,layers)
         } // [BARU]
@@ -1090,10 +1110,13 @@ class MainActivity : Activity() {
         sectionStart(3,"NOTIFICATION STUDIO",this@MainActivity.getString(R.string.studio_text_007),this@MainActivity.getString(R.string.studio_text_066))
         group(local("Mod & paparan","Mode & appearance"))
         toggle(this@MainActivity.getString(R.string.studio_text_068), "glass_notifications", true)
+        choice(local("Gaya notifikasi","Notification style"),NotificationStyle.KEY,NotificationStyle.CLASSIC.id,NotificationStyle.entries.map{it.id},
+            listOf(local("Kad biasa","Cards"),local("Kaca warna app","App colour glass"),local("Kapsul kecil","Small pills"),local("Garis masa","Timeline")))
+        label(local("Kapsul kecil: mesej terbaru satu baris, aplikasi lain tunjuk ikon dan jumlah. Garis masa: semua dalam satu panel ikut masa. Ketik untuk baca, leret ke atas untuk lihat semua.","Small pills: the newest message in one line, other apps as an icon and a count. Timeline: everything in one panel by time. Tap to read, swipe up to see all."),12f)
         // [BARU] Keep classic cards available. Dot mode applies only to the custom lockscreen.
         toggle(if(StudioLocale.ms(this))"Ikon aplikasi sahaja" else "App icons only","notification_dot_mode",false)
         label(if(StudioLocale.ms(this))"Ikon kecil tanpa bingkai. Tekan untuk buka atau tutup kad; leret ikon untuk aplikasi lain. Privasi Android kekal." else "Small frameless icons. Tap to expand or collapse a card; swipe icons for more apps. Android privacy still applies.",12f)
-        toggle(local("Kad lutsinar","Transparent cards"),"notifications_transparent",false) // [BARU]
+        toggle(local("Kad lutsinar (gaya Kad biasa)","Transparent cards (Cards style)"),"notifications_transparent",false) // [BARU]
         toggle(local("Liquid glass","Liquid glass"),LiquidCardGlass.KEY,true)
         label(local("Notifikasi, widget, butang dan Now Bar jadi kaca jernih yang membengkokkan wallpaper di tepi. Bila dimatikan, semuanya kembali gelap seperti dulu.","Notifications, widgets, buttons and the Now Bar become clear glass that bends the wallpaper at its edge. Turn this off for the earlier, denser look."),12f)
         // [BARU] Cards follow the shared matte surface and transparency switch.
@@ -1468,7 +1491,8 @@ class MainActivity : Activity() {
                         layers = prepared
                         loadedRevision=prefs.getLong("revision",0L)
                         selected = null
-                        syncClockSliders()
+                        syncSettings();syncClockSliders()
+                        adjustNext=true
                         setBusy(false, if (fit != null) // [BARU] Report only applied fits.
                             this@MainActivity.getString(R.string.studio_text_107)
                             else this@MainActivity.getString(R.string.studio_text_108),
@@ -1504,6 +1528,21 @@ class MainActivity : Activity() {
         retry.isEnabled = !busy && selected != null
         applyWallpaper.isEnabled = !busy && layers != null
         if (!busy) recolor()
+    }
+
+    private fun adjustWallpaper(){
+        WallpaperFrame.show(this,layers){revision->
+            loadedRevision=revision
+            syncSettings();preview.invalidate();tabPreview?.invalidate();refreshGallery()
+        }
+    }
+
+    // A new picture is shown at once for cropping. The screen may first be rebuilt in the colours of that picture.
+    private var adjustNext=false
+    private fun offerAdjust(){
+        if(!adjustNext||busy||isDestroyed||isFinishing||!hasWindowFocus())return
+        adjustNext=false
+        adjustWallpaper()
     }
 
     private fun showPhotoQuality() {

@@ -7,4 +7,5 @@
     <string name="accessibility_service_description">Skrin kunci kosmetik pilihan dengan mod Activity dan overlay. Leret ke atas separuh skrin atau tekan pintasan pengesahan Android. Sistem mengendalikan semua pengesahan. Kandungan skrin dan kelayakan tidak dibaca.</string>
     <string name="auth_shortcut_label">Pengesahan Android</string>
     <string name="auth_overlay_hint">Wallpaper hiasan LockStudio. Leret ke atas atau aktifkan pengesahan Android. Ikon ialah pintasan, bukan pembaca cap jari.</string>
+    <string name="focus_tile">Fokus LockStudio</string>
 </resources>

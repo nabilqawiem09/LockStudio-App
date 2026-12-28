@@ -463,7 +463,7 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
                 ?: DepthMode.STANDARD
 
         // Sample the actual ML Kit alpha mask, accounting for the same
-        // center crop used by DepthRenderer. Do not rescan on every draw.
+        // frame used by DepthRenderer. Do not rescan on every draw.
         // The robust column percentile avoids a stray opaque pixel at the edge.
         fun autoFitToWallpaperSubject(foreground: Bitmap, screenAspect: Float): AutoFit? {
             if (foreground.width < 2 || foreground.height < 2 || foreground.isRecycled) return null
@@ -471,11 +471,10 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
                 foreground.copy(Bitmap.Config.ARGB_8888, false) ?: return null else foreground
             try {
                 val aspect = screenAspect.coerceIn(0.30f, 2.0f)
-                val scale = max(aspect / software.width, 1f / software.height)
-                val dw = software.width * scale
-                val dh = software.height * scale
-                val left = (aspect - dw) / 2f
-                val top = (1f - dh) / 2f
+                val frame = WallpaperFrame.of(foreground)
+                val scale = frame.scale(software.width, software.height, aspect, 1f)
+                val left = Framing.start(aspect, software.width * scale, frame.x)
+                val top = Framing.start(1f, software.height * scale, frame.y)
                 val yStep = max(1, software.height / 220)
                 val contour = ArrayList<Pair<Float, Float>>()
                 for (column in 0..40) {

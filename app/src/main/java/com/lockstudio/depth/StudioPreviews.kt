@@ -109,8 +109,8 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
             // [BARU] One bounded allocation in both editor and dashboard preview.
             val enabled=p.getBoolean("glass_notifications",true)
             val dots=StudioV16.dots(context) // [BARU] Same compact mode as runtime.
-            val transparent=p.getBoolean("notifications_transparent",false /* [BARU] */)
-            val limit=layout.widgetLimit(end,d,enabled,dots,transparent,NotificationStackPolicy.previewCount) // [BARU] Match live three-card reservation.
+            val transparent=NotificationStyle.transparent(context)
+            val limit=layout.widgetLimit(end,d,enabled,dots,transparent,NotificationStackPolicy.previewCount,NotificationStyle.current(context)) // [BARU] Match live three-card reservation.
             if(examples.isNotEmpty()&&mode!=3)
                 widgetBottom=widgets.draw(canvas,w,h,limit,layers?.background,false,sampleTop=top,sampleIds=examples,arrangement=plan)
             if(enabled){ // [BARU] Same stack and overflow count as the editor/live chrome.
@@ -128,7 +128,7 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
                     // Same card painter as live; no private message.
                     IosNotificationCard.draw(context,canvas,r,"WhatsApp · "+StudioLocale.t(context,"Sample"),
                         "Aiman",StudioLocale.t(context,"Example message • not a real notification"),"2m",null,
-                        if(StudioLocale.ms(context))"Baca lanjut  ›" else "Read more  ›",drawSurface=!p.getBoolean("notifications_transparent",false /* [BARU] */),
+                        if(StudioLocale.ms(context))"Baca lanjut  ›" else "Read more  ›",drawSurface=!NotificationStyle.transparent(context),
                         optics=notificationOptics,wallpaper=layers?.background,screenW=w,screenH=h) // [BARU]
                 }
             }

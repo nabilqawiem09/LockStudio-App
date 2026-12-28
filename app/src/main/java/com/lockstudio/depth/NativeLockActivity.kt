@@ -80,6 +80,13 @@ internal object NativeLockSession {
         return true
     }
 
+    /** The wallpaper changed while the lock screen is showing. */
+    fun renew(artwork: DepthStore.Layers) {
+        if (consumed || layers === artwork) return
+        if (layers != null) layers = artwork
+        active?.get()?.renew(artwork)
+    }
+
     fun release(activity: NativeLockActivity) {
         if (active?.get() !== activity) return
         active = null
@@ -352,7 +359,7 @@ class NativeLockActivity : Activity() {
                     AccessibilityNodeInfo.ACTION_DISMISS -> { LockGuard.done(); closeWithoutUnlock() }
                     0x01020001,0x01020002 -> if(!requesting){ // [BARU]
                         val id=chrome.shortcut(action==0x01020001)
-                        if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
+                        if(LockShortcutPolicy.local(id))chrome.runLocal(id)
                         else if(LockShortcutPolicy.visible(id))requestUnlock(cameraAfterUnlock=true,shortcutAfterUnlock=id)
                     }
                     0x01020003 -> requestUnlock(notificationsAfterUnlock = true)
@@ -477,7 +484,7 @@ class NativeLockActivity : Activity() {
                                 validSwipe -> requestUnlock()
                                 tappedShortcut == GlassLockChrome.Action.TORCH || tappedShortcut == GlassLockChrome.Action.CAMERA -> { // [BARU]
                                     val id=chrome.shortcut(tappedShortcut==GlassLockChrome.Action.TORCH)
-                                    if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
+                                    if(LockShortcutPolicy.local(id))chrome.runLocal(id)
                                     else if(LockShortcutPolicy.visible(id))requestUnlock(cameraAfterUnlock=true,shortcutAfterUnlock=id)
                                 }
                                 tappedShortcut == GlassLockChrome.Action.NOTIFICATIONS -> requestUnlock(notificationsAfterUnlock = true)
@@ -529,6 +536,7 @@ class NativeLockActivity : Activity() {
             }
         }
         setContentView(root)
+        content = root
         prepareLit(root)
     }
 
@@ -557,17 +565,21 @@ class NativeLockActivity : Activity() {
     }
 
     private var lit: LitView? = null
+    private var content: View? = null
     private var glowing = false
     private var unlockSeenAt = 0L
 
+    private var litTurn = 0
+
     /** The second picture is read while the display is still off, so that unlocking never waits for it. */
     private fun prepareLit(root: FrameLayout) {
+        val turn = ++litTurn // A picture still being read for an earlier wallpaper is dropped.
         if (SafeMode.plain || !AliveUnlock.wanted(this)) return
         val app = applicationContext
         Thread {
             val picture = AliveUnlock.load(app) ?: return@Thread
             handler.post {
-                if (finished || isDestroyed || glowing) return@post
+                if (finished || isDestroyed || glowing || turn != litTurn) return@post
                 lit = LitView(this, picture).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     visibility = View.GONE
@@ -575,6 +587,17 @@ class NativeLockActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    internal fun renew(next: DepthStore.Layers) {
+        if (finished || isDestroyed || glowing || artwork === next) return
+        artwork = next
+        drawing?.invalidate()
+        // The second picture belongs to the wallpaper, so it changes too.
+        val root = drawing?.parent as? FrameLayout ?: return
+        lit?.let(root::removeView)
+        lit = null
+        prepareLit(root)
     }
 
     /** Only after Android has unlocked the phone: shows the second picture first when there is one, then leaves. */
@@ -599,19 +622,55 @@ class NativeLockActivity : Activity() {
         StudioAppearance.unlockSound(this)
         drawing?.animate()?.cancel()
         drawing?.translationY = 0f
+        // The Home screen wallpaper gets ready behind this screen, which still covers it.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        // Not earlier: waking the phone draws the same opaque window as without this effect.
+        window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
+        var left = false
         val leave = Runnable {
-            if (glowing) {
+            if (glowing && !left) {
+                left = true
                 glowing = false
                 leaveUnlocked(true)
                 // Locked again in the meantime: the lock screen stays, without the picture above it.
-                if (!finished) { view.reset(); view.visibility = View.GONE }
+                if (!finished) { view.reset(); view.visibility = View.GONE; coverWallpaper() }
+            }
+        }
+        var fading = false
+        val fade = Runnable {
+            if (glowing && !fading) {
+                fading = true
+                fadeIntoWallpaper(leave)
             }
         }
         view.visibility = View.VISIBLE
         // A touch skips the rest.
-        view.setOnTouchListener { _, _ -> handler.removeCallbacks(leave); handler.post(leave); true }
+        view.setOnTouchListener { _, _ ->
+            if (!fading) {
+                handler.removeCallbacks(fade)
+                handler.post(fade)
+            }
+            true
+        }
         view.start()
-        handler.postDelayed(leave, AlivePolicy.DURATION + 60L)
+        handler.postDelayed(fade, AlivePolicy.DURATION + 60L)
+    }
+
+    /**
+     * The launcher decides how this window leaves, and some slide it down over the same picture on the Home screen.
+     * No app can switch that off, so the window is made empty first. Then there is nothing left to see sliding.
+     */
+    private fun fadeIntoWallpaper(leave: Runnable) {
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        content?.animate()?.alpha(0f)?.setDuration(AlivePolicy.FADE)?.withEndAction(leave)?.start()
+        handler.postDelayed(leave, AlivePolicy.FADE * 8) // Never stay here, should the animation not end.
+    }
+
+    private fun coverWallpaper() {
+        content?.animate()?.cancel()
+        content?.alpha = 1f
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
     }
 
     private fun leaveUnlocked(alive: Boolean) {
@@ -756,7 +815,8 @@ class NativeLockActivity : Activity() {
      * may never say so. Touches are ignored during a request, so it is asked for once more and then given up.
      */
     private fun checkPrompt() {
-        if (!requesting || finished || !hasWindowFocus() || !power.isInteractive) {
+        // While the second picture shows, the phone is unlocked already and there is nothing to ask for.
+        if (!requesting || glowing || finished || !hasWindowFocus() || !power.isInteractive) {
             promptMissingSince = 0L
             return
         }

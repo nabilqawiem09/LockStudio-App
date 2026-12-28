@@ -8,4 +8,5 @@
     <!-- [BARU] Explicitly distinguish the shortcut from the real fingerprint sensor. -->
     <string name="auth_shortcut_label">Android authentication</string>
     <string name="auth_overlay_hint">LockStudio decorative wallpaper. Swipe up or activate Android authentication. The icon is a shortcut, not a fingerprint reader.</string>
+    <string name="focus_tile">LockStudio focus</string>
 </resources>

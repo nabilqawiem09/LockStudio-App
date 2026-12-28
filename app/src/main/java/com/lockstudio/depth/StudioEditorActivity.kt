@@ -28,14 +28,15 @@ class StudioEditorActivity : Activity() {
     private lateinit var history:EditorHistory
     private lateinit var undoButton:Button
     private var profile=""
+    private val focusMode by lazy{FocusModes.activeId(prefs)}
     private var selectedLayer=-1
     private var layerMode=false
     private var gesture=false
     private var centred=false
     private var scanningScene=false
     private fun remember(merge:Boolean=false){
-        val active=prefs.getString("active_wallpaper_profile","").orEmpty()
-        // Steps made on another wallpaper profile would mix the two layouts.
+        val active=prefs.getString("active_wallpaper_profile","").orEmpty()+FocusModes.activeId(prefs)
+        // Steps made on another wallpaper profile or focus mode would mix the two layouts.
         if(active!=profile){profile=active;history=EditorHistory(EditorSettings.read(prefs))}
         else history.record(EditorSettings.read(prefs),android.os.SystemClock.elapsedRealtime(),merge)
         undoButton.isEnabled=history.canUndo
@@ -90,6 +91,7 @@ class StudioEditorActivity : Activity() {
         FlowUi.apply(this)
         SmartWidgets.selected(this) // Moves settings of older versions before the first step is recorded.
         profile=prefs.getString("active_wallpaper_profile","").orEmpty()
+        focusMode
         history=lastNonConfigurationInstance as? EditorHistory?:EditorHistory(EditorSettings.read(prefs))
         artwork=DepthStore.load(this)
         chrome=GlassLockChrome(this)
@@ -542,6 +544,10 @@ class StudioEditorActivity : Activity() {
         super.onResume()
         applyScreenshotPolicy()
         if(!LockNotificationService.unlocked(this)){finish();return}
+        if(focusMode!=FocusModes.activeId(prefs)){ // Changed from Quick Settings: another wallpaper and look.
+            history=EditorHistory(EditorSettings.read(prefs))
+            recreate();return
+        }
         // [BARU] Returning from system access settings also refreshes live data.
         WidgetAutoData.refreshFromStudio(this)
         refresh() // [BARU] Refresh caption after returning from all subsidiary settings.

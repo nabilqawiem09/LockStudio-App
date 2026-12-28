@@ -158,11 +158,10 @@ internal object LiquidCardGlass {
              expanded: Boolean, light: Boolean, denser: Float = 0f): Boolean {
         if (image == null || image.isRecycled || box.isEmpty || screenW <= 0f || screenH <= 0f) return false
         val density = context.resources.displayMetrics.density
-        val scale = max(screenW / image.width, screenH / image.height)
-        val width = image.width * scale
-        val height = image.height * scale
-        dest.set((screenW - width) / 2f, (screenH - height) / 2f, (screenW + width) / 2f, (screenH + height) / 2f)
-        val texture = OpticalTextureCache.get(image, scale, (if (expanded) 7f else 4.5f) * density) ?: return false
+        WallpaperFrame.place(dest, image, WallpaperFrame.of(image), screenW, screenH)
+        val width = dest.width()
+        val height = dest.height()
+        val texture = OpticalTextureCache.get(image, width / image.width, (if (expanded) 7f else 4.5f) * density) ?: return false
         val photo = BitmapShader(texture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         place.setScale(width / texture.width, height / texture.height)
         place.postTranslate(dest.left, dest.top)

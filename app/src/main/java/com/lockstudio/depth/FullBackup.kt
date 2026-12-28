@@ -24,6 +24,7 @@ internal object BackupFormat {
     private val single = Regex("depth_layers\\.bin|cinematic_frames\\.bin|master_clock\\.gif|" +
         "smart_widget_photo\\.png|clock_layer_image\\.png|widget_image_[a-z0-9_]{1,40}\\.jpg")
     private val profile = Regex("wallpaper_profiles/$ID/($LAYER|profile\\.json)")
+    private val focus = Regex("${FocusModes.FOLDER}/$ID/($LAYER|profile\\.json)")
     private val active = Regex("active/$LAYER")
 
     // State of this phone and this install, which must not travel with a backup.
@@ -31,7 +32,7 @@ internal object BackupFormat {
         "access_guard_attempts", "boot_recovery_last_event", "wallpaper_export_pending", "widget_image_pending", "battery_named_asked",
         "smart_step_day", "smart_step_raw", "smart_step_observed")
 
-    fun file(name: String) = single.matches(name) || profile.matches(name) || active.matches(name)
+    fun file(name: String) = single.matches(name) || profile.matches(name) || focus.matches(name) || active.matches(name)
     fun setting(key: String) = key !in local && key.length in 1..100
 
     fun encode(all: Map<String, *>): JSONArray {
@@ -99,8 +100,8 @@ internal object FullBackup {
             }
             DepthStore.withActiveLayers(c) { dir -> dir?.listFiles()?.forEach { add("active/" + it.name, it) } }
             c.filesDir.listFiles()?.forEach { add(it.name, it) }
-            File(c.filesDir, "wallpaper_profiles").listFiles()?.forEach { dir ->
-                dir.listFiles()?.forEach { add("wallpaper_profiles/" + dir.name + "/" + it.name, it) }
+            for (folder in listOf("wallpaper_profiles", FocusModes.FOLDER)) File(c.filesDir, folder).listFiles()?.forEach { dir ->
+                dir.listFiles()?.forEach { add(folder + "/" + dir.name + "/" + it.name, it) }
             }
         }
     }
@@ -193,6 +194,7 @@ internal object FullBackup {
             is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
         }
         check(edit.commit()) { "Settings were not saved" }
+        FocusModes.tidy(c)
         LockDiary.note("backup restored")
     }
 }

@@ -112,6 +112,9 @@ internal object DepthStore {
             directory.deleteRecursively()
             throw error
         }
+        // Another picture starts centred.
+        if (newPicture) WallpaperFrame.clear(prefs(context))
+        WallpaperFrame.set(layers, WallpaperFrame.read(prefs(context)))
         previous?.takeIf { it != directory }?.deleteRecursively()
     }
 
@@ -199,6 +202,7 @@ internal object DepthStore {
             val edited=BitmapFactory.decodeFile(File(directory,"edited_mask.png").absolutePath,options)?.takeIf{it.width==background.width&&it.height==background.height}
             val sharp=PhotoQuality.load(directory,background)
             Layers(background, foreground,scene,portrait,spatial,focus,human,edited,sharp,if(sharp!=null)PhotoQuality.detail(background,portrait) else null)
+                .also { WallpaperFrame.set(it, WallpaperFrame.read(prefs(context))) }
         }
     } catch (error: Exception) {
         Log.w("DepthStore", "Cannot load PNG wallpaper", error)
@@ -218,7 +222,7 @@ internal object DepthStore {
         val foreground = BitmapFactory.decodeFile(File(directory, "foreground.png").path, options)
             ?.takeIf { it.width == background.width && it.height == background.height }
             ?: Bitmap.createBitmap(background.width, background.height, Bitmap.Config.ARGB_8888)
-        return Layers(background, foreground)
+        return Layers(background, foreground).also { WallpaperFrame.set(it, WallpaperFrame.read(prefs(context))) }
     }
 
     private fun loadLegacy(context: Context): Layers? = try {
@@ -234,7 +238,7 @@ internal object DepthStore {
             val bg = bitmap()
             val fg = bitmap()
             require(bg.width == fg.width && bg.height == fg.height)
-            Layers(bg, fg)
+            Layers(bg, fg).also { WallpaperFrame.set(it, WallpaperFrame.read(prefs(context))) }
         }
     } catch (error: Exception) {
         Log.d("DepthStore", "No readable saved wallpaper", error)
@@ -301,7 +305,7 @@ internal class DepthRenderer {
     }
 
     // [BARU] Render to the overlay's exact view bounds while preserving the
-    // existing three-layer center-crop renderer for the preview and wallpaper.
+    // existing three-layer framed renderer for the preview and wallpaper.
     fun render(canvas: Canvas, context: Context, layers: DepthStore.Layers?, width: Int, height: Int, sampleStyle: MultiStyleDepthClockView.ClockStyle? = null, sampleTheme: String? = null, animateClock: Boolean = false, parallaxX:Float=0f, parallaxY:Float=0f, sampleClockConfig:ClockConfig?=null,clockAlpha:Int=255,albumMode:Boolean=false,wakeZoom:Float=1f,cinematicMode:Boolean=false,notificationCountOverride:Int?=null,effects:Boolean=true) { // [BARU]
         val w = width.toFloat()
         val h = height.toFloat()
@@ -337,11 +341,9 @@ internal class DepthRenderer {
             val image = if(prefs.getBoolean("portrait_enabled",false))layers.portrait?:layers.background else layers.background
             // [BARU] A bounded overscan avoids exposed screen edges.
             val margin=if(spatial!=null)context.resources.displayMetrics.density*9f else 0f
-            val scale = max((w+margin*2) / image.width, (h+margin*2) / image.height)*wakeZoom.coerceIn(1f,1.06f)
-            val dw = image.width * scale
-            val dh = image.height * scale
-            cropRect.set((w - dw) / 2f, (h - dh) / 2f,
-                (w + dw) / 2f, (h + dh) / 2f)
+            WallpaperFrame.place(cropRect,image,WallpaperFrame.of(layers.background),w,h,margin,wakeZoom.coerceIn(1f,1.06f))
+            val dw = cropRect.width()
+            val dh = cropRect.height()
             dst = cropRect
             layoutCrop.set(cropRect) // [BARU]
             // [BARU] Non-destructive RGB filter; never filter the depth alpha mask.
@@ -460,8 +462,8 @@ internal class DepthRenderer {
         // [BARU] Fit to the resting picture. Parallax and the wake zoom must not reshape the digits.
         val outline=if(!contourActive)null else{
             val zoom=wakeZoom.coerceIn(1f,1.06f)
-            contourCrop.set(w/2f-layoutCrop.width()/zoom/2f,h/2f-layoutCrop.height()/zoom/2f,
-                w/2f+layoutCrop.width()/zoom/2f,h/2f+layoutCrop.height()/zoom/2f)
+            contourCrop.set(w/2f+(layoutCrop.left-w/2f)/zoom,h/2f+(layoutCrop.top-h/2f)/zoom,
+                w/2f+(layoutCrop.right-w/2f)/zoom,h/2f+(layoutCrop.bottom-h/2f)/zoom)
             if(mask==null)null else android.graphics.Path(mask).apply{
                 maskMatrix.setScale(contourCrop.width(),contourCrop.height())
                 maskMatrix.postTranslate(contourCrop.left,contourCrop.top)
@@ -986,14 +988,14 @@ internal object WallpaperProfiles {
     private const val PHOTO_BYTES=40000000L
     val layerNames=listOf("background.png","foreground.png","scene.png","portrait.png","spatial.png","focus.png","human.png","edited_mask.png")
     val fileNames=layerNames+PhotoQuality.files
-    fun directories(c:Context)=profiles(c)
+    fun directories(c:Context)=profiles(c)+FocusModes.directories(c)
     private val strings=setOf("wallpaper_filter","magazine_font","hyper_depth_policy","clock_style","clock_theme","format","depth_mode","master_font","master_material","master_motion","primary_zone","secondary_zone","magazine_title","magazine_subtitle","magazine_edition","signature_text","custom_title","master_layers","gif_builtin","gif_previous_clock","depth_mask_source","scenic_depth_points","scene_depth_labels","smart_widget_order","smart_global_material",WidgetPlacement.GLOBAL,"transparent_widget_text","smart_signature",NamedBattery.STYLE,"smart_world_zone","chrome_theme",GlassNumerals.KEY)
     private val bools=setOf("master_dual_tone","date","depth","clock_autofit","magazine_auto_fit","smart_depth_protection","adaptive_auto_height","smart_layout","glass_clock","master_auto_color","master_gradient","master_shadow","master_seconds","master_animate","master_low_power","master_parallax","master_dissolve","custom_date","custom_analog","custom_battery","custom_text","custom_zone","gif_play","gif_overlay_enabled","xmorph_compact","scenic_depth_use_manual","portrait_enabled","portrait_auto","portrait_protect","portrait_spatial","portrait_smart_preset","portrait_auto_depth","widgets_transparent","smart_music_allowed","widget_battery","widget_date","widget_alarm")+AquaticPolicy.booleanKeys // [BARU]
     private val ints=setOf("wallpaper_filter_strength","master_hour_color","master_minute_color","magazine_scale","signature_scale","position","position_x","size","clock_stretch","clock_curve","color","master_weight","master_width","master_tracking","master_spacing","master_rotation","master_accent","master_glass","master_blur","master_refraction","master_highlight","master_depth","master_speed","master_parallax_strength","xmorph_tilt_x","xmorph_tilt_y","custom_rotation","custom_scale","portrait_strength","portrait_height","portrait_smooth","scene_mask_schema","portrait_protection_schema","smart_focus_minutes")+AquaticPolicy.intKeys // [BARU]
     internal fun type(k:String):Int=when{
         k in strings||k.matches(Regex("smart_(shape|material|place)_[a-z_]+"))->1
         k in bools->2
-        k in ints||k.matches(Regex("smart_(opacity|radius|accent)_[a-z_]+"))->3
+        k in ints||k in WallpaperFrame.keys||k.matches(Regex("smart_(opacity|radius|accent)_[a-z_]+"))->3
         else->0
     }
     private fun base(c:Context)=File(c.filesDir,"wallpaper_profiles").apply{mkdirs()}
@@ -1038,7 +1040,13 @@ internal object WallpaperProfiles {
     }
     @Synchronized private fun save(c:Context,name:String):File{
         require(profiles(c).size<12){"12 profile limit"}
-        val dir=File(base(c),UUID.randomUUID().toString());check(dir.mkdir())
+        val dir=File(base(c),UUID.randomUUID().toString())
+        write(c,dir,name)
+        return dir
+    }
+    /** Copies the look in use into the new folder [dir]. */
+    @Synchronized internal fun write(c:Context,dir:File,name:String,extra:(org.json.JSONObject)->Unit={}){
+        check(dir.mkdirs())
         try{
             val p=DepthStore.prefs(c);val revision=p.getLong("revision",0L)
             DepthStore.copyProfileLayers(c,dir)
@@ -1046,11 +1054,12 @@ internal object WallpaperProfiles {
             for((k,v) in p.all)if((type(k)==1&&v is String)||(type(k)==2&&v is Boolean)||(type(k)==3&&v is Int))settings.put(k,v)
             if(p.getLong("scenic_depth_revision",-1L)!=revision)settings.remove("scenic_depth_points")
             require(p.getLong("revision",0L)==revision){"Wallpaper changed"}
-            File(dir,"profile.json").writeText(org.json.JSONObject().put("schema",1).put("name",name.trim().take(60).ifBlank{"Wallpaper"}).put("settings",settings).toString())
-            validate(dir);return dir
+            File(dir,"profile.json").writeText(org.json.JSONObject().put("schema",1).put("name",name.trim().take(60).ifBlank{"Wallpaper"}).put("settings",settings).also(extra).toString())
+            validate(dir)
         }catch(e:Throwable){dir.deleteRecursively();throw e}
     }
-    @Synchronized private fun apply(c:Context,dir:File,manual:Boolean){
+    /** [focus] adds what a focus mode keeps besides the look, in the same save. */
+    @Synchronized internal fun apply(c:Context,dir:File,manual:Boolean,focus:((android.content.SharedPreferences.Editor)->Unit)?=null){
         validate(dir)
         val json=read(dir).getJSONObject("settings")
         val p=DepthStore.prefs(c)
@@ -1064,16 +1073,17 @@ internal object WallpaperProfiles {
         DepthStore.activateProfileLayers(c,dir)
         edit.putString("active_wallpaper_profile",dir.name).putBoolean("cinematic_enabled",false).putLong("revision",now)
         if(manual)edit.putString("wallpaper_rotation","off")
+        focus?.invoke(edit)
         check(edit.commit())
         // [BARU] Record successful profile changes only; bounded, local history.
-        WallpaperFilterStudio.record(c,dir.name)
+        if(focus==null)WallpaperFilterStudio.record(c,dir.name)
     }
     // [BARU] No alarm or background service added; selection happens at screen-off.
     @Volatile var editingPhoto=false
     @Synchronized fun rotateOnLock(c:Context){
         if(editingPhoto)return
         val p=DepthStore.prefs(c);val mode=p.getString("wallpaper_rotation","off")
-        if(mode=="off")return
+        if(mode=="off"||FocusModes.active(c)!=null)return // A focus mode keeps its own wallpaper.
         val all=profiles(c);if(all.isEmpty())return
         val active=p.getString("active_wallpaper_profile","")
         val target=when(mode){

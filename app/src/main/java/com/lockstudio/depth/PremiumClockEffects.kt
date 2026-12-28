@@ -23,14 +23,13 @@ internal class PremiumGlass {
         if(Build.VERSION.SDK_INT<31||!canvas.isHardwareAccelerated||bitmap==null||bitmap.isRecycled)return false
         return try {
             val wi=w.toInt().coerceAtLeast(1);val hi=h.toInt().coerceAtLeast(1)
-            val key="$wi:$hi:$blur:$refraction"
+            val frame=WallpaperFrame.of(bitmap)
+            val key="$wi:$hi:$blur:$refraction:$frame"
             if(bitmap!==source||cacheKey!=key||node==null){
                 val n=RenderNode("LockStudio glass").apply { setPosition(0,0,wi,hi) }
                 val c=n.beginRecording(wi,hi)
                 try {
-                    val scale=max(w/bitmap.width,h/bitmap.height)
-                    val dw=bitmap.width*scale;val dh=bitmap.height*scale
-                    c.drawBitmap(bitmap,null,RectF((w-dw)/2,(h-dh)/2,(w+dw)/2,(h+dh)/2),Paint(Paint.FILTER_BITMAP_FLAG))
+                    c.drawBitmap(bitmap,null,RectF().also{WallpaperFrame.place(it,bitmap,frame,w,h)},Paint(Paint.FILTER_BITMAP_FLAG))
                 }finally{n.endRecording()}
                 var effect:RenderEffect?=if(blur>0f)RenderEffect.createBlurEffect(blur.coerceAtLeast(0.1f),blur.coerceAtLeast(0.1f),Shader.TileMode.CLAMP) else null
                 if(Build.VERSION.SDK_INT>=33&&refraction>0f){
@@ -154,11 +153,7 @@ internal class OpticalBackdrop {
              actualCrop:RectF?=null,glyph:Boolean=false,reduced:Boolean=false):Boolean{ // [BARU]
         if(image==null||image.isRecycled||box.isEmpty||w<=0f||h<=0f)return false
         if(actualCrop!=null&&!actualCrop.isEmpty)dest.set(actualCrop)
-        else{
-            val scale=kotlin.math.max(w/image.width,h/image.height)
-            val dw=image.width*scale;val dh=image.height*scale
-            dest.set((w-dw)/2f,(h-dh)/2f,(w+dw)/2f,(h+dh)/2f)
-        }
+        else WallpaperFrame.place(dest,image,WallpaperFrame.of(image),w,h)
         val tex=OpticalTextureCache.get(image,kotlin.math.max(dest.width()/image.width,dest.height()/image.height),blur)?:return false
         val photo=BitmapShader(tex,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
         transform.setScale(dest.width()/tex.width,dest.height()/tex.height)

@@ -70,8 +70,9 @@ internal object NotificationFold {
             rows = runCatching { scan(subject) }.getOrNull()
         }
         val (top, bottom) = rows ?: return null
-        val height = subject.height * max(w / subject.width, h / subject.height)
-        val offset = (h - height) / 2f
+        val frame = WallpaperFrame.of(layers.background)
+        val height = subject.height * frame.scale(subject.width, subject.height, w, h)
+        val offset = Framing.start(h, height, frame.y)
         val head = NotificationFoldPolicy.headBottom(offset + top * height, offset + bottom * height, h)
         return if (head <= 0f) null else (offset + top * height).coerceAtLeast(0f) to head
     }
@@ -93,7 +94,7 @@ internal object NotificationFold {
 
     /** The newest notification on top, the edges of the others under it. */
     fun draw(context: Context, canvas: Canvas, card: RectF, shift: Float, title: String, body: String, icons: List<Pair<Bitmap?, String>>,
-             count: Int, transparent: Boolean, optics: OpticalBackdrop?, wallpaper: Bitmap?, w: Float, h: Float) {
+             count: Int, transparent: Boolean, optics: OpticalBackdrop?, wallpaper: Bitmap?, w: Float, h: Float, tint: Int? = null) {
         val density = context.resources.displayMetrics.density
         fun dp(v: Float) = v * density
         val light = !transparent && NotificationLooks.light(context)
@@ -110,6 +111,7 @@ internal object NotificationFold {
         }
         val top = RectF(card).apply { offset(shift, 0f) }
         if (!transparent) IosNotificationCard.surface(context, canvas, top, false, optics, wallpaper, w, h)
+        if (tint != null) NotificationStyles.tint(context, canvas, top, dp(29f), tint, light)
 
         fun line(value: String, x: Float, y: Float, size: Float, colour: Int, width: Float, bold: Boolean) {
             paint.reset()

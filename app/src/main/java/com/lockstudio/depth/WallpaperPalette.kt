@@ -137,6 +137,7 @@ internal object WallpaperPalette {
     private var source: Bitmap? = null
     private var generation = -1
     private var filter: ColorFilter? = null
+    private var framing = Framing.CENTRED
     private var sampled: PaletteColours? = null
 
     var now: PaletteColours? = null
@@ -147,23 +148,24 @@ internal object WallpaperPalette {
             now = null
             return
         }
-        if (picture !== source || picture.generationId != generation || colours !== filter) {
+        val frame = WallpaperFrame.of(picture)
+        if (frame != framing || picture !== source || picture.generationId != generation || colours !== filter) {
             source = picture
             generation = picture.generationId
             filter = colours
-            sampled = runCatching { sample(picture, colours) }.getOrNull()
+            framing = frame
+            sampled = runCatching { sample(picture, colours, frame) }.getOrNull()
         }
         now = sampled
     }
 
-    private fun sample(picture: Bitmap, colours: ColorFilter?): PaletteColours? {
+    private fun sample(picture: Bitmap, colours: ColorFilter?, frame: Framing): PaletteColours? {
         val small = Bitmap.createScaledBitmap(picture, WIDTH * 2, (WIDTH * 2f * picture.height / picture.width).toInt().coerceIn(8, 400), true)
         val cpu = if (small.config == Bitmap.Config.HARDWARE) small.copy(Bitmap.Config.ARGB_8888, false) else small
         val grid = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-        val scale = max(WIDTH.toFloat() / cpu.width, HEIGHT.toFloat() / cpu.height)
-        val w = cpu.width * scale
-        val h = cpu.height * scale
-        Canvas(grid).drawBitmap(cpu, null, RectF((WIDTH - w) / 2f, (HEIGHT - h) / 2f, (WIDTH + w) / 2f, (HEIGHT + h) / 2f),
+        val place = RectF()
+        WallpaperFrame.place(place, cpu, frame, WIDTH.toFloat(), HEIGHT.toFloat())
+        Canvas(grid).drawBitmap(cpu, null, place,
             Paint(Paint.FILTER_BITMAP_FLAG).apply { colorFilter = colours })
         val pixels = IntArray(WIDTH * HEIGHT)
         grid.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
