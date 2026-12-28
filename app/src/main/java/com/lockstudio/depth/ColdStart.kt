@@ -74,6 +74,8 @@ internal object ColdStart {
     private const val COMMIT_MS = 3000L
     private var asked = WeakReference<View>(null)
     private var ask = 0
+    private var asking = false
+    private var drawn = false
     private val place = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
@@ -84,6 +86,7 @@ internal object ColdStart {
             controls(ColdStartPolicy.ALL)
             return
         }
+        drawn = true
         val now = SystemClock.uptimeMillis()
         if (firstAt == 0L) firstAt = now
         if (step == ColdStartPolicy.PICTURE) picture(canvas, view, layers) else {
@@ -96,11 +99,19 @@ internal object ColdStart {
         }
     }
 
+    /** True while [view] waits for its last frame: one drawn meanwhile would only hang the main thread behind it. */
+    fun holds(view: View) = step < ColdStartPolicy.ALL && !asking && asked.get() === view
+
     /** Draws once more, and goes on to the next part when that frame is on the screen. */
     private fun next(view: View, empty: Boolean) {
         val number = ++ask
+        drawn = false
         val done = Runnable {
-            if (number == ask && step < ColdStartPolicy.ALL) {
+            if (number == ask && !drawn) {
+                // Nothing is drawn while the screen is off. The next frame starts the waiting again.
+                asked = WeakReference(null)
+                view.invalidate()
+            } else if (number == ask && step < ColdStartPolicy.ALL) {
                 val waited = SystemClock.uptimeMillis() - firstAt
                 step = ColdStartPolicy.next(step, if (empty) ColdStartPolicy.ALL_READ else read, waited)
                 if (step < ColdStartPolicy.ALL) next(view, empty) else view.invalidate()
@@ -110,7 +121,9 @@ internal object ColdStart {
             view.viewTreeObserver.registerFrameCommitCallback { view.post(done) }
             view.postDelayed(done, COMMIT_MS) // A frame can be dropped without a word.
         } else view.postDelayed(done, 32L)
-        view.postInvalidateOnAnimation()
+        asking = true
+        view.invalidate()
+        asking = false
     }
 
     private fun picture(canvas: Canvas, view: View, layers: DepthStore.Layers?) {

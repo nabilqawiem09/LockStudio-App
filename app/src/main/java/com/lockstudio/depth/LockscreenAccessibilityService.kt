@@ -718,6 +718,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
         val chrome = GlassLockChrome(this)
         // [BARU] Shared depth-clock view with the existing interactive chrome.
         val drawing = object : MultiStyleDepthClockView(this@LockscreenAccessibilityService) {
+            override fun invalidate() { if (!ColdStart.holds(this)) super.invalidate() }
             override fun onDraw(canvas: Canvas) {
                 if (SafeMode.plain) { SafeFace.drawPlain(canvas, this); return }
                 ColdStart.draw(canvas, this, layerProvider(),
