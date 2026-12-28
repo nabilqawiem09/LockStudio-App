@@ -284,8 +284,6 @@ class NativeLockActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun configureWindow() {
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
-        // Only a window that may be see-through can fade into the wallpaper. Chosen before it is first drawn.
-        if (!SafeMode.plain && AliveUnlock.wanted(this)) window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         applyScreenshotPolicy()
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode =
@@ -625,6 +623,8 @@ class NativeLockActivity : Activity() {
         drawing?.translationY = 0f
         // The Home screen wallpaper gets ready behind this screen, which still covers it.
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        // Not earlier: waking the phone draws the same opaque window as without this effect.
+        window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         var left = false
         val leave = Runnable {
             if (glowing && !left) {
