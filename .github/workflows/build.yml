@@ -41,22 +41,22 @@ jobs:
           python3 -m pip install onnx==1.17.0
           python3 prepare_assets.py
       - name: Test and build
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: test-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 1
 
-  measure:
+  # The lock screen on real Android versions: bank app, call, update and crash.
+  device:
     needs: check
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         android: ['36', '37.0']
-        seed: [1, 2]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,13 +64,26 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: test-apk
-      - run: sudo chmod 666 /dev/kvm
-      - run: |
+      - name: Allow hardware acceleration
+        run: sudo chmod 666 /dev/kvm
+      - name: Install the emulator's system libraries and a video reader
+        run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libpulse0 libnss3 libxkbfile1 libxcomposite1 libxcursor1 libxi6 libxtst6 libxdamage1 libgl1 > /dev/null
-      - run: ./scripts/start_emulator.sh ${{ matrix.android }}
-      - run: python3 -u scripts/coldstart_test.py app-debug.apk results 24 ${{ matrix.seed }}
+          sudo apt-get install -y -qq libpulse0 libnss3 libxkbfile1 libxcomposite1 libxcursor1 libxi6 libxtst6 libxdamage1 libgl1 ffmpeg > /dev/null
+      - name: Start emulator
+        run: ./scripts/start_emulator.sh ${{ matrix.android }}
+      - name: Test the lock screen
+        run: python3 scripts/device_test.py app-debug.apk results
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: results-${{ matrix.android }}
+          path: |
+            results
+            emulator.log
+          retention-days: 3
 
+  # Hundreds of locks with music, notifications, changing looks and restarts, to find rare faults.
   stress:
     needs: check
     runs-on: ubuntu-latest

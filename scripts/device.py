@@ -129,15 +129,22 @@ def focus():
     return (re.findall(r"mCurrentFocus=(.*)", sh("dumpsys window")) or ["none"])[-1]
 
 
+def pin_screens():
+    """How often the PIN screen has finished opening. Digits typed before that are lost."""
+    return len(re.findall(r"FINISHED transition.*to=PRIMARY_BOUNCER", sh("logcat -d -s KeyguardTransitionRepository")))
+
+
 def unlock():
     for _ in range(3):
         # Android hides its PIN screen again when it was asked for while the lock screen is still opening.
         wait(lambda: LOCK not in front() or LOCK in focus(), 6)
+        opened = pin_screens()
         sh("wm dismiss-keyguard")
         # Typing before Android's PIN screen is there loses digits. NotificationShade is the window that holds it,
         # and it has the focus before the PIN screen has finished opening.
         asked = wait(lambda: "NotificationShade" in focus() or not locked(), 6)
-        time.sleep(1.5)
+        wait(lambda: pin_screens() > opened or not locked(), 3)
+        time.sleep(1)
         if locked() and "NotificationShade" not in focus():
             print(f"      PIN screen closed again, focus: {focus()}", flush=True)
             continue
