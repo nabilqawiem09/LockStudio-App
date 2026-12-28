@@ -59,7 +59,8 @@ def away(colour):
 
 def comes_alive():
     """Unlock while the screen is recorded: a single screenshot can take longer than the whole effect."""
-    for number in range(3):
+    shows = False
+    for number in range(4):
         sleep()
         wake()
         shown()
@@ -82,10 +83,13 @@ def comes_alive():
         if full:
             rest = frames[full[-1] + 1:]
             print(f"      after it: {list(dict.fromkeys(rest))[:60]}", flush=True)
+            shows = True
+            if not rest:
+                continue  # The recorder stopped before the picture had gone, so this recording cannot tell.
             # Sliding away would show the picture unchanged in one part of the screen after it has left another.
             slides = any(min(map(away, frame)) < 25 and max(map(away, frame)) > 110 for frame in rest)
             return True, not slides and any(blend(frame, frames[full[-1]], rest[-1]) for frame in rest)
-    return False, False
+    return shows, False
 
 
 def print_pixels():
@@ -158,6 +162,9 @@ for pause in (.2, .8, 2):
     check(f"no swipe on LockStudio is lost {pause} s after waking",
           first_try(f"swiped after {pause} s", swipe_up, pause, 24 if pause < .5 else 5))
 print("      " + "\n      ".join(line for line in history().splitlines() if re.search("unlock|swipe|touch|closed", line)), flush=True)
+
+check("Android is not asked for its PIN screen again after the unlock",
+      not re.search(r"unlock: second picture\n.*the PIN screen is missing", history()))
 
 # The fingerprint is hidden until a finger is on it or close to it. CANCEL lifts the finger without a tap.
 home()
