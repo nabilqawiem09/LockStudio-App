@@ -815,7 +815,8 @@ class NativeLockActivity : Activity() {
      * may never say so. Touches are ignored during a request, so it is asked for once more and then given up.
      */
     private fun checkPrompt() {
-        if (!requesting || finished || !hasWindowFocus() || !power.isInteractive) {
+        // While the second picture shows, the phone is unlocked already and there is nothing to ask for.
+        if (!requesting || glowing || finished || !hasWindowFocus() || !power.isInteractive) {
             promptMissingSince = 0L
             return
         }
