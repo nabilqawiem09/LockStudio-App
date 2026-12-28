@@ -228,6 +228,7 @@ class MainActivity : Activity() {
             defaults.putString("master_material",if(prefs.getBoolean("master_gradient",false))"gradient" else "preset")
         defaults.apply()
         activeTab = (state?.getInt("dashboard_tab") ?: 0).coerceIn(0,5)
+        adjustNext = state?.getBoolean("adjust_next") ?: false
         FlowAccent.follow(prefs, layers?.background)
         shownAccent = FlowAccent.style(prefs)
         FlowUi.apply(this)
@@ -252,7 +253,7 @@ class MainActivity : Activity() {
     private fun recolor() {
         if (isDestroyed || isFinishing || busy || !hasWindowFocus()) return
         if (loadedRevision == prefs.getLong("revision", 0L)) FlowAccent.follow(prefs, layers?.background)
-        if (FlowAccent.style(prefs) != shownAccent) recreate()
+        if (FlowAccent.style(prefs) != shownAccent) recreate() else offerAdjust()
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -262,6 +263,7 @@ class MainActivity : Activity() {
     // [BARU] Restore the selected tab across Activity recreation.
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("dashboard_tab", activeTab)
+        outState.putBoolean("adjust_next", adjustNext)
         super.onSaveInstanceState(outState)
     }
 
@@ -495,6 +497,9 @@ class MainActivity : Activity() {
         intelligentTargets[PhotoQuality.KEY]=0 to button(local("Kualiti wallpaper","Wallpaper quality"),R.drawable.flow_ic_picture){
             if(!busy)choosePhotoQuality()
         }.also{qualityRow=it;showPhotoQuality()}
+        intelligentTargets["wallpaper_frame"]=0 to button(WallpaperFrame.title(this),R.drawable.flow_ic_crop){
+            if(!busy)adjustWallpaper()
+        }.also{row->settingSync.add{FlowUi.row(row,WallpaperFrame.title(this),WallpaperFrame.status(this))}}
         intelligentTargets["cinematic_video"]=0 to button("Cinematic Video Studio  ›",R.drawable.flow_ic_movie){
             if(!busy)CinematicStudio.show(this,layers)
         } // [BARU]
@@ -1483,7 +1488,8 @@ class MainActivity : Activity() {
                         layers = prepared
                         loadedRevision=prefs.getLong("revision",0L)
                         selected = null
-                        syncClockSliders()
+                        syncSettings();syncClockSliders()
+                        adjustNext=true
                         setBusy(false, if (fit != null) // [BARU] Report only applied fits.
                             this@MainActivity.getString(R.string.studio_text_107)
                             else this@MainActivity.getString(R.string.studio_text_108),
@@ -1519,6 +1525,21 @@ class MainActivity : Activity() {
         retry.isEnabled = !busy && selected != null
         applyWallpaper.isEnabled = !busy && layers != null
         if (!busy) recolor()
+    }
+
+    private fun adjustWallpaper(){
+        WallpaperFrame.show(this,layers){revision->
+            loadedRevision=revision
+            syncSettings();preview.invalidate();tabPreview?.invalidate();refreshGallery()
+        }
+    }
+
+    // A new picture is shown at once for cropping. The screen may first be rebuilt in the colours of that picture.
+    private var adjustNext=false
+    private fun offerAdjust(){
+        if(!adjustNext||busy||isDestroyed||isFinishing||!hasWindowFocus())return
+        adjustNext=false
+        adjustWallpaper()
     }
 
     private fun showPhotoQuality() {

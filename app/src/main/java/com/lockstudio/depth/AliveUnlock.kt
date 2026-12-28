@@ -11,7 +11,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
 import android.os.SystemClock
@@ -73,11 +72,12 @@ internal object AliveUnlock {
         DepthStore.withActiveLayers(c) { directory ->
             val file = directory?.let { File(it, FILE) }?.takeIf { it.isFile } ?: return@withActiveLayers null
             val screen = studioScreenSize(c)
+            val frame = WallpaperFrame.read(DepthStore.prefs(c))
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
                 if (software) decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val scale = max(screen.x.toFloat() / info.size.width, screen.y.toFloat() / info.size.height)
+                val scale = frame.scale(info.size.width, info.size.height, screen.x.toFloat(), screen.y.toFloat())
                 if (scale < 1f) decoder.setTargetSize(max(1, (info.size.width * scale).roundToInt()), max(1, (info.size.height * scale).roundToInt()))
-            }
+            }.also { WallpaperFrame.set(it, frame) }
         }
     } catch (error: Throwable) {
         Log.w("AliveUnlock", "Second picture unavailable", error)
@@ -202,6 +202,16 @@ internal object AliveUnlock {
             .setNegativeButton(t(a, "Tak payah", "Not now"), null).show()
     }
 
+    /** The lock screen picture was moved; the second one moves with it, but the Home screen has its own copy. */
+    fun reframed(a: Activity) {
+        if (!wanted(a)) return
+        AlertDialog.Builder(a).setTitle(t(a, "Laras Home screen juga?", "Adjust the Home screen too?"))
+            .setMessage(t(a, "Gambar selepas unlock dah ikut kedudukan baru. Pasang semula di Home screen supaya kedua-duanya sepadan. Wallpaper Home screen sekarang akan diganti.",
+                "The picture after unlocking follows the new position. Set it on the Home screen again so that both line up. This replaces your current Home screen wallpaper."))
+            .setPositiveButton(t(a, "Pasang", "Set")) { _, _ -> applyHome(a) }
+            .setNegativeButton(t(a, "Tak payah", "Not now"), null).show()
+    }
+
     private fun applyHome(a: Activity) {
         val app = a.applicationContext
         Thread {
@@ -278,8 +288,9 @@ internal class LitView(context: Context, private val picture: Bitmap) : View(con
     companion object {
         fun paint(canvas: Canvas, picture: Bitmap, width: Int, height: Int, alpha: Int) {
             if (width <= 0 || height <= 0 || alpha <= 0) return
-            val (left, top, right, bottom) = AlivePolicy.crop(picture.width, picture.height, width, height)
-            canvas.drawBitmap(picture, Rect(left, top, right, bottom), RectF(0f, 0f, width.toFloat(), height.toFloat()),
+            val place = RectF()
+            WallpaperFrame.place(place, picture, WallpaperFrame.of(picture), width.toFloat(), height.toFloat())
+            canvas.drawBitmap(picture, null, place,
                 Paint(Paint.FILTER_BITMAP_FLAG).apply { this.alpha = alpha })
         }
     }
