@@ -131,17 +131,24 @@ def focus():
 
 def unlock():
     for _ in range(3):
+        # Android hides its PIN screen again when it was asked for while the lock screen is still opening.
+        wait(lambda: LOCK not in front() or LOCK in focus(), 6)
         sh("wm dismiss-keyguard")
-        # Typing before Android's PIN screen is there loses digits. NotificationShade is the window that holds it.
+        # Typing before Android's PIN screen is there loses digits. NotificationShade is the window that holds it,
+        # and it has the focus before the PIN screen has finished opening.
         asked = wait(lambda: "NotificationShade" in focus() or not locked(), 6)
-        time.sleep(1)
-        sh(f"input text {PIN}")
-        sh("input keyevent KEYCODE_ENTER")
+        time.sleep(1.5)
+        if locked() and "NotificationShade" not in focus():
+            print(f"      PIN screen closed again, focus: {focus()}", flush=True)
+            continue
+        sh("input keyevent " + " ".join(f"KEYCODE_{digit}" for digit in PIN) + " KEYCODE_ENTER")
         if wait(lambda: not locked(), 6):
             time.sleep(1)
             return True
         # Not uiautomator: it turns accessibility services off while it reads the screen.
         print(f"      PIN did not unlock yet, PIN screen {'came' if asked else 'did not come'}, focus: {focus()}", flush=True)
+        lines = [line for line in sh("logcat -d -v time").splitlines() if re.search(r"(?i)bouncer|lockout|LockSettings|Gatekeeper|Dropping event", line)]
+        print("        " + "\n        ".join(line[:200] for line in lines[-12:]), flush=True)
         wake()
     return False
 

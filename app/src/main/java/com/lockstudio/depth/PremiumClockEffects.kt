@@ -90,13 +90,13 @@ internal object OpticalTextureCache {
                         var r=0;var g=0;var b=0
                         for(t in -radius..radius){
                             val v=input[start+t.coerceIn(0,len-1)*stride]
-                            r+=Color.red(v);g+=Color.green(v);b+=Color.blue(v)
+                            r+=v shr 16 and 255;g+=v shr 8 and 255;b+=v and 255
                         }
                         for(x in 0 until len){
-                            output[start+x*stride]=Color.rgb(r/count,g/count,b/count)
+                            output[start+x*stride]=(255 shl 24) or (r/count shl 16) or (g/count shl 8) or b/count
                             val drop=input[start+(x-radius).coerceIn(0,len-1)*stride]
                             val add=input[start+(x+radius+1).coerceIn(0,len-1)*stride]
-                            r+=Color.red(add)-Color.red(drop);g+=Color.green(add)-Color.green(drop);b+=Color.blue(add)-Color.blue(drop)
+                            r+=(add shr 16 and 255)-(drop shr 16 and 255);g+=(add shr 8 and 255)-(drop shr 8 and 255);b+=(add and 255)-(drop and 255)
                         }
                     }
                 }

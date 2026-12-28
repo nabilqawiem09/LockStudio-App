@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
@@ -41,26 +42,38 @@ internal object ColdStartPolicy {
     const val WIDGETS = 3
     const val CARDS = 4
     const val ALL = 5
-    /** The clock does not wait longer than this for the wallpaper to be read. */
+    /** How far the background thread is with reading the wallpaper. */
+    const val NOT_STARTED = 0
+    const val READING = 1
+    const val CLOCK_READ = 2
+    const val ALL_READ = 3
+    /** Waits this long for the reading to begin, and longer for it to end: a frame that needs it earlier would hang. */
     const val PATIENCE_MS = 1500L
+    const val READING_MS = 10_000L
 
-    fun next(step: Int, ready: Boolean, waitedMs: Long) = when {
-        step == PICTURE && !ready && waitedMs < PATIENCE_MS -> PICTURE
-        else -> (step + 1).coerceAtMost(ALL)
+    fun next(step: Int, read: Int, waitedMs: Long): Int {
+        val needed = when (step) { PICTURE -> CLOCK_READ; CLOCK -> ALL_READ; else -> NOT_STARTED }
+        val patience = if (read == NOT_STARTED) PATIENCE_MS else READING_MS
+        return if (read < needed && waitedMs < patience) step else (step + 1).coerceAtMost(ALL)
     }
 }
 
 /**
  * A new process has to build every drawing program of the graphics card. Doing so for the whole lock screen in one frame
  * holds the main thread until all are ready, and touches wait. So the first lock screen of a process is drawn in a few
- * frames: the wallpaper at once, then the clock, then the controls. All later ones are drawn whole.
+ * frames: the wallpaper at once, then the clock, then the controls. Each part waits until the one before it is on the
+ * screen, because the main thread hangs when it hands over a frame while the last one is still being drawn.
+ * All later lock screens are drawn whole.
  */
 internal object ColdStart {
     @Volatile private var step = ColdStartPolicy.PICTURE
     /** This process has not shown a whole lock screen yet. */
     val pending get() = step < ColdStartPolicy.ALL
     private var firstAt = 0L
-    @Volatile private var read = false
+    @Volatile private var read = ColdStartPolicy.NOT_STARTED
+    private const val COMMIT_MS = 3000L
+    private var asked = WeakReference<View>(null)
+    private var ask = 0
     private val place = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
@@ -77,7 +90,26 @@ internal object ColdStart {
             clock()
             if (step >= ColdStartPolicy.BUTTONS) controls(step)
         }
-        step = ColdStartPolicy.next(step, read || layers == null, now - firstAt)
+        if (asked.get() !== view) {
+            asked = WeakReference(view)
+            next(view, layers == null)
+        }
+    }
+
+    /** Draws once more, and goes on to the next part when that frame is on the screen. */
+    private fun next(view: View, empty: Boolean) {
+        val number = ++ask
+        val done = Runnable {
+            if (number == ask && step < ColdStartPolicy.ALL) {
+                val waited = SystemClock.uptimeMillis() - firstAt
+                step = ColdStartPolicy.next(step, if (empty) ColdStartPolicy.ALL_READ else read, waited)
+                if (step < ColdStartPolicy.ALL) next(view, empty) else view.invalidate()
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            view.viewTreeObserver.registerFrameCommitCallback { view.post(done) }
+            view.postDelayed(done, COMMIT_MS) // A frame can be dropped without a word.
+        } else view.postDelayed(done, 32L)
         view.postInvalidateOnAnimation()
     }
 
@@ -95,6 +127,7 @@ internal object ColdStart {
     /** Reads the wallpaper for the water line, the subject and the glass, so that no frame has to. Any thread but main. */
     fun read(context: Context, layers: DepthStore.Layers) {
         val started = SystemClock.uptimeMillis()
+        if (read == ColdStartPolicy.NOT_STARTED) read = ColdStartPolicy.READING
         try {
             if (SafeMode.reduced) return
             val prefs = DepthStore.prefs(context)
@@ -104,13 +137,14 @@ internal object ColdStart {
                 val source = if (MultiStyleDepthClockView.depthMode(prefs) == MultiStyleDepthClockView.DepthMode.AQUATIC) "auto" else DepthMaskStudio.mode(prefs, layers)
                 DepthMaskStudio.prepare(DepthMaskStudio.resolve(prefs, layers, reader, source), reader, source, prefs.getBoolean("smart_depth_protection", true))
             }
+            read = maxOf(read, ColdStartPolicy.CLOCK_READ)
             val metrics = context.resources.displayMetrics
             LiquidCardGlass.read(context, shown(context, layers), metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat())
         } catch (error: Throwable) {
             // The frame that needs it reads it again.
             Log.w("LockStudioNative", "Wallpaper could not be read early", error)
         } finally {
-            read = true
+            read = ColdStartPolicy.ALL_READ
             Log.i("LockStudioNative", "Wallpaper read in ${SystemClock.uptimeMillis() - started} ms")
         }
     }
