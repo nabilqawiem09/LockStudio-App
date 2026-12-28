@@ -1,4 +1,5 @@
 """Steps shared by the emulator tests. The app must be a debug build, because run-as needs one."""
+import base64
 import re
 import struct
 import subprocess
@@ -12,6 +13,13 @@ SERVICE = f"{APP}/{APP}.LockscreenAccessibilityService"
 LOCK = "NativeLockActivity"
 PIN = "1234"
 LAYER = "depth-00000000-0000-4000-8000-000000000001"
+# A plain picture in this colour, 36 by 80 pixels. A real JPEG, because restoring a backup checks for one.
+LIT = (250, 200, 40)
+LIT_JPEG = base64.b64decode("""
+/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCw
+sODg4RERT/xABNAAEBAAAAAAAAAAAAAAAAAAAABwEBAQEAAAAAAAAAAAAAAAAAAAYHEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAA
+AAAA/8AAEQgAUAAkAwESAAISAAMSAP/aAAwDAQACEQMRAD8AooyYUwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//2Q==
+""")
 apk, out = sys.argv[1], Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 failures = []
@@ -170,7 +178,14 @@ def first_try(name, ask, pause, rounds=6):
         ask()
         window = touched()
         elsewhere = "Interaction with" in window and "NativeLockActivity" not in window
-        wait(lambda: note("asked") == "NotificationShade", 5)
+        # NotificationShade is Android's lock screen as well as its PIN screen, and typing before the PIN screen is
+        # there loses the PIN. So it only counts once LockStudio was on top; without that this waits the full time.
+        seen = []
+
+        def prompted():
+            seen.append(note("asked"))
+            return seen[-1] == "NotificationShade" and "NativeLockActivity" in seen
+        wait(prompted, 5)
         time.sleep(1)
         note("typing")
         sh(f"input text {PIN}")
@@ -243,6 +258,11 @@ def freezes():
     if not events:
         return [], "", 0
     emulator = sum(map(waits_for_emulator, ours))
+    # What the main thread did in every freeze without that proof, not only in the one shown in full below.
+    for record in ours:
+        if not waits_for_emulator(record):
+            main = re.search(r'^"main".*?(?=\n\s*\n|\Z)', record.replace("\r", ""), re.M | re.S)
+            print("      unproven freeze: " + (" < ".join(re.findall(r"at ([^(]+)\(", main.group())[:14]) if main else "no main thread"), flush=True)
     # Show the app's own freeze first when there is one.
     ours = min(ours, key=waits_for_emulator, default="")
     # The drawing threads run no Java, so only their native steps tell what they wait for.
@@ -272,10 +292,12 @@ def prepare(background, foreground, bank):
     """Give the app a wallpaper, its settings and its grants, and the phone a PIN."""
     put(f"files/{LAYER}/background.png", background)
     put(f"files/{LAYER}/foreground.png", foreground)
+    put(f"files/{LAYER}/lit.jpg", LIT_JPEG)
     put("files/active_depth_layers", LAYER.encode())
     put("shared_prefs/depth_settings.xml", f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
 <boolean name="overlay_enabled" value="true" />
+<boolean name="effect_alive_unlock" value="true" />
 <boolean name="bank_shield_enabled" value="true" />
 <boolean name="bank_shield_seeded" value="true" />
 <set name="bank_shield_packages"><string>{bank}</string></set>

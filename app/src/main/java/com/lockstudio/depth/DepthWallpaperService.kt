@@ -207,7 +207,7 @@ internal object DepthStore {
 
     // [BARU] For the backup: the layers cannot be replaced while they are being read.
     @Synchronized
-    fun withActiveLayers(context: Context, use: (File?) -> Unit) = use(activeDirectory(context))
+    fun <T> withActiveLayers(context: Context, use: (File?) -> T): T = use(activeDirectory(context))
 
     // [BARU] A quarter of the memory, for when the full picture does not fit.
     @Synchronized
@@ -1274,7 +1274,7 @@ internal object WallpaperProfiles {
                                 val limit=if(entry.name=="profile.json")65536L else if(entry.name in PhotoQuality.files)PHOTO_BYTES else 20000000L
                                 File(dir,entry.name).outputStream().use{out->
                                     val buffer=ByteArray(16384);var count=0L
-                                    while(true){val n=zip.read(buffer);if(n<0)break;count+=n;total+=n;require(count<=limit&&total<=100000000L+PHOTO_BYTES*2);out.write(buffer,0,n)}
+                                    while(true){val n=zip.read(buffer);if(n<0)break;count+=n;total+=n;require(count<=limit&&total<=100000000L+PHOTO_BYTES*PhotoQuality.files.size);out.write(buffer,0,n)}
                                 }
                                 zip.closeEntry()
                             }

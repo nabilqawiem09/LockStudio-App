@@ -33,7 +33,8 @@ internal object PhotoQuality {
     const val SOURCE = "photo.jpg"
     /** The same picture at the chosen level. */
     const val SHARP = "sharp.jpg"
-    val files = listOf(SOURCE, SHARP)
+    /** The JPEG files that belong to a wallpaper, next to its PNG layers. */
+    val files = listOf(SOURCE, SHARP, AliveUnlock.FILE)
     val MAX_EDGE = Level.UHD.edge
 
     /** Picture files waiting to be saved with the layers made from the same picture. */
@@ -91,7 +92,7 @@ internal object PhotoQuality {
     }
 
     // JPEG has no transparency; use the colour the lock screen has behind the picture.
-    private fun opaque(picture: Bitmap): Bitmap {
+    internal fun opaque(picture: Bitmap): Bitmap {
         if (!picture.hasAlpha()) return picture
         val out = Bitmap.createBitmap(picture.width, picture.height, Bitmap.Config.ARGB_8888)
         Canvas(out).apply { drawColor(Color.rgb(15, 24, 43)); drawBitmap(picture, 0f, 0f, null) }

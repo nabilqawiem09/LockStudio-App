@@ -80,7 +80,6 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
     private val notificationOptics=OpticalBackdrop() // [BARU] Shared frosted notification surface.
     private val widgets=SmartWidgetRenderer(context,material)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
-    private val fingerprint=FingerprintEffects(context)
     var mode=0
     var exampleId:String?=null
     override fun onDraw(canvas:Canvas){
@@ -134,13 +133,12 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
                 }
             }
         }
-        fingerprint.draw(canvas,this,w/2,authY)
         paint.reset();paint.isAntiAlias=true;paint.color=0xe6ffffff.toInt()
         val barHalf=if(layout==LockLayout.ORBIT)25*d else 49*d // [BARU] Match actual chrome.
         canvas.drawRoundRect(RectF(w/2-barHalf,h-13*d,w/2+barHalf,h-9*d),3*d,3*d,paint)
         canvas.restore()
     }
-    override fun onDetachedFromWindow(){clock.release();widgets.stop();fingerprint.reset();super.onDetachedFromWindow()} // [BARU]
+    override fun onDetachedFromWindow(){clock.release();widgets.stop();super.onDetachedFromWindow()} // [BARU]
 }
 // [BARU] Visual picker; changing preview does not write preferences until the user chooses.
 internal fun chooseWidgetAppearance(a:Activity,id:String,shape:Boolean,changed:()->Unit){

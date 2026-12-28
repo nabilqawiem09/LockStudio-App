@@ -9,7 +9,8 @@ internal object LockEffects {
     const val CHARGE = "effect_charge_glow"
     const val WEATHER = "effect_live_weather"
     const val WAKE = "effect_wake_sequence"
-    val keys = listOf(FOLD, PALETTE, CHARGE, WEATHER, WAKE)
+    const val ALIVE = "effect_alive_unlock"
+    val keys = listOf(FOLD, PALETTE, CHARGE, WEATHER, WAKE, ALIVE)
 
     fun on(context: Context, key: String) = !SafeMode.reduced && DepthStore.prefs(context).getBoolean(key, false)
 }
