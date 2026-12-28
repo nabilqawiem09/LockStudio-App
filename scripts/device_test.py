@@ -35,6 +35,16 @@ def recorded(name):
     return [tuple(pixels[at:at + 3]) for at in range(0, len(pixels) - 2, 3)]
 
 
+def blend(frame, home):
+    """Whether a frame is the second picture partly faded into the Home screen, equally much everywhere."""
+    for step in range(2, 9):
+        part = step / 10
+        if all(abs(lit * (1 - part) + behind * part - seen) < 16
+               for colours in zip(frame, home) for seen, behind, lit in zip(*colours, LIT)):
+            return True
+    return False
+
+
 def is_lit(colour):
     return away(colour) < 40
 
@@ -54,18 +64,24 @@ def comes_alive():
         recorder = subprocess.Popen(["adb", "shell", f"screenrecord --size 320x720 --time-limit 60 /sdcard/{name}"],
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         time.sleep(1.5)
+        # An emulator records few frames, so the fade takes a second here instead of a fifth of it.
+        sh("settings put global animator_duration_scale 5")
         unlock()
-        time.sleep(1)
+        wait(lambda: LOCK not in front(), 8)
+        time.sleep(2)
         sh("pkill -INT screenrecord")
+        sh("settings put global animator_duration_scale 1")
         said = recorder.communicate(timeout=30)[0].decode(errors="replace").strip()
         home()
         frames = recorded(name)
         print(f"      {len(frames)} frames while unlocking: {list(dict.fromkeys(frames))[:60]} {said}", flush=True)
         full = [at for at, frame in enumerate(frames) if all(map(is_lit, frame))]
         if full:
+            rest = frames[full[-1] + 1:]
+            print(f"      after it: {list(dict.fromkeys(rest))[:60]}", flush=True)
             # Sliding away would show the picture unchanged in one part of the screen after it has left another.
-            rest = [sorted(map(away, frame)) for frame in frames[full[-1] + 1:]]
-            return True, not any(parts[0] < 25 and parts[-1] > 110 for parts in rest)
+            slides = any(min(map(away, frame)) < 25 and max(map(away, frame)) > 110 for frame in rest)
+            return True, not slides and any(blend(frame, rest[-1]) for frame in rest)
     return False, False
 
 
