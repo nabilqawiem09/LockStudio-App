@@ -8,6 +8,8 @@
             android:permission="android.permission.DUMP" />
         <receiver android:name=".FocusProbe" android:exported="true"
             android:permission="android.permission.DUMP" />
+        <provider android:name=".FrameProbe" android:exported="false"
+            android:authorities="${applicationId}.frameprobe" />
         <activity android:name=".PickProbe" android:exported="true"
             android:permission="android.permission.DUMP" />
     </application>
