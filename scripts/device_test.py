@@ -8,7 +8,6 @@ import re
 import struct
 import subprocess
 import sys
-import threading
 import time
 
 from device import *  # The steps read like a script; device.py holds only these helpers.
@@ -24,32 +23,34 @@ def photo_file():
     return path
 
 
-def middle():
-    """The colour in the middle of the screen."""
-    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=60).stdout
-    width, height = struct.unpack("<II", raw[:8])
-    at = len(raw) - width * height * 4 + (height // 2 * width + width // 2) * 4
-    return tuple(raw[at:at + 3])
+def recorded(name):
+    """The colour in the middle of every frame of a screen recording."""
+    film = out / name
+    adb("pull", f"/sdcard/{name}", str(film))
+    done = subprocess.run(["ffmpeg", "-v", "error", "-i", str(film), "-vf", "crop=2:2:iw/2:ih/2,scale=1:1,format=rgb24",
+                           "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True, timeout=60)
+    if done.returncode:
+        print("      " + done.stderr.decode(errors="replace").strip()[-300:])
+    return [tuple(done.stdout[at:at + 3]) for at in range(0, len(done.stdout) - 2, 3)]
 
 
 def comes_alive():
-    """Unlock while looking at the screen all the time. The second picture must be seen on the way in."""
-    for _ in range(3):
+    """Unlock while the screen is recorded: a single screenshot can take longer than the whole effect."""
+    for number in range(3):
         sleep()
         wake()
         shown()
-        colours, looking = [], threading.Event()
-
-        def look():
-            while not looking.is_set():
-                colours.append(middle())
-        watcher = threading.Thread(target=look)
-        watcher.start()
+        name = f"alive-{number}.mp4"
+        recorder = subprocess.Popen(["adb", "shell", f"screenrecord --size 320x720 --time-limit 60 /sdcard/{name}"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        time.sleep(1.5)
         unlock()
-        looking.set()
-        watcher.join()
+        time.sleep(1)
+        sh("pkill -INT screenrecord")
+        said = recorder.communicate(timeout=30)[0].decode(errors="replace").strip()
         home()
-        print(f"      colours while unlocking: {list(dict.fromkeys(colours))}", flush=True)
+        colours = recorded(name)
+        print(f"      {len(colours)} frames while unlocking: {list(dict.fromkeys(colours))[:60]} {said}", flush=True)
         if any(all(abs(a - b) < 40 for a, b in zip(colour, LIT)) for colour in colours):
             return True
     return False
