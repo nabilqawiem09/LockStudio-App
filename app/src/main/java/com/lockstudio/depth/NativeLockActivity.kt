@@ -809,7 +809,9 @@ class NativeLockActivity : Activity() {
         if (hasFocus && !finished) beginTick()
         if (hasFocus) early?.let {
             early = null
-            if (android.os.SystemClock.elapsedRealtime() - earlyAt < 2000L) handler.post(it)
+            val waited = android.os.SystemClock.elapsedRealtime() - earlyAt
+            LockDiary.note("lock screen ready $waited ms after unlock was asked")
+            if (waited < 2000L) handler.post(it)
         }
     }
 
