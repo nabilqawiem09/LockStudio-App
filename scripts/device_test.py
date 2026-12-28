@@ -72,7 +72,14 @@ def comes_alive():
         sh("settings put global animator_duration_scale 5")
         unlock()
         wait(lambda: LOCK not in front(), 8)
-        time.sleep(2)
+        time.sleep(1.5)
+        # The recorder keeps the last frames back until newer ones come, and a still Home screen gives none.
+        # A shown touch at the edge does, away from the middle column that recorded() looks at.
+        sh("settings put system show_touches 1")
+        for _ in range(8):
+            sh("input tap 30 1300")
+        sh("settings put system show_touches 0")
+        time.sleep(.5)
         sh("pkill -INT screenrecord")
         sh("settings put global animator_duration_scale 1")
         said = recorder.communicate(timeout=30)[0].decode(errors="replace").strip()
