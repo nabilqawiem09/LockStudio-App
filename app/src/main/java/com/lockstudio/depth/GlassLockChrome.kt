@@ -316,8 +316,8 @@ internal class GlassLockChrome(private val context: Context) {
         transitionProgress=1f;transitionOrigin=null;closingCard=false;listMotionAt=0L
     }
 
-    private val ink get() = WallpaperPalette.now?.ink?:if(NotificationLooks.light(context))0xff17181c.toInt() else 0xfff9f9fc.toInt()
-    private val subInk get() = if(LiquidCardGlass.on(context))LiquidCardGlass.quiet(NotificationLooks.light(context)) else WallpaperPalette.now?.let{it.quiet(it.light)}?:if(NotificationLooks.light(context))0xff454b55.toInt() else 0xffd0d4dc.toInt()
+    private val ink get() = WallpaperPalette.now?.ink(NotificationLooks.light(context))?:if(NotificationLooks.light(context))0xff17181c.toInt() else 0xfff9f9fc.toInt()
+    private val subInk get() = if(LiquidCardGlass.cards(context))LiquidCardGlass.quiet(NotificationLooks.light(context)) else WallpaperPalette.now?.quiet(NotificationLooks.light(context))?:if(NotificationLooks.light(context))0xff454b55.toInt() else 0xffd0d4dc.toInt()
     fun contentGesture(x:Float,y:Float):Int=when {
         dotArea.contains(x,y)->4 // [BARU] Dot swipes only navigate, never dismiss messages or unlock.
         scrollArea.contains(x,y)->3
@@ -1000,9 +1000,9 @@ internal class GlassLockChrome(private val context: Context) {
             fun footerButton(rect:RectF,title:String,primary:Boolean){
                 val visual=RectF(rect.left+dp(5f),rect.top+dp(5f),rect.right-dp(5f),rect.bottom-dp(5f))
                 val fill=if(primary)if(light)0x220078ff else 0x3377b4ff else if(light)0x14717179 else 0x22ffffff
-                if(LiquidCardGlass.on(context))LiquidCardGlass.row(context,canvas,visual,dp(12f),light,fill)
+                if(LiquidCardGlass.cards(context))LiquidCardGlass.row(context,canvas,visual,dp(12f),light,fill)
                 else{paint.reset();paint.isAntiAlias=true;paint.color=fill;canvas.drawRoundRect(visual,dp(12f),dp(12f),paint)}
-                label(canvas,title,visual.centerX(),visual.centerY()+dp(5f),13f,if(primary)if(light)0xff005bbb.toInt() else 0xffb4d6ff.toInt() else IosNotificationCard.primary(light),true,visual.width()-dp(10f))
+                label(canvas,title,visual.centerX(),visual.centerY()+dp(5f),13f,if(primary&&!(NotificationFrost.on(context)&&LiquidCardGlass.cards(context)))if(light)0xff005bbb.toInt() else 0xffb4d6ff.toInt() else IosNotificationCard.primary(light),true,visual.width()-dp(10f))
             }
             if(item.replyLabel!=null){
                 replyHit.set(left+dp(6f),actionsTop,mid,cardBottom)
@@ -1317,6 +1317,7 @@ internal class GlassLockChrome(private val context: Context) {
         (view as? MultiStyleDepthClockView)?.keepWidgetsBelow(smartWidgets.playerOpen)
         arrangement=(view as? MultiStyleDepthClockView)?.widgetArrangement()
         surfaceW=w;surfaceH=h;wallpaper=(view as? MultiStyleDepthClockView)?.layerProvider?.invoke()?.background // [BARU]
+        NotificationFrost.backdrop(context,wallpaper,w,h)
         // [BARU] Orbit editor preview matches real bounded accessory geometry.
         if(layout==LockLayout.ORBIT){
             val authY=h*FingerprintLocation.y(context)
@@ -1403,6 +1404,7 @@ internal class GlassLockChrome(private val context: Context) {
         val layers=(view as? MultiStyleDepthClockView)?.displayArtwork?: (view as? MultiStyleDepthClockView)?.layerProvider?.invoke()
         wallpaper=if(prefs.getBoolean("portrait_enabled",false))layers?.portrait?:layers?.background else layers?.background
         surfaceW=w;surfaceH=h // [BARU] Set before drawing shortcuts, not only cards.
+        NotificationFrost.backdrop(context,wallpaper,w,h)
         headBottom=NotificationFold.headBottom(context,layers,w,h)
         val woke=(view as? MultiStyleDepthClockView)?.wakeSequence()
         actualClockBottom=(view as? MultiStyleDepthClockView)?.actualClockBottom()

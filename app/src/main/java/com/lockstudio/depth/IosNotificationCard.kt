@@ -55,7 +55,7 @@ internal object IosNotificationCard {
     fun readerRowColor(light:Boolean)=if(light)0x48ffffff else 0x48101925
     /** One row, bubble or button on an expanded card. */
     fun readerRow(c:Context,canvas:Canvas,r:RectF,radius:Float,light:Boolean){
-        if(LiquidCardGlass.on(c))LiquidCardGlass.row(c,canvas,r,radius,light)
+        if(LiquidCardGlass.cards(c))LiquidCardGlass.row(c,canvas,r,radius,light)
         else canvas.drawRoundRect(r,radius,radius,Paint(Paint.ANTI_ALIAS_FLAG).apply{color=readerRowColor(light)})
     }
     fun capsuleFill(light:Boolean)=WallpaperPalette.now?.let{it.card(light) and 0xf0ffffff.toInt()}?:if(light)0xf3f2f4f8.toInt() else 0xe3222936.toInt()
@@ -66,7 +66,7 @@ internal object IosNotificationCard {
         val light=NotificationLooks.light(c)
         val p=Paint(Paint.ANTI_ALIAS_FLAG)
         val radius=NotificationCapsule.radius(r.width(),r.height(),d,expanded)
-        if(optics!=null&&LiquidCardGlass.on(c)&&LiquidCardGlass.draw(c,canvas,wallpaper,screenW,screenH,r,radius,expanded,light))return
+        if(optics!=null&&LiquidCardGlass.cards(c)&&LiquidCardGlass.card(c,canvas,wallpaper,screenW,screenH,r,radius,expanded,light))return
         val frosted=optics?.draw(canvas,wallpaper,screenW,screenH,r,radius,22f*d,0f,
             saturation=1.10f,rim=0f,reduced=true)==true // [BARU] No costly refraction; reuse bounded blur cache.
         // [BARU] One shared wallpaper blur with readable expanded-message contrast.
@@ -96,14 +96,14 @@ internal object IosNotificationCard {
         val half=min(r.width(),p.measureText(value.toString())+24f*d)/2f
         val tall=min(r.height(),24f*d)/2f
         val pill=RectF(r.centerX()-half,r.centerY()-tall,r.centerX()+half,r.centerY()+tall)
-        if(!NotificationStyle.transparent(c)&&LiquidCardGlass.on(c)&&
-            LiquidCardGlass.draw(c,canvas,wallpaper,screenW,screenH,pill,tall,false,NotificationLooks.light(c))){
+        if(!NotificationStyle.transparent(c)&&LiquidCardGlass.cards(c)&&
+            LiquidCardGlass.card(c,canvas,wallpaper,screenW,screenH,pill,tall,false,NotificationLooks.light(c))){
             p.clearShadowLayer();p.color=primary(NotificationLooks.light(c))
         }
         canvas.drawText(value.toString(),r.centerX(),r.centerY()-(p.ascent()+p.descent())/2f,p)
     }
     fun bind(c:Context,view:View,n:LockNotificationService.Companion.Entry){
-        val light=NotificationLooks.light(c)
+        val light=NotificationLooks.solid(c)
         // [BARU] Use measured bounds, including large font / display sizes.
         val d=c.resources.displayMetrics.density
         val capsule=GradientDrawable().apply{cornerRadius=42f*d;setColor(capsuleFill(light))}
@@ -130,7 +130,7 @@ internal object IosNotificationCard {
         val density=c.resources.displayMetrics.density
         val light=(drawSurface||surfaceAlreadyDrawn)&&NotificationLooks.light(c) // [BARU]
         fun dp(v:Float)=v*density
-        val glass=(drawSurface||surfaceAlreadyDrawn)&&LiquidCardGlass.on(c)
+        val glass=(drawSurface||surfaceAlreadyDrawn)&&LiquidCardGlass.cards(c)
         val quiet=if(glass)LiquidCardGlass.quiet(light) else secondary(light)
         if(drawSurface)surface(c,canvas,r,expandedHeader,optics,wallpaper,screenW,screenH) // [BARU]
         val p=TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)

@@ -28,6 +28,24 @@ class LiquidGlassPolicyTest {
         assertTrue("wallpaper $it", LiquidGlassPolicy.contrast(.09f, behind) >= 4.5f)
     }
 
+    @Test fun frostStaysReadable() = levels.forEach { level ->
+        for (look in FrostPolicy.Look.entries) {
+            val (scale, lift) = FrostPolicy.even(look, level, level)
+            for (seen in listOf(look.of(level), level * scale + lift)) {
+                // A row on an open card adds a little white under white text.
+                val contrast = if (look.darkText) LiquidGlassPolicy.contrast(.09f, seen) else LiquidGlassPolicy.contrast(1f, mix(seen, 1f, 0x12 / 255f))
+                assertTrue("$look, wallpaper $level: $contrast", contrast >= 4.5f)
+            }
+        }
+    }
+
+    @Test fun frostIsClearNotMilky() {
+        // Wallpaper that already suits the text keeps its own level.
+        for (level in listOf(.1f, .2f, .25f)) assertEquals(level, FrostPolicy.Look.LIGHT.of(level), .06f)
+        for (level in listOf(.75f, .85f, .95f)) assertEquals(level, FrostPolicy.Look.LIGHT_DARK_TEXT.of(level), .02f)
+        levels.forEach { assertTrue("$it", FrostPolicy.Look.LIGHT.of(it) > FrostPolicy.Look.DARK.of(it)) }
+    }
+
     @Test fun mixedWallpaperIsJudgedByItsWorstPart() {
         assertEquals(LiquidGlassPolicy.tintAlpha(1f, 1f, darkCard, false), LiquidGlassPolicy.tintAlpha(0f, 1f, darkCard, false), 0f)
         assertEquals(LiquidGlassPolicy.tintAlpha(0f, 0f, lightCard, true), LiquidGlassPolicy.tintAlpha(0f, 1f, lightCard, true), 0f)
