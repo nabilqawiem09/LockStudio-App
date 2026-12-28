@@ -96,7 +96,7 @@ internal object IosNotificationCard {
         val half=min(r.width(),p.measureText(value.toString())+24f*d)/2f
         val tall=min(r.height(),24f*d)/2f
         val pill=RectF(r.centerX()-half,r.centerY()-tall,r.centerX()+half,r.centerY()+tall)
-        if(!DepthStore.prefs(c).getBoolean("notifications_transparent",false)&&LiquidCardGlass.on(c)&&
+        if(!NotificationStyle.transparent(c)&&LiquidCardGlass.on(c)&&
             LiquidCardGlass.draw(c,canvas,wallpaper,screenW,screenH,pill,tall,false,NotificationLooks.light(c))){
             p.clearShadowLayer();p.color=primary(NotificationLooks.light(c))
         }
@@ -210,6 +210,8 @@ internal object IosNotificationCard {
     fun drawSampleStack(c:Context,canvas:Canvas,left:Float,right:Float,topLimit:Float,bottom:Float,transparent:Boolean,
                         optics:OpticalBackdrop?=null,wallpaper:Bitmap?=null,screenW:Float=0f,screenH:Float=0f,headBottom:Float=0f){ // [BARU]
         val d=c.resources.displayMetrics.density
+        if(NotificationStyles.preview(c,canvas,left,right,topLimit,bottom,headBottom,NotificationStyles.Backdrop(optics,wallpaper,screenW,screenH)))return
+        val tints=if(NotificationStyle.current(c)==NotificationStyle.TINT)NotificationStyles.samples(c).map{it.colour} else null
         val sampleCount=NotificationStackPolicy.previewCount // [BARU] Match the three-card live maximum.
         val plan=NotificationStackPolicy.plan((bottom-topLimit)/d,sampleCount,transparent)
         val ms=StudioLocale.ms(c)
@@ -218,7 +220,7 @@ internal object IosNotificationCard {
         if(header.top<48f*d||header.height()<=0f)return
         if(NotificationFoldPolicy.folds(plan.rows,header.top,headBottom)){
             NotificationFold.draw(c,canvas,NotificationFold.card(left,right,bottom,d),0f,StudioLocale.t(c,"Live preview"),
-                StudioLocale.t(c,"Example message • not a real notification"),List(sampleCount){null to "LockStudio"},sampleCount,transparent,optics,wallpaper,screenW,screenH)
+                StudioLocale.t(c,"Example message • not a real notification"),List(sampleCount){null to "LockStudio"},sampleCount,transparent,optics,wallpaper,screenW,screenH,tints?.first())
             return
         }
         val hidden=sampleCount-plan.rows // [BARU] No background behind the summary.
@@ -228,9 +230,11 @@ internal object IosNotificationCard {
         var y=top+plan.headerDp*d
         for(i in 0 until plan.rows){
             val r=RectF(left,y,right,y+plan.rowDp*d)
+            if(!transparent)surface(c,canvas,r,false,optics,wallpaper,screenW,screenH)
+            tints?.let{NotificationStyles.tint(c,canvas,r,NotificationCapsule.radius(r.width(),r.height(),d),it[i],NotificationLooks.light(c))}
             draw(c,canvas,r,"LockStudio · "+StudioLocale.t(c,"Sample"),
                 when(i){0->StudioLocale.t(c,"Live preview");1->if(ms)"Contoh notifikasi kedua" else "Second sample notification";else->if(ms)"Contoh notifikasi ketiga" else "Third sample notification"},
-                StudioLocale.t(c,"Example message • not a real notification"),when(i){0->"2m";1->"5m";else->"8m"},null,drawSurface=!transparent,
+                StudioLocale.t(c,"Example message • not a real notification"),when(i){0->"2m";1->"5m";else->"8m"},null,drawSurface=false,surfaceAlreadyDrawn=!transparent,
                 optics=optics,wallpaper=wallpaper,screenW=screenW,screenH=screenH) // [BARU]
             y+=(plan.rowDp+plan.gapDp)*d
         }

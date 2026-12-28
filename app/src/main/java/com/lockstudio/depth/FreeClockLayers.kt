@@ -78,11 +78,12 @@ internal object FreeClockLayers {
         val density=c.resources.displayMetrics.density
         val widgets=!widgetsAside&&(placed.middle.isNotEmpty()||WidgetPlacement.reservesMiddle(c,h))
         val count=notificationCount(c,notificationCountOverride) // [BARU]
-        val transparent=p.getBoolean("notifications_transparent",false)
+        val transparent=NotificationStyle.transparent(c)
+        val style=NotificationStyle.current(c)
         val limit=LockLayout.current(c).clockLimit(h,auth,density,normal,widgets,count>0,
-            StudioV16.dots(c),transparent,StudioV16.clearance(c),count,p.getBoolean("now_bar",true),placed.middle.size,lift) // [BARU]
+            StudioV16.dots(c),transparent,StudioV16.clearance(c),count,p.getBoolean("now_bar",true),placed.middle.size,lift,style) // [BARU]
         // [BARU] The room the widgets leave behind first gives the cards their full height.
-        return if(!widgetsAside||StudioV16.dots(c))limit else (limit-NotificationStackPolicy.fullRowsExtraDp(count,transparent)*density).coerceAtLeast(min(limit,h*.30f))
+        return if(!widgetsAside||StudioV16.dots(c))limit else (limit-NotificationStackPolicy.fullRowsExtraDp(count,transparent,style)*density).coerceAtLeast(min(limit,h*.30f))
     }
     fun adaptiveHeight(c:Context,w:Float,h:Float,stretch:Float):Float{
         val low=h*0.045f

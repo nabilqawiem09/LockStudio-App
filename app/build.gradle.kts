@@ -48,8 +48,8 @@ android {
         // [BARU] Auto Fit/widget parity update remains compatible with stable signing.
         // [BARU] Conversation tap-to-expand and inbox notification reading.
         // [BARU] Single-source Now Bar parity for live and preview rendering.
-        versionCode = 200 // [BARU]
-        versionName = "16.0.46-beta1" // [BARU] Focus modes, each with its own wallpaper.
+        versionCode = 201 // [BARU]
+        versionName = "16.0.47-beta1" // [BARU] Three more notification styles.
     }
     // [BARU] Optional owner-managed stable signing credentials from Actions secrets.
     // Never store a private signing key in repository source or APK.

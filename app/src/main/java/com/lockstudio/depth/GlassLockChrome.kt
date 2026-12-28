@@ -94,15 +94,8 @@ internal class GlassLockChrome(private val context: Context) {
         expandedKey=n.key;expandedChatIdentity=n.chatIdentity;expandedEntry=n
         reading=true;readPage=0;scrollOffset=0f;photoOnly=false
     }
-    private fun dotColor(n:LockNotificationService.Companion.Entry):Int=when(n.packageName){
-        "com.whatsapp","com.whatsapp.w4b"->0xff42e579.toInt()
-        "org.telegram.messenger","org.telegram.messenger.web"->0xff40b9f6.toInt()
-        "com.instagram.android"->0xffec6ab5.toInt()
-        "com.google.android.gm"->0xffff695c.toInt()
-        "com.google.android.apps.messaging"->0xff69aaff.toInt()
-        "com.facebook.orca"->0xff70a9ff.toInt()
-        else->if(n.dotColor!=0)n.dotColor or (0xff shl 24) else Color.WHITE
-    }
+    private fun dotColor(n:LockNotificationService.Companion.Entry):Int=
+        AppColours.known(n.packageName)?:if(n.dotColor!=0)n.dotColor or (0xff shl 24) else Color.WHITE
     // [BARU] Bare source-app symbols, colored notification dot and 48dp invisible touch targets.
     private fun drawDotRow(canvas:Canvas,apps:List<LockNotificationService.Companion.Entry>,left:Float,right:Float,top:Float,bottom:Float){
         clearDotHits()
@@ -675,6 +668,9 @@ internal class GlassLockChrome(private val context: Context) {
     // [BARU] Source, time, heading and conversation aggregation now belong to IosNotificationCard.
     private fun stackIdentity(n:LockNotificationService.Companion.Entry):String=
         n.chatIdentity?.let{"chat:$it"}?:"app:${n.packageName.ifBlank{n.app}}"
+    /** A pill opens everything from its app, chats included; the other lists hold one chat or one app's alerts. */
+    private fun appScope(n:LockNotificationService.Companion.Entry)="all:"+appIdentity(n)
+    private fun scopeIdentity(n:LockNotificationService.Companion.Entry)=if(listGroup?.startsWith("all:")==true)appScope(n) else stackIdentity(n)
     private fun sameExpanded(n:LockNotificationService.Companion.Entry):Boolean{
         val chat=expandedChatIdentity
         return if(chat!=null)n.chatIdentity==chat else n.key==expandedKey
@@ -804,7 +800,7 @@ internal class GlassLockChrome(private val context: Context) {
         // [BARU] Keep chat cards separate even with app grouping turned on.
         val groups=raw.groupBy{stackIdentity(it)}
         val all=if(prefs.getBoolean("smart_notification_group",true))groups.values.flatten() else raw
-        val listEntries=if(allListOpen)NotificationStackPolicy.readerEntries(all,listGroup){stackIdentity(it)} else all // [BARU] Recheck scope against current privacy-filtered notifications.
+        val listEntries=if(allListOpen)NotificationStackPolicy.readerEntries(all,listGroup){scopeIdentity(it)} else all // [BARU] Recheck scope against current privacy-filtered notifications.
         val left=dp(layout.sideMarginDp); val right=w-left // [BARU]
         val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true))-bottomLift // [BARU]
         val topLimit=max(accessoryStart(w,h,bottom,true)+dp(layout.accessoryGapDp),widgetBottom+dp(if(widgetBottom>0f)layout.accessoryGapDp else 0f))
@@ -1033,7 +1029,19 @@ internal class GlassLockChrome(private val context: Context) {
         if(dots||all.isEmpty())return // [BARU] Never fall back to unsolicited cards in dot mode.
         val grouped=prefs.getBoolean("smart_notification_group",true)
         val visible=if(grouped)groups.values.map{it.first()}.sortedByDescending{it.postTime} else all // [BARU] Groups expand in their dedicated reader.
-        val transparent=prefs.getBoolean("notifications_transparent",false)
+        val transparent=NotificationStyle.transparent(context)
+        val style=NotificationStyle.current(context)
+        if(style==NotificationStyle.PILLS||style==NotificationStyle.TIMELINE){
+            // Several messages in one chat, or alerts of one grouped app, count together.
+            val counts=visible.associate{n->
+                val stacked=if(grouped&&n.chatIdentity==null)groups[stackIdentity(n)]?.size?:1 else 1
+                if(stacked>1)groupKeys[n.key]=stackIdentity(n)
+                n.key to max(stacked,if(n.redacted)1 else n.chatMessages.size)
+            }
+            val area=RectF(left,topLimit,right,bottom)
+            if(if(style==NotificationStyle.PILLS)pillCards(canvas,visible,counts,area) else timelineCards(canvas,visible,counts,area,all.size))return
+            groupKeys.clear()
+        }
         // [BARU] Multiple cards fit vertically, with a count even when the Tall clock
         // leaves space for only a summary. No unseen page or dismiss-to-reveal behavior.
         val plan=NotificationStackPolicy.plan(available/density,visible.size,transparent,all.size)
@@ -1113,6 +1121,7 @@ internal class GlassLockChrome(private val context: Context) {
                 if(StudioLocale.ms(context))"Baca $messageCount mesej  ›" else "Read $messageCount messages  ›"
             }else if(StudioLocale.ms(context))"Baca lanjut  ›" else "Read more  ›"
             if(!transparent)notificationGlass(canvas,r) // [BARU]
+            if(style==NotificationStyle.TINT)NotificationStyles.tint(context,canvas,r,NotificationCapsule.radius(r.width(),r.height(),density),AppColours.of(n),NotificationLooks.light(context))
             IosNotificationCard.draw(context,canvas,r,IosNotificationCard.source(context,n),
                 IosNotificationCard.heading(context,n),IosNotificationCard.body(context,n),
                 IosNotificationCard.time(context,n),n.appIcon,footer,extraCount,drawSurface=false,surfaceAlreadyDrawn=!transparent,expandable=expandable) // [BARU]
@@ -1125,6 +1134,86 @@ internal class GlassLockChrome(private val context: Context) {
             canvas.restore()
             y+=actualH+gap // [BARU]
         }
+    }
+
+    /** Draws one pill or row with its arrival, press and swipe; [draw] receives the sideways shift. */
+    private fun moved(canvas:Canvas,n:LockNotificationService.Companion.Entry,box:RectF,area:RectF,draw:(Float)->Unit){
+        val (arrivalOffset,arrivalOpacity)=entryMotion(n.key)
+        val settled=if(motionAllowed()&&listMotionAt>0L)((SystemClock.uptimeMillis()-listMotionAt)/260f).coerceIn(0f,1f) else 1f
+        if(settled<1f)host?.let{requestStudioAnimationFrame(it)}
+        val shift=if(n.key==swipedKey)swipeX else 0f
+        val fade=(1f-abs(shift)/surfaceW.coerceAtLeast(1f)*.85f).coerceIn(0f,1f)
+        val opacity=(arrivalOpacity*fade*(.65f+.35f*settled)).toInt().coerceIn(0,255)
+        val save=canvas.save()
+        canvas.clipRect(area)
+        canvas.translate(0f,arrivalOffset+dp(10f)*(1f-settled)*(1f-settled))
+        if(n.key==pressedKey&&pressedScale<1f)canvas.scale(pressedScale,pressedScale,box.centerX(),box.centerY())
+        if(opacity<255)canvas.saveLayerAlpha(area,opacity)
+        draw(shift)
+        canvas.restoreToCount(save)
+    }
+    private fun backdrop()=NotificationStyles.Backdrop(notificationOptics,wallpaper,surfaceW,surfaceH)
+
+    /** The newest message in one line, then a pill with a count for every app. False without room for it. */
+    private fun pillCards(canvas:Canvas,visible:List<LockNotificationService.Companion.Entry>,counts:Map<String,Int>,area:RectF):Boolean{
+        val room=NotificationStylePolicy.room(area.top,headBottom,area.bottom)/density
+        // One line may cover a face when there is no other place for it.
+        val rows=max(NotificationStylePolicy.pillRows(room,visible.size),NotificationStylePolicy.pillRows(area.height()/density,1))
+        if(rows==0)return false
+        val newest=visible.first()
+        val apps=visible.drop(1).groupBy{appIdentity(it)}.values.toList()
+        fun total(entries:List<LockNotificationService.Companion.Entry>)=entries.sumOf{counts[it.key]?:1}
+        val alone=rows==1&&apps.isNotEmpty()
+        val main=NotificationStyles.item(context,newest,if(alone)total(visible) else counts[newest.key]?:1)
+        val chips=apps.map{NotificationStyles.item(context,it.first(),total(it))}
+        val pills=NotificationStyles.place(context,main,chips,area.left,area.right,area.bottom,rows)
+        val behind=backdrop()
+        val reach=dp(4f)
+        moved(canvas,newest,pills.main,area){NotificationStyles.pill(context,canvas,RectF(pills.main).apply{offset(it,0f)},main,behind)}
+        cardHits.add(RectF(pills.main).apply{inset(0f,-reach)} to newest)
+        // The only line stands for everything, so it opens the whole list.
+        if(alone)moreHit.set(pills.main)
+        pills.chips.forEachIndexed{i,box->
+            val first=apps[i].first()
+            if(apps[i].size>1||groupKeys.containsKey(first.key))groupKeys[first.key]=appScope(first)
+            moved(canvas,first,box,area){NotificationStyles.chip(context,canvas,RectF(box).apply{offset(it,0f)},chips[i],behind)}
+            cardHits.add(RectF(box).apply{inset(-reach,-reach)} to first)
+        }
+        pills.more?.let{box->
+            NotificationStyles.more(context,canvas,box,chips.drop(pills.chips.size).sumOf{it.count},behind)
+            moreHit.set(box);moreHit.inset(-reach,-reach)
+        }
+        contentArea.set(area.left,pills.main.top-reach,area.right,area.bottom)
+        return true
+    }
+
+    /** All alerts in one panel, newest first, along a line of times. False without room for it. */
+    private fun timelineCards(canvas:Canvas,visible:List<LockNotificationService.Companion.Entry>,counts:Map<String,Int>,area:RectF,total:Int):Boolean{
+        val plan=NotificationStylePolicy.timeline(NotificationStylePolicy.room(area.top,headBottom,area.bottom)/density,visible.size)
+        if(plan.rows==0){
+            // Next to a face or under the player, one card stands for all of them.
+            if(area.height()<dp(PlayerSpot.CARDS_DP-1f))return false
+            groupKeys.clear()
+            foldedCard(canvas,visible,total,area.left,area.right,area.bottom,false)
+            return true
+        }
+        val panel=RectF(area.left,area.bottom-dp(plan.heightDp),area.right,area.bottom)
+        val shown=visible.take(plan.rows)
+        val items=shown.map{NotificationStyles.item(context,it,counts[it.key]?:1)}
+        val times=NotificationStyles.times(context,items)
+        NotificationStyles.timelinePanel(context,canvas,panel,plan,times,backdrop())
+        shown.forEachIndexed{i,n->
+            val row=NotificationStyles.timelineBox(panel,plan,i,density)
+            moved(canvas,n,row,panel){NotificationStyles.timelineRow(context,canvas,RectF(row).apply{offset(it,0f)},items[i],times)}
+            cardHits.add(row to n)
+        }
+        if(plan.footerDp>0f){
+            val footer=RectF(panel.left,panel.bottom-dp(plan.footerDp),panel.right,panel.bottom)
+            NotificationStyles.timelineFooter(context,canvas,footer,visible.drop(plan.rows).sumOf{counts[it.key]?:1})
+            moreHit.set(footer)
+        }
+        contentArea.set(panel)
+        return true
     }
 
     /** One card for every notification: tap for the whole list, swipe to clear the newest. */
@@ -1140,7 +1229,8 @@ internal class GlassLockChrome(private val context: Context) {
         if(newest.key==pressedKey&&pressedScale<1f)canvas.scale(pressedScale,pressedScale,card.centerX(),card.centerY())
         val layer=if(opacity*fade<255f)canvas.saveLayerAlpha(RectF(left,card.top-dp(4f),right,bottom+dp(4f)),(opacity*fade).toInt()) else -1
         NotificationFold.draw(context,canvas,card,shift,IosNotificationCard.heading(context,newest),IosNotificationCard.body(context,newest),
-            icons,count,transparent,notificationOptics,wallpaper,surfaceW,surfaceH)
+            icons,count,transparent,notificationOptics,wallpaper,surfaceW,surfaceH,
+            if(NotificationStyle.current(context)==NotificationStyle.TINT)AppColours.of(newest) else null)
         if(layer!=-1)canvas.restoreToCount(layer)
         canvas.restore()
         contentArea.set(left,card.top,right,bottom)
@@ -1155,7 +1245,7 @@ internal class GlassLockChrome(private val context: Context) {
         smartWidgets.clear()
         // Expanded notification reading gets the full existing card region.
         if((expandedKey!=null||allListOpen||(dotMode()&&dotApp!=null))&&interactive){ // [BARU]
-            if(entries.any{if(allListOpen)NotificationStackPolicy.matchesReaderScope(listGroup,stackIdentity(it)) else if(dotMode()&&dotApp!=null)appIdentity(it)==dotApp else sameExpanded(it)}){smartWidgets.stop();return}
+            if(entries.any{if(allListOpen)NotificationStackPolicy.matchesReaderScope(listGroup,scopeIdentity(it)) else if(dotMode()&&dotApp!=null)appIdentity(it)==dotApp else sameExpanded(it)}){smartWidgets.stop();return}
             returnToStack=false;allListOpen=false;listGroup=null;finishCollapse() // [BARU] Clear the whole reader state when its app disappears.
         }
         val cards=interactive&&prefs.getBoolean("glass_notifications",true)&&entries.isNotEmpty() // [BARU]
@@ -1165,7 +1255,7 @@ internal class GlassLockChrome(private val context: Context) {
         bottomLift=plan.lift
         val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true))-bottomLift // [BARU]
         // [BARU] Reserve the same row and layout gap as both previews.
-        val reserved=layout.widgetLimit(bottom,density,cards,dotMode(),prefs.getBoolean("notifications_transparent",false),cardCount)
+        val reserved=layout.widgetLimit(bottom,density,cards,dotMode(),NotificationStyle.transparent(context),cardCount,NotificationStyle.current(context))
         val start=accessoryStart(w,h,bottom,false)+dp(layout.accessoryGapDp)
         // The opened player stands below the faces and leaves room for one card; more cards fold into it.
         val playerEnd=bottom-if(cards)dp((if(dotMode())48f else PlayerSpot.CARDS_DP)+layout.accessoryGapDp) else 0f
@@ -1233,10 +1323,10 @@ internal class GlassLockChrome(private val context: Context) {
             val plan=arrangement?:WidgetPlacement.base(context,w,h)
             val bottom=layout.accessoryBottom(h,authY,density,StudioV16.clearance(context),prefs.getBoolean("now_bar",true))-plan.lift
             val enabled=prefs.getBoolean("glass_notifications",true)
-            val transparent=prefs.getBoolean("notifications_transparent",false)
+            val transparent=NotificationStyle.transparent(context)
             val dots=dotMode()
             val start=accessoryStart(w,h,bottom,false,NotificationStackPolicy.previewCount) // [BARU]
-            val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,NotificationStackPolicy.previewCount)
+            val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,NotificationStackPolicy.previewCount,NotificationStyle.current(context))
             val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
             val limit=max(reserved,min(start+dp(layout.accessoryGapDp+CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(enabled)dp(56f) else 0f))) // [BARU] Same compact row budget as live. Match live three-card reservation.
             widgetBottom=smartWidgets.draw(canvas,w,h,limit,wallpaper,false,sampleTop=start+dp(layout.accessoryGapDp),arrangement=plan)
@@ -1269,7 +1359,7 @@ internal class GlassLockChrome(private val context: Context) {
                 canvas.drawCircle(x+dp(9f),cy-dp(9f),dp(2.6f),paint)
             }
         }else{
-            val surface=!prefs.getBoolean("notifications_transparent",false)
+            val surface=!NotificationStyle.transparent(context)
             if(surface)notificationGlass(canvas,r) // [BARU]
             IosNotificationCard.draw(context,canvas,r,"LockStudio · "+StudioLocale.t(context,"Sample"),
                 StudioLocale.t(context,"Live preview"),StudioLocale.t(context,"Example message • not a real notification"),"2m",null,drawSurface=false,surfaceAlreadyDrawn=surface)

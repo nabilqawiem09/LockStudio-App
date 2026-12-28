@@ -1110,10 +1110,13 @@ class MainActivity : Activity() {
         sectionStart(3,"NOTIFICATION STUDIO",this@MainActivity.getString(R.string.studio_text_007),this@MainActivity.getString(R.string.studio_text_066))
         group(local("Mod & paparan","Mode & appearance"))
         toggle(this@MainActivity.getString(R.string.studio_text_068), "glass_notifications", true)
+        choice(local("Gaya notifikasi","Notification style"),NotificationStyle.KEY,NotificationStyle.CLASSIC.id,NotificationStyle.entries.map{it.id},
+            listOf(local("Kad biasa","Cards"),local("Kaca warna app","App colour glass"),local("Kapsul kecil","Small pills"),local("Garis masa","Timeline")))
+        label(local("Kapsul kecil: mesej terbaru satu baris, aplikasi lain tunjuk ikon dan jumlah. Garis masa: semua dalam satu panel ikut masa. Ketik untuk baca, leret ke atas untuk lihat semua.","Small pills: the newest message in one line, other apps as an icon and a count. Timeline: everything in one panel by time. Tap to read, swipe up to see all."),12f)
         // [BARU] Keep classic cards available. Dot mode applies only to the custom lockscreen.
         toggle(if(StudioLocale.ms(this))"Ikon aplikasi sahaja" else "App icons only","notification_dot_mode",false)
         label(if(StudioLocale.ms(this))"Ikon kecil tanpa bingkai. Tekan untuk buka atau tutup kad; leret ikon untuk aplikasi lain. Privasi Android kekal." else "Small frameless icons. Tap to expand or collapse a card; swipe icons for more apps. Android privacy still applies.",12f)
-        toggle(local("Kad lutsinar","Transparent cards"),"notifications_transparent",false) // [BARU]
+        toggle(local("Kad lutsinar (gaya Kad biasa)","Transparent cards (Cards style)"),"notifications_transparent",false) // [BARU]
         toggle(local("Liquid glass","Liquid glass"),LiquidCardGlass.KEY,true)
         label(local("Notifikasi, widget, butang dan Now Bar jadi kaca jernih yang membengkokkan wallpaper di tepi. Bila dimatikan, semuanya kembali gelap seperti dulu.","Notifications, widgets, buttons and the Now Bar become clear glass that bends the wallpaper at its edge. Turn this off for the earlier, denser look."),12f)
         // [BARU] Cards follow the shared matte surface and transparency switch.

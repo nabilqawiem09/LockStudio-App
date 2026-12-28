@@ -71,10 +71,11 @@ internal enum class LockLayout(val id:String, val sideMarginDp:Float, val cardRa
 
     // [BARU] Use the live row budget for the automatic clock and Magazine extension.
     fun clockLimit(height:Float,authY:Float,density:Float,normal:Float,widgets:Boolean,
-        notifications:Boolean,dots:Boolean,transparent:Boolean,clearanceDp:Float=0f,notificationCount:Int=2,reserveNowBar:Boolean=false,widgetCount:Int=1,lift:Float=0f):Float { // [BARU]
+        notifications:Boolean,dots:Boolean,transparent:Boolean,clearanceDp:Float=0f,notificationCount:Int=2,reserveNowBar:Boolean=false,widgetCount:Int=1,lift:Float=0f,
+        style:NotificationStyle=NotificationStyle.CLASSIC):Float { // [BARU]
         if(!widgets&&!notifications&&lift<=0f&&(!reserveNowBar||nowBarVertical(height,density,authY)?.first?.let{it<authY}!=true))return normal
         val bottom=accessoryBottom(height,authY,density,clearanceDp,reserveNowBar)-lift
-        val limit=widgetLimit(bottom,density,notifications,dots,transparent,notificationCount) // [BARU]
+        val limit=widgetLimit(bottom,density,notifications,dots,transparent,notificationCount,style) // [BARU]
         // A paged card needs a 56 dp body and 24 dp controls, plus the clock gap.
         val widgetRoom=if(widgets)maxOf(CompactWidgetPolicy.rowBudgetDp(widgetCount)*density,height*.10f)+accessoryGapDp*density else 0f
         return minOf(normal,(limit-widgetRoom).coerceAtLeast(height*.30f))
@@ -93,8 +94,8 @@ internal enum class LockLayout(val id:String, val sideMarginDp:Float, val cardRa
 
     // [BARU] Share the notification row budget across live and preview surfaces.
     fun widgetLimit(bottom:Float,density:Float,notifications:Boolean,dots:Boolean,
-        transparent:Boolean,notificationCount:Int=2):Float = // [BARU]
-        if(!notifications)bottom else (bottom-(if(dots)48f else NotificationStackPolicy.reserveDp(notificationCount,transparent))*density-accessoryGapDp*density).coerceAtLeast(0f)
+        transparent:Boolean,notificationCount:Int=2,style:NotificationStyle=NotificationStyle.CLASSIC):Float = // [BARU]
+        if(!notifications)bottom else (bottom-(if(dots)48f else NotificationStackPolicy.reserveDp(notificationCount,transparent,style))*density-accessoryGapDp*density).coerceAtLeast(0f)
 }
 
 // [BARU] The compact notification is a true adaptive stadium shape. Expanded
@@ -144,15 +145,15 @@ internal object NotificationStackPolicy {
     }
     // [BARU] On tall displays, reserve all three supported rows before allocating widgets.
     // This prevents the third real alert from being hidden behind “+more”.
-    fun reserveDp(count:Int,transparent:Boolean):Float=when{
+    fun reserveDp(count:Int,transparent:Boolean,style:NotificationStyle=NotificationStyle.CLASSIC):Float=NotificationStylePolicy.reserveDp(style,count)?:when{
         count<=0->0f
         count==1->NotificationCapsule.rowHeightDp(transparent)
         count==2->2*compactRowDp+gapDp+headerDp
         else->3*compactRowDp+2*gapDp+headerDp
     }
     // [BARU] What full-height cards need on top of [reserveDp].
-    fun fullRowsExtraDp(count:Int,transparent:Boolean):Float =
-        if(count<=1)0f else minOf(count,previewCount)*(NotificationCapsule.rowHeightDp(transparent)-compactRowDp)
+    fun fullRowsExtraDp(count:Int,transparent:Boolean,style:NotificationStyle=NotificationStyle.CLASSIC):Float =
+        if(count<=1||NotificationStylePolicy.reserveDp(style,count)!=null)0f else minOf(count,previewCount)*(NotificationCapsule.rowHeightDp(transparent)-compactRowDp)
     fun plan(availableDp:Float,count:Int,transparent:Boolean,totalCount:Int=count):Plan {
         if(!availableDp.isFinite()||availableDp<=0f||count<=0)return Plan(0,0f,0f,0f,0f)
         val header=if(totalCount>1)headerDp else 0f
