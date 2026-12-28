@@ -258,6 +258,11 @@ def freezes():
     if not events:
         return [], "", 0
     emulator = sum(map(waits_for_emulator, ours))
+    # What the main thread did in every freeze without that proof, not only in the one shown in full below.
+    for record in ours:
+        if not waits_for_emulator(record):
+            main = re.search(r'^"main".*?(?=\n\s*\n|\Z)', record.replace("\r", ""), re.M | re.S)
+            print("      unproven freeze: " + (" < ".join(re.findall(r"at ([^(]+)\(", main.group())[:14]) if main else "no main thread"), flush=True)
     # Show the app's own freeze first when there is one.
     ours = min(ours, key=waits_for_emulator, default="")
     # The drawing threads run no Java, so only their native steps tell what they wait for.
