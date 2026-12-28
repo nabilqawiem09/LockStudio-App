@@ -146,6 +146,13 @@ internal object LiquidCardGlass {
 
     fun on(context: Context) = !SafeMode.reduced && DepthStore.prefs(context).getBoolean(KEY, true)
 
+    /** The notification cards are glass: clear like the rest of the screen, or frosted by their own switch. */
+    fun cards(context: Context) = on(context) || !SafeMode.reduced && NotificationFrost.on(context)
+
+    /** A notification card, a list or an open message in the chosen glass. */
+    fun card(context: Context, canvas: Canvas, image: Bitmap?, screenW: Float, screenH: Float, box: RectF, radius: Float, expanded: Boolean, light: Boolean) =
+        draw(context, canvas, image, screenW, screenH, box, radius, expanded, light, frost = NotificationFrost.on(context))
+
     /** Quiet text on the glass. The usual greys are too faint without a dense card behind them. */
     fun quiet(light: Boolean) = IosNotificationCard.primary(light) and 0xffffff or (0xd9 shl 24)
 
@@ -155,13 +162,13 @@ internal object LiquidCardGlass {
 
     /** False when there is no wallpaper to show through; the caller then draws its solid card. */
     fun draw(context: Context, canvas: Canvas, image: Bitmap?, screenW: Float, screenH: Float, box: RectF, radius: Float,
-             expanded: Boolean, light: Boolean, denser: Float = 0f): Boolean {
+             expanded: Boolean, light: Boolean, denser: Float = 0f, frost: Boolean = false): Boolean {
         if (image == null || image.isRecycled || box.isEmpty || screenW <= 0f || screenH <= 0f) return false
         val density = context.resources.displayMetrics.density
         WallpaperFrame.place(dest, image, WallpaperFrame.of(image), screenW, screenH)
         val width = dest.width()
         val height = dest.height()
-        val texture = OpticalTextureCache.get(image, width / image.width, (if (expanded) 7f else 4.5f) * density) ?: return false
+        val texture = OpticalTextureCache.get(image, width / image.width, (if (frost) NotificationFrost.BLUR_DP else if (expanded) 7f else 4.5f) * density) ?: return false
         val photo = BitmapShader(texture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
         place.setScale(width / texture.width, height / texture.height)
         place.postTranslate(dest.left, dest.top)
@@ -174,12 +181,18 @@ internal object LiquidCardGlass {
         shape.rewind()
         shape.addRoundRect(box, corner, corner, Path.Direction.CW)
         canvas.clipPath(shape)
-        val softened = backdrop(context, canvas, photo, box, corner, density, light)
+        val softened = if (frost) flat(canvas, photo, box, NotificationFrost.SATURATION) else backdrop(context, canvas, photo, box, corner, density, light)
         val peak = if (softened) LiquidGlassPolicy.soften(brightest) else brightest
-        val alpha = (LiquidGlassPolicy.tintAlpha(darkest, peak, LiquidGlassPolicy.grey(tint), light) + denser.coerceAtLeast(0f)).coerceAtMost(1f)
+        val readable = LiquidGlassPolicy.tintAlpha(darkest, peak, LiquidGlassPolicy.grey(tint), light)
+        val alpha = ((if (frost) NotificationFrost.tintAlpha(readable, light) else readable) + denser.coerceAtLeast(0f)).coerceAtMost(1f)
         paint.reset()
         paint.color = tint and 0xffffff or ((alpha * 255f).toInt() shl 24)
         canvas.drawRect(box, paint)
+        if (frost) {
+            paint.reset()
+            paint.shader = NotificationFrost.grain
+            canvas.drawRect(box, paint)
+        }
         // Light from above, gone before it reaches the text of a compact card.
         val sheen = min(box.height() * .45f, 46f * density)
         paint.shader = LinearGradient(0f, box.top, 0f, box.top + sheen, if (light) 0x55ffffff else 0x1fffffff, 0x00ffffff, Shader.TileMode.CLAMP)
@@ -214,8 +227,16 @@ internal object LiquidCardGlass {
             Log.w("LockStudioOptics", "Lens unavailable; cards stay flat", e)
         }
         // Android 12 and older, software canvases and power saving: the same glass without the bend.
+        return flat(canvas, photo, box, SATURATION)
+    }
+
+    /** The blurred wallpaper without a bend. Bright areas stay as they are, so this is always false. */
+    private fun flat(canvas: Canvas, photo: BitmapShader, box: RectF, saturation: Float): Boolean {
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.isFilterBitmap = true
         paint.shader = photo
-        paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(SATURATION) })
+        paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(saturation) })
         canvas.drawRect(box, paint)
         paint.colorFilter = null
         return false

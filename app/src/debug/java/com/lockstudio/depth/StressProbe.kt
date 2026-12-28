@@ -45,6 +45,8 @@ class StressProbe : BroadcastReceiver() {
         edit.putString("depth_mode", modes[number % modes.size].name).putString("clock_style", clocks[number % clocks.size].name)
             .putString(GlassNumerals.KEY, GlassNumerals.choices[number % GlassNumerals.choices.size])
             .putString(NotificationStyle.KEY, NotificationStyle.entries[number / 8 % NotificationStyle.entries.size].id)
+            .putBoolean(NotificationFrost.KEY, number / 32 % 2 == 1)
+            .putString("smart_notification_theme", if (number / 64 % 2 == 1) "light" else "dark")
             .putBoolean("smart_music_allowed", true)
             .putInt("weather_code", listOf(63, 95, 75, 45)[number % 4]).putLong("weather_cached_at", System.currentTimeMillis())
             .apply()

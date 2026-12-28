@@ -25,9 +25,9 @@ internal enum class NotificationStyle(val id: String) {
         fun parse(value: String?) = entries.firstOrNull { it.id == value } ?: CLASSIC
         fun current(context: Context) = parse(DepthStore.prefs(context).getString(KEY, CLASSIC.id))
 
-        /** Bare text without a card belongs to the usual cards; the other styles need their surface. */
+        /** Bare text without a card belongs to the usual cards; the other styles and frosted glass need their surface. */
         fun transparent(context: Context) =
-            current(context) == CLASSIC && DepthStore.prefs(context).getBoolean("notifications_transparent", false)
+            current(context) == CLASSIC && !NotificationFrost.on(context) && DepthStore.prefs(context).getBoolean("notifications_transparent", false)
     }
 }
 
@@ -235,7 +235,7 @@ internal object NotificationStyles {
     }
 
     private fun quiet(context: Context, light: Boolean) =
-        if (LiquidCardGlass.on(context)) LiquidCardGlass.quiet(light) else IosNotificationCard.secondary(light)
+        if (LiquidCardGlass.cards(context)) LiquidCardGlass.quiet(light) else IosNotificationCard.secondary(light)
 
     private fun icon(context: Context, canvas: Canvas, item: Item, box: RectF) {
         val image = item.icon?.takeUnless { it.isRecycled }

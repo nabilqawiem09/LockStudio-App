@@ -28,6 +28,14 @@ class LiquidGlassPolicyTest {
         assertTrue("wallpaper $it", LiquidGlassPolicy.contrast(.09f, behind) >= 4.5f)
     }
 
+    @Test fun frostIsMilkyAndReadable() = levels.forEach {
+        for ((light, card, ink) in listOf(Triple(true, lightCard, .09f), Triple(false, darkCard, 1f))) {
+            val alpha = NotificationFrost.tintAlpha(LiquidGlassPolicy.tintAlpha(it, it, card, light), light)
+            assertTrue("wallpaper $it", LiquidGlassPolicy.contrast(ink, mix(it, card, alpha)) >= 4.5f)
+            assertTrue(alpha >= .5f)
+        }
+    }
+
     @Test fun mixedWallpaperIsJudgedByItsWorstPart() {
         assertEquals(LiquidGlassPolicy.tintAlpha(1f, 1f, darkCard, false), LiquidGlassPolicy.tintAlpha(0f, 1f, darkCard, false), 0f)
         assertEquals(LiquidGlassPolicy.tintAlpha(0f, 0f, lightCard, true), LiquidGlassPolicy.tintAlpha(0f, 1f, lightCard, true), 0f)

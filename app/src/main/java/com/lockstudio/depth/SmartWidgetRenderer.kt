@@ -86,7 +86,11 @@ internal object NotificationLooks {
     // [BARU] Single GlassLock notification design; only the color theme is selectable.
     // [BARU] Only the two approved standard materials. Unknown/old variants normalize safely.
     fun material(c:Context)=if(DepthStore.prefs(c).getString("notification_glass_material","liquid")=="frosted")"frosted" else "liquid"
-    fun light(c:Context)=WallpaperPalette.now?.light?:when(DepthStore.prefs(c).getString("smart_notification_theme","dark")){"light"->true;"system"->StudioAppearance.light(c);else->false}
+    /** Theme of the notification cards. Frosted cards keep the chosen theme when all colours follow the wallpaper. */
+    fun light(c:Context)=if(NotificationFrost.on(c))chosen(c) else shared(c)
+    /** Theme of the widgets. */
+    fun shared(c:Context)=WallpaperPalette.now?.light?:chosen(c)
+    private fun chosen(c:Context)=when(DepthStore.prefs(c).getString("smart_notification_theme","dark")){"light"->true;"system"->StudioAppearance.light(c);else->false}
     fun configure(a:Activity,changed:()->Unit){
         val p=DepthStore.prefs(a)
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(20,12,20,12)}
@@ -510,9 +514,9 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     private fun widgetLight(bg:Bitmap?):Boolean{
         WallpaperPalette.now?.let{return it.light}
         // Glass tiles share the theme of the glass cards; text without a tile follows the picture.
-        if(LiquidCardGlass.on(c)&&!DepthStore.prefs(c).getBoolean("widgets_transparent",false))return NotificationLooks.light(c)
+        if(LiquidCardGlass.on(c)&&!DepthStore.prefs(c).getBoolean("widgets_transparent",false))return NotificationLooks.shared(c)
         if(colorMode()=="auto"&&bg!=null){sampleWidgetColor(bg);return wallpaperLight}
-        return NotificationLooks.light(c)
+        return NotificationLooks.shared(c)
     }
     private fun widgetInk(bg:Bitmap?,light:Boolean):Int{
         WallpaperPalette.now?.let{return it.ink}
@@ -1220,7 +1224,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             if(bottom<=0f||footer<=0f)return bottom
             val center=pageCenter
             val y=bottom+footer*0.68f
-            val ink=WallpaperPalette.now?.ink?:if(NotificationLooks.light(c))0xff17181c.toInt() else Color.WHITE
+            val ink=WallpaperPalette.now?.ink?:if(NotificationLooks.shared(c))0xff17181c.toInt() else Color.WHITE
             label(canvas,"‹",center-dp(67f),y,18f,ink,dp(40f),true)
             label(canvas,"${pageIndex+1} / ${pages.size}",center,y,11f,ink,dp(80f),true)
             label(canvas,"›",center+dp(67f),y,18f,ink,dp(40f),true)
