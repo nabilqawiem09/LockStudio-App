@@ -319,6 +319,7 @@ def prepare(background, foreground, bank):
 </map>
 """.encode())
     grant()
+    sh("logcat -G 16M")  # The log of a freeze must still be there at the end.
     sh(f"locksettings set-pin {PIN}")
     sh("settings put system screen_off_timeout 600000")
     # Android's own "Viewing full screen" hint would cover the first lock screens and take the keys.

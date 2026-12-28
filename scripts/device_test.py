@@ -432,5 +432,16 @@ check("the app starts again soon after crashes and a stop", wait(lambda: connect
 check("lock screen returns after crashes and a stop", shown(15))
 unlock()
 
+frozen, trace, emulator = freezes()
+if frozen:
+    print("      " + "\n      ".join(frozen + trace.splitlines()[:120]))
+    print(f"      {len(frozen)} freezes, {emulator} of them proven to be the emulator's graphics driver")
+    # What the app drew before each freeze.
+    log = sh("logcat -d -v time -s LockFrames ActivityManager:E").splitlines()
+    for i, line in enumerate(log):
+        if f"ANR in {APP}" in line:
+            print("      before the freeze:\n        " + "\n        ".join(row[:300] for row in log[max(0, i - 40):i + 8]))
+check("no freeze caused by the app", len(frozen) <= emulator)
+
 print("\nHistory after the restore:\n" + history())
 sys.exit(f"{len(failures)} failed: " + "; ".join(failures) if failures else 0)
