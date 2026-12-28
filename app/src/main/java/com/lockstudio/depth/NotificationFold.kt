@@ -70,8 +70,9 @@ internal object NotificationFold {
             rows = runCatching { scan(subject) }.getOrNull()
         }
         val (top, bottom) = rows ?: return null
-        val height = subject.height * max(w / subject.width, h / subject.height)
-        val offset = (h - height) / 2f
+        val frame = WallpaperFrame.of(layers.background)
+        val height = subject.height * frame.scale(subject.width, subject.height, w, h)
+        val offset = Framing.start(h, height, frame.y)
         val head = NotificationFoldPolicy.headBottom(offset + top * height, offset + bottom * height, h)
         return if (head <= 0f) null else (offset + top * height).coerceAtLeast(0f) to head
     }

@@ -712,10 +712,11 @@ internal class MultiStyleClockPainter {
                         cfg.refraction.coerceIn(0f,.25f)*bounds.height()*.16f,1.2f,0f,opticalCrop,glyph=true)
                         ||hardwareGlass.draw(canvas,background,w,h,cfg.glassBlur*density,cfg.refraction)
                     if(!hw&&bmp!=null) {
-                        val scale=max(w/bmp.width,h/bmp.height)
+                        val frame=RectF().also{WallpaperFrame.place(it,bmp,WallpaperFrame.of(background),w,h)}
+                        val scale=frame.width()/bmp.width
                         val shader=BitmapShader(bmp,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP)
                         val m=Matrix();m.setScale(scale,scale)
-                        m.postTranslate((w-bmp.width*scale)/2f+w*cfg.refraction*0.035f,(h-bmp.height*scale)/2f)
+                        m.postTranslate(frame.left+w*cfg.refraction*0.035f,frame.top)
                         shader.setLocalMatrix(m);paint.shader=shader
                         canvas.drawRect(bounds,paint);paint.shader=null
                     }

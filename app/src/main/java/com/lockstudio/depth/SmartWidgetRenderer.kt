@@ -52,7 +52,7 @@ internal class PremiumCardMaterial(private val context:Context) {
                 else hardware.draw(c,bg,w,h,(if(style=="Crystal Glass")16f else 28f)*density,if(style=="Crystal Glass")0.12f else 0.08f)
             if(!rendered){ // [BARU] Existing other widget materials remain unchanged.
                 if(source!==bg){source=bg;proxy=runCatching{Bitmap.createScaledBitmap(bg,36,(36f*bg.height/bg.width).toInt().coerceIn(16,100),true)}.getOrNull()}
-                proxy?.let{b->val scale=max(w/b.width,h/b.height);val bw=b.width*scale;val bh=b.height*scale;c.drawBitmap(b,null,RectF((w-bw)/2,(h-bh)/2,(w+bw)/2,(h+bh)/2),p)}
+                proxy?.let{b->c.drawBitmap(b,null,RectF().also{WallpaperFrame.place(it,b,WallpaperFrame.of(bg),w,h)},p)}
             }
         }
         // [BARU] Dark optical glass, with a readable tint over bright wallpapers.
@@ -494,9 +494,9 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 if(small!==bg)small.recycle()
             }
         }
-        val scale=max(w/bg.width,h/bg.height)
-        fun column(x:Float)=((x-(w-bg.width*scale)/2f)/(bg.width*scale)*32f).toInt().coerceIn(0,31)
-        fun row(y:Float)=((y-(h-bg.height*scale)/2f)/(bg.height*scale)*64f).toInt().coerceIn(0,63)
+        val frame=RectF().also{WallpaperFrame.place(it,bg,WallpaperFrame.of(bg),w,h)}
+        fun column(x:Float)=((x-frame.left)/frame.width()*32f).toInt().coerceIn(0,31)
+        fun row(y:Float)=((y-frame.top)/frame.height()*64f).toInt().coerceIn(0,63)
         var sum=0f;var count=0
         for(y in row(area.top)..row(area.bottom))for(x in column(area.left)..column(area.right)){sum+=brightnessGrid[y*32+x];count++}
         return if(count==0)0f else sum/count

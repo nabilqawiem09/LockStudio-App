@@ -77,11 +77,7 @@ internal class OpticalClockGlass {
         if(rendered){ /* Shared backdrop already drawn inside the glyph path. */ }
         else if(tex!=null&&shader!=null){
             if(actualCrop!=null&&!actualCrop.isEmpty)crop.set(actualCrop)
-            else{
-                val scale=max(w/tex.width,h/tex.height)
-                val dw=tex.width*scale;val dh=tex.height*scale
-                crop.set((w-dw)/2f,(h-dh)/2f,(w+dw)/2f,(h+dh)/2f)
-            }
+            else WallpaperFrame.place(crop,tex,WallpaperFrame.of(image),w,h)
             matrix.setScale(crop.width()/tex.width,crop.height()/tex.height)
             matrix.postTranslate(crop.left,crop.top)
             // Refract the actual background slightly toward the glyph center.
