@@ -277,6 +277,8 @@ class NativeLockActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun configureWindow() {
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+        // Only a window that may be see-through can fade into the wallpaper. Chosen before it is first drawn.
+        if (!SafeMode.plain && AliveUnlock.wanted(this)) window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         applyScreenshotPolicy()
         window.attributes = window.attributes.apply {
             layoutInDisplayCutoutMode =
@@ -570,8 +572,6 @@ class NativeLockActivity : Activity() {
             val picture = AliveUnlock.load(app) ?: return@Thread
             handler.post {
                 if (finished || isDestroyed || glowing) return@post
-                // Only a window that may be see-through can fade into the wallpaper. Changed now, while the display is off.
-                window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
                 lit = LitView(this, picture).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     visibility = View.GONE
