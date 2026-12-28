@@ -527,6 +527,7 @@ class NativeLockActivity : Activity() {
             }
         }
         setContentView(root)
+        prepareLit(root)
     }
 
     private fun beginTick() {
@@ -549,7 +550,74 @@ class NativeLockActivity : Activity() {
         // Never interpret app authentication or a timer as device unlock.
         // Both authoritative OS lock states must be clear.
         if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) {
-            if (requesting) finishAfterUnlock() else { StudioAppearance.unlockSound(this); closeWithoutUnlock("unlocked") }
+            comeAlive()
+        }
+    }
+
+    private var lit: LitView? = null
+    private var glowing = false
+    private var unlockSeenAt = 0L
+
+    /** The second picture is read while the display is still off, so that unlocking never waits for it. */
+    private fun prepareLit(root: FrameLayout) {
+        if (SafeMode.plain || !AliveUnlock.wanted(this)) return
+        val app = applicationContext
+        Thread {
+            val picture = AliveUnlock.load(app) ?: return@Thread
+            handler.post {
+                if (finished || isDestroyed || glowing) return@post
+                lit = LitView(this, picture).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    visibility = View.GONE
+                    root.addView(this, FrameLayout.LayoutParams(-1, -1))
+                }
+            }
+        }.start()
+    }
+
+    /** Only after Android has unlocked the phone: shows the second picture first when there is one, then leaves. */
+    private fun comeAlive() {
+        if (glowing) return
+        val view = lit
+        val elsewhere = pendingCamera || pendingNotifications || pendingEditor
+        val possible = view != null && !elsewhere && !covered && AliveUnlock.allowed(this)
+        if (possible && !resumed && requesting) {
+            // Android takes a moment to bring this screen back from behind its PIN screen. The next check follows.
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (unlockSeenAt == 0L) unlockSeenAt = now
+            if (now - unlockSeenAt < 500L) return
+        }
+        if (view == null || !possible || !resumed) {
+            if (possible) LockDiary.note("unlock: no second picture, the lock screen was not in front")
+            leaveUnlocked(false)
+            return
+        }
+        glowing = true
+        LockDiary.note("unlock: second picture")
+        StudioAppearance.unlockSound(this)
+        drawing?.animate()?.cancel()
+        drawing?.translationY = 0f
+        val leave = Runnable {
+            if (glowing) {
+                glowing = false
+                leaveUnlocked(true)
+                // Locked again in the meantime: the lock screen stays, without the picture above it.
+                if (!finished) { view.reset(); view.visibility = View.GONE }
+            }
+        }
+        view.visibility = View.VISIBLE
+        // A touch skips the rest.
+        view.setOnTouchListener { _, _ -> handler.removeCallbacks(leave); handler.post(leave); true }
+        view.start()
+        handler.postDelayed(leave, AlivePolicy.DURATION + 60L)
+    }
+
+    private fun leaveUnlocked(alive: Boolean) {
+        if (requesting) finishAfterUnlock()
+        else if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) {
+            StudioAppearance.unlockSound(this)
+            closeWithoutUnlock("unlocked")
+            if (alive) dissolve()
         }
     }
 
@@ -626,7 +694,7 @@ class NativeLockActivity : Activity() {
         requesting = true
         LockGuard.done() // The user is on the way in; nothing may cover Android's own prompt.
         if(LockShortcutPolicy.deviceUnlocked(keyguard.isKeyguardLocked,keyguard.isDeviceLocked)){
-            finishAfterUnlock()
+            comeAlive()
             return
         }
         drawing?.animate()?.cancel()
@@ -756,10 +824,14 @@ class NativeLockActivity : Activity() {
         } finally {
             // Avoid removing a newly launched destination if it joins the current task.
             if(directLaunch)finish() else finishAndRemoveTask()
-            // [BARU] Best-effort exit transition only after confirmed Android unlock.
-            if(DepthStore.prefs(this).getBoolean("master_dissolve",true)&&IntelligentStudio.motion(this)&&!LockPerformance.constrained(this)) // [BARU] Honor reduced motion and thermal policy.
-                overridePendingTransition(0,R.anim.studio_unlock_dissolve)
+            dissolve()
         }
+    }
+
+    // [BARU] Best-effort exit transition only after confirmed Android unlock.
+    private fun dissolve() {
+        if(DepthStore.prefs(this).getBoolean("master_dissolve",true)&&IntelligentStudio.motion(this)&&!LockPerformance.constrained(this)) // [BARU] Honor reduced motion and thermal policy.
+            overridePendingTransition(0,R.anim.studio_unlock_dissolve)
     }
 
     // [BARU] Yield immediately to real call UI; do not cover or replace it.

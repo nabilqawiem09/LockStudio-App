@@ -47,7 +47,7 @@ class PhotoQualityTest {
     }
     @Test fun backupsCarryTheLargePicture() {
         val id = "00000000-0000-4000-8000-000000000001"
-        for (name in listOf("active/photo.jpg", "active/sharp.jpg", "wallpaper_profiles/$id/photo.jpg")) assertTrue(BackupFormat.file(name))
+        for (name in listOf("active/photo.jpg", "active/sharp.jpg", "active/lit.jpg", "wallpaper_profiles/$id/photo.jpg")) assertTrue(BackupFormat.file(name))
         for (name in listOf("active/photo.png", "active/background.jpg", "photo.jpg")) assertFalse(BackupFormat.file(name))
     }
 }

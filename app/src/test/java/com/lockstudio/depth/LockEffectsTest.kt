@@ -9,7 +9,7 @@ import org.junit.Test
 class LockEffectsTest {
     private fun picture(top: Int, bottom: Int) = IntArray(24 * 52) { if (it < 24 * 30) top else bottom }
 
-    @Test fun everyEffectHasItsOwnSwitch() = assertEquals(5, LockEffects.keys.distinct().size)
+    @Test fun everyEffectHasItsOwnSwitch() = assertEquals(6, LockEffects.keys.distinct().size)
 
     @Test fun cardsFoldOnlyWhenSeveralCoverAFace() {
         assertTrue(NotificationFoldPolicy.folds(3, 900f, 1200f))

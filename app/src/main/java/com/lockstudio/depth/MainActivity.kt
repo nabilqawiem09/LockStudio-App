@@ -897,6 +897,12 @@ class MainActivity : Activity() {
         label(local("Jam, kad, widget dan butang guna satu set warna dari gambar. Warna pilihan kau kembali bila dimatikan.","Clock, cards, widgets and buttons share one set of colors from the picture. Your own colors return when this is off."),12f)
         toggle(local("Cahaya naik masa mengecas","Rising light while charging"),LockEffects.CHARGE,false)
         toggle(local("Animasi bangun tersusun","Staggered wake animation"),LockEffects.WAKE,false)
+        toggle(local("Wallpaper hidup bila unlock","Wallpaper comes alive on unlock"),LockEffects.ALIVE,false)
+        val aliveTitle=local("Gambar selepas unlock","Picture after unlocking")
+        val alive=button(aliveTitle){if(!busy)AliveUnlock.show(this){syncSettings()}}
+        val aliveSync:()->Unit={FlowUi.row(alive,aliveTitle,AliveUnlock.status(this))}
+        settingSync.add(aliveSync);aliveSync()
+        label(local("Lockscreen bertukar perlahan jadi gambar kedua, contohnya kereta yang sama dengan lampu menyala. Pilih semula gambar ini bila tukar wallpaper.","The lock screen slowly turns into a second picture, such as the same car with its lights on. Choose it again after changing the wallpaper."),12f)
         toggle(local("Cuaca hidup","Live weather"),LockEffects.WEATHER,false)
         label(local("Hujan, ribut, kabus atau salji di belakang orang bila cuaca sebenar begitu. Guna lebih bateri. Perlu data cuaca widget.","Rain, storm, fog or snow behind people when the real weather is like that. Uses more battery. Needs the weather widget data."),12f)
         button(local("Cuba cuaca","Try the weather")+"  ›"){WeatherDemo.choose(this){preview.invalidate();tabPreview?.invalidate()}}
@@ -1349,6 +1355,7 @@ class MainActivity : Activity() {
         if(CinematicStudio.result(this,requestCode,resultCode,data){if(!isDestroyed){preview.invalidate();tabPreview?.invalidate();CinematicStudio.show(this,layers)}})return // [BARU]
         if(WallpaperProfiles.result(this,requestCode,resultCode,data){refreshProfileArtwork()})return // [BARU]
         if(WidgetAccess.onResult(this,requestCode)){widgetAccessStatus?.text=WidgetAccess.status(this);updateWidgetTiles?.invoke();return}
+        if(AliveUnlock.result(this,requestCode,resultCode,data){syncSettings()})return
         if(WidgetPhotoStudio.result(this,requestCode,resultCode,data){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()})return // [BARU]
         if(requestCode==SmartWidgets.PHOTO_REQUEST){if(resultCode==RESULT_OK)SmartWidgets.importPhoto(this,data){preview.invalidate()};return}
         if (requestCode == MasterClockExtras.GIF_REQUEST) {

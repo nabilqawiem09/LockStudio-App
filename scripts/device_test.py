@@ -5,8 +5,10 @@ Usage: device_test.py app-debug.apk output-folder
 Needs one running emulator and a debug APK, because it uses run-as.
 """
 import re
+import struct
 import subprocess
 import sys
+import threading
 import time
 
 from device import *  # The steps read like a script; device.py holds only these helpers.
@@ -20,6 +22,37 @@ def photo_file():
     path = out / "device-test.png"
     path.write_bytes(png(600, 600, (220, 90, 40, 255)))
     return path
+
+
+def middle():
+    """The colour in the middle of the screen."""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True, timeout=60).stdout
+    width, height = struct.unpack("<II", raw[:8])
+    at = len(raw) - width * height * 4 + (height // 2 * width + width // 2) * 4
+    return tuple(raw[at:at + 3])
+
+
+def comes_alive():
+    """Unlock while looking at the screen all the time. The second picture must be seen on the way in."""
+    for _ in range(3):
+        sleep()
+        wake()
+        shown()
+        colours, looking = [], threading.Event()
+
+        def look():
+            while not looking.is_set():
+                colours.append(middle())
+        watcher = threading.Thread(target=look)
+        watcher.start()
+        unlock()
+        looking.set()
+        watcher.join()
+        home()
+        print(f"      colours while unlocking: {list(dict.fromkeys(colours))}", flush=True)
+        if any(all(abs(a - b) < 40 for a, b in zip(colour, LIT)) for colour in colours):
+            return True
+    return False
 
 
 def tap_photo():
@@ -59,6 +92,8 @@ check("lock screen appears after waking", shown() or wait(fallback, 4))
 check("PIN unlocks the phone", unlock())
 check("lock screen is gone after unlocking", wait(lambda: LOCK not in front(), 6))
 home()
+check("the second picture shows while unlocking", comes_alive())
+check("the app notes the second picture", "unlock: second picture" in history())
 # A swipe up brings Android's PIN screen, also when it comes right after the screen turns on.
 for pause in (.2, .8, 2):
     check(f"no swipe on LockStudio is lost {pause} s after waking",

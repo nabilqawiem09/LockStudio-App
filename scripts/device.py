@@ -12,6 +12,7 @@ SERVICE = f"{APP}/{APP}.LockscreenAccessibilityService"
 LOCK = "NativeLockActivity"
 PIN = "1234"
 LAYER = "depth-00000000-0000-4000-8000-000000000001"
+LIT = (250, 200, 40, 255)
 apk, out = sys.argv[1], Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 failures = []
@@ -272,10 +273,12 @@ def prepare(background, foreground, bank):
     """Give the app a wallpaper, its settings and its grants, and the phone a PIN."""
     put(f"files/{LAYER}/background.png", background)
     put(f"files/{LAYER}/foreground.png", foreground)
+    put(f"files/{LAYER}/lit.jpg", png(360, 800, LIT))  # Android looks at the content, not the name.
     put("files/active_depth_layers", LAYER.encode())
     put("shared_prefs/depth_settings.xml", f"""<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
 <boolean name="overlay_enabled" value="true" />
+<boolean name="effect_alive_unlock" value="true" />
 <boolean name="bank_shield_enabled" value="true" />
 <boolean name="bank_shield_seeded" value="true" />
 <set name="bank_shield_packages"><string>{bank}</string></set>
