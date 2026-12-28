@@ -170,7 +170,14 @@ def first_try(name, ask, pause, rounds=6):
         ask()
         window = touched()
         elsewhere = "Interaction with" in window and "NativeLockActivity" not in window
-        wait(lambda: note("asked") == "NotificationShade", 5)
+        # NotificationShade is Android's lock screen as well as its PIN screen, and typing before the PIN screen is
+        # there loses the PIN. So it only counts once LockStudio was on top; without that this waits the full time.
+        seen = []
+
+        def prompted():
+            seen.append(note("asked"))
+            return seen[-1] == "NotificationShade" and "NativeLockActivity" in seen
+        wait(prompted, 5)
         time.sleep(1)
         note("typing")
         sh(f"input text {PIN}")
