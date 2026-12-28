@@ -233,6 +233,18 @@ class MainActivity : Activity() {
         FlowUi.apply(this)
         buildUi()
         prefs.registerOnSharedPreferenceChangeListener(liveSettings)
+        if(state==null)pickIfAsked()
+    }
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pickIfAsked()
+    }
+    /** A focus mode asks for its wallpaper here, so it goes through the same steps as any other. */
+    private fun pickIfAsked(){
+        if(!intent.getBooleanExtra(FocusModes.PICK,false))return
+        intent.removeExtra(FocusModes.PICK)
+        if(!busy&&!PhotoPicker.open(this,PhotoPicker.IMAGE,100))status.text=getString(R.string.studio_text_018)
     }
 
     private var shownAccent = 0
@@ -470,6 +482,9 @@ class MainActivity : Activity() {
                 layers=updated;loadedRevision=prefs.getLong("revision",0L);syncClockSliders();tabPreview?.invalidate()
             }
         }
+        intelligentTargets["focus_modes"]=0 to button(local("Mod fokus","Focus modes"),R.drawable.flow_ic_focus){
+            if(!busy)startActivity(Intent(this,FocusModesActivity::class.java))
+        }.also{row->settingSync.add{FlowUi.row(row,local("Mod fokus","Focus modes"),FocusModes.active(this)?.name?:local("Biasa","Normal"))}}
         // [BARU] Saved wallpaper profiles and portable backup.
         intelligentTargets["profiles"]=0 to button(local("Profil wallpaper & backup","Wallpaper profiles & backup")+"  ›",R.drawable.flow_ic_profiles){
             if(!busy)WallpaperProfiles.configure(this){refreshProfileArtwork()}

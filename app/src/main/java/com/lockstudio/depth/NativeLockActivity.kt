@@ -80,6 +80,13 @@ internal object NativeLockSession {
         return true
     }
 
+    /** The wallpaper changed while the lock screen is showing. */
+    fun renew(artwork: DepthStore.Layers) {
+        if (consumed || layers === artwork) return
+        if (layers != null) layers = artwork
+        active?.get()?.renew(artwork)
+    }
+
     fun release(activity: NativeLockActivity) {
         if (active?.get() !== activity) return
         active = null
@@ -352,7 +359,7 @@ class NativeLockActivity : Activity() {
                     AccessibilityNodeInfo.ACTION_DISMISS -> { LockGuard.done(); closeWithoutUnlock() }
                     0x01020001,0x01020002 -> if(!requesting){ // [BARU]
                         val id=chrome.shortcut(action==0x01020001)
-                        if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
+                        if(LockShortcutPolicy.local(id))chrome.runLocal(id)
                         else if(LockShortcutPolicy.visible(id))requestUnlock(cameraAfterUnlock=true,shortcutAfterUnlock=id)
                     }
                     0x01020003 -> requestUnlock(notificationsAfterUnlock = true)
@@ -477,7 +484,7 @@ class NativeLockActivity : Activity() {
                                 validSwipe -> requestUnlock()
                                 tappedShortcut == GlassLockChrome.Action.TORCH || tappedShortcut == GlassLockChrome.Action.CAMERA -> { // [BARU]
                                     val id=chrome.shortcut(tappedShortcut==GlassLockChrome.Action.TORCH)
-                                    if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
+                                    if(LockShortcutPolicy.local(id))chrome.runLocal(id)
                                     else if(LockShortcutPolicy.visible(id))requestUnlock(cameraAfterUnlock=true,shortcutAfterUnlock=id)
                                 }
                                 tappedShortcut == GlassLockChrome.Action.NOTIFICATIONS -> requestUnlock(notificationsAfterUnlock = true)
@@ -579,6 +586,19 @@ class NativeLockActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    internal fun renew(next: DepthStore.Layers) {
+        if (finished || isDestroyed || glowing || artwork === next) return
+        artwork = next
+        drawing?.invalidate()
+        // The second picture belongs to the wallpaper. A window without one cannot be made see-through
+        // while it is showing, so there the effect waits for the next lock.
+        val old = lit ?: return
+        val root = old.parent as? FrameLayout ?: return
+        root.removeView(old)
+        lit = null
+        prepareLit(root)
     }
 
     /** Only after Android has unlocked the phone: shows the second picture first when there is one, then leaves. */

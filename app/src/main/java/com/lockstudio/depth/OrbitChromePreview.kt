@@ -8,7 +8,7 @@ import android.graphics.*
 
 // [BARU] One validated preference model for either shortcut side and an installed app.
 internal object LockShortcutPolicy {
-    val builtins=listOf("phone","torch","camera","calculator","alarm","calendar","music","none")
+    val builtins=listOf("phone","torch","camera","calculator","alarm","calendar","music","focus","none")
     fun key(left:Boolean)=if(left)"left_shortcut" else "right_shortcut"
     fun default(left:Boolean)=if(left)"phone" else "camera"
     fun appPackage(id:String):String?=id.takeIf{it.startsWith("app:")}?.substring(4)
@@ -16,6 +16,8 @@ internal object LockShortcutPolicy {
     fun normalize(raw:String?,left:Boolean):String=raw?.takeIf{it in builtins||appPackage(it)!=null}?:default(left)
     fun visible(id:String)=id!="none"
     fun localTorch(id:String)=id=="torch"
+    /** Works on the lock screen itself, without unlocking. */
+    fun local(id:String)=localTorch(id)||id=="focus"
     fun deviceUnlocked(keyguardLocked:Boolean,deviceLocked:Boolean)=!keyguardLocked&&!deviceLocked // [BARU]
     fun read(c:Context,left:Boolean)=normalize(DepthStore.prefs(c).getString(key(left),default(left)),left)
 }
@@ -31,6 +33,7 @@ internal object LockShortcutPicker {
         "alarm"->t(c,"Jam / penggera","Clock / alarm")
         "calendar"->t(c,"Kalendar","Calendar")
         "music"->t(c,"Muzik","Music")
+        "focus"->t(c,"Mod fokus","Focus mode")
         "none"->t(c,"Tiada","None")
         else->LockShortcutPolicy.appPackage(id)?.let{pkg->
             runCatching{c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg,0)).toString()}.getOrDefault(pkg)
@@ -120,6 +123,13 @@ internal object OrbitChromePreview {
             }
             "alarm"->{canvas.drawCircle(x,cy,dp(10f),paint);canvas.drawLine(x,cy,x,cy-dp(6f),paint);canvas.drawLine(x,cy,x+dp(5f),cy+dp(2f),paint)}
             "calendar"->{canvas.drawRoundRect(RectF(x-dp(11f),cy-dp(9f),x+dp(11f),cy+dp(10f)),dp(3f),dp(3f),paint);canvas.drawLine(x-dp(11f),cy-dp(3f),x+dp(11f),cy-dp(3f),paint)}
+            "focus"->{
+                // A crescent: the full circle without the one that covers its upper right.
+                val moon=Path().apply{addCircle(x,cy,dp(10f),Path.Direction.CW)}
+                moon.op(Path().apply{addCircle(x+dp(5f),cy-dp(4.5f),dp(8.5f),Path.Direction.CW)},Path.Op.DIFFERENCE)
+                if(selected)paint.style=Paint.Style.FILL_AND_STROKE
+                canvas.drawPath(moon,paint)
+            }
             "music"->{canvas.drawLine(x+dp(3f),cy-dp(10f),x+dp(3f),cy+dp(6f),paint);canvas.drawLine(x+dp(3f),cy-dp(10f),x+dp(10f),cy-dp(6f),paint);canvas.drawOval(RectF(x-dp(8f),cy+dp(3f),x+dp(3f),cy+dp(10f)),paint)}
             else->{
                 val cam=RectF(x-dp(12f),cy-dp(8f),x+dp(12f),cy+dp(9f))

@@ -144,6 +144,12 @@ class LockscreenAccessibilityService : AccessibilityService() {
                         cachedRevision = revision
                         cachedIsFallback = saved == null
                         ready?.invoke(artwork)
+                        // Two quick changes share one callback, so whatever is showing is told here.
+                        if (artwork != null) NativeLockSession.renew(artwork)
+                        if (root != null && artwork != null && layers !== artwork) {
+                            layers = artwork
+                            this.artwork?.invalidate()
+                        }
                     }
                 }
             }
@@ -746,7 +752,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 if (action == 0x01020001 || action == 0x01020002) { // [BARU]
                     if(!closing){
                         val id=chrome.shortcut(action==0x01020001)
-                        if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
+                        if(LockShortcutPolicy.local(id))chrome.runLocal(id)
                         else if(LockShortcutPolicy.visible(id))dismissAnimated(requestAuthentication=true,cameraAfterUnlock=true,shortcutAfterUnlock=id)
                     }
                     return true
@@ -885,7 +891,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
                             when (shortcutDown) {
                                 GlassLockChrome.Action.TORCH,GlassLockChrome.Action.CAMERA -> { // [BARU]
                                     val id=chrome.shortcut(shortcutDown==GlassLockChrome.Action.TORCH)
-                                    if(LockShortcutPolicy.localTorch(id))chrome.toggleTorch()
+                                    if(LockShortcutPolicy.local(id))chrome.runLocal(id)
                                     else if(LockShortcutPolicy.visible(id))dismissAnimated(requestAuthentication=true,cameraAfterUnlock=true,shortcutAfterUnlock=id)
                                 }
                                 GlassLockChrome.Action.NOTIFICATIONS -> dismissAnimated(requestAuthentication = true, notificationsAfterUnlock = true)

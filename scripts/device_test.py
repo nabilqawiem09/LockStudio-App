@@ -81,6 +81,18 @@ def print_pixels():
     return count
 
 
+def screen_colour():
+    """The colour of the wallpaper on the left edge, half way down, where no part of the lock screen is."""
+    raw = subprocess.run(["adb", "exec-out", "screencap"], capture_output=True).stdout
+    width, height = struct.unpack("<II", raw[:8])
+    at = len(raw) - width * height * 4 + (height * 55 // 100 * width + 4) * 4
+    return tuple(raw[at:at + 3])
+
+
+def shows(colour, seconds=10):
+    return wait(lambda: max(abs(a - b) for a, b in zip(screen_colour(), colour)) < 30, seconds)
+
+
 def tap_photo():
     """Tap the first picture in the photo picker, once its grid has loaded."""
     screen = ""
@@ -148,6 +160,27 @@ for place, x in (("on", 50), ("near", 32)):
     check(f"the fingerprint hides again after a touch {place} it", print_pixels() <= hidden + 20)
 unlock()
 home()
+
+# Focus modes: each has its own wallpaper, and a button on the lock screen goes to the next one.
+normal, special = (20, 60, 90), (120, 30, 140)
+sh(f"am broadcast -W -n {APP}/.FocusProbe -a create --es name Work --ei colour {(255 << 24 | 120 << 16 | 30 << 8 | 140) - (1 << 32)}")
+sleep()
+wake()
+shown()
+check("the lock screen shows the wallpaper of the focus mode", shows(special))
+density = int(re.findall(r"\d+", sh("wm density"))[-1]) / 160
+button = f"{round(wide - 45 * density)} {round(min(tall * .91, tall - 71 * density))}"
+sh(f"input tap {button}")
+check("the focus button brings the normal wallpaper back", shows(normal))
+check("the focus button does not unlock the phone", locked() and LOCK in front())
+sh(f"input tap {button}")
+check("the focus button turns the mode on again", shows(special))
+sh(f"input tap {button}")
+print(f"      colour: {screen_colour()}, " + "; ".join(line for line in history().splitlines()[-12:] if "focus" in line), flush=True)
+shows(normal)
+unlock()
+home()
+sh(f"am broadcast -W -n {APP}/.FocusProbe -a clear")
 
 # Opening the app brings an older wallpaper to the chosen size. The scan of an older
 # wallpaper may first save its layers in a new folder, so look in the one in use.

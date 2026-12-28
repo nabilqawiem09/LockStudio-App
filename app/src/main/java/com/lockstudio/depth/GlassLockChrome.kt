@@ -525,7 +525,9 @@ internal class GlassLockChrome(private val context: Context) {
         if(prefs.getBoolean("shortcut_haptic",true))host?.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         return true
     }
-    fun toggleTorch() {
+    private fun shortcutOn(id:String)=if(id=="focus")FocusModes.active(context)!=null else torchOn&&LockShortcutPolicy.localTorch(id)
+    fun runLocal(id:String){if(id=="focus")FocusModes.next(context) else toggleTorch()}
+    private fun toggleTorch() {
         if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(context, "Benarkan Kamera dalam tetapan LockStudio dahulu.", Toast.LENGTH_SHORT).show()
             return
@@ -1328,13 +1330,13 @@ internal class GlassLockChrome(private val context: Context) {
         val buttons=stage(canvas,WakeSequence.Stage.SHORTCUTS,woke,w,h)
         if(LockShortcutPolicy.visible(leftId)){
             torchHit.set(left-r,cy-r,left+r,cy+r)
-            glass(canvas,torchHit,r,torchOn&&LockShortcutPolicy.localTorch(leftId))
-            OrbitChromePreview.icon(context,canvas,leftId,left,cy,density,paint,torchOn&&LockShortcutPolicy.localTorch(leftId))
+            glass(canvas,torchHit,r,shortcutOn(leftId))
+            OrbitChromePreview.icon(context,canvas,leftId,left,cy,density,paint,shortcutOn(leftId))
         }
         if(LockShortcutPolicy.visible(rightId)){
             cameraHit.set(right-r,cy-r,right+r,cy+r)
-            glass(canvas,cameraHit,r,torchOn&&LockShortcutPolicy.localTorch(rightId))
-            OrbitChromePreview.icon(context,canvas,rightId,right,cy,density,paint,torchOn&&LockShortcutPolicy.localTorch(rightId))
+            glass(canvas,cameraHit,r,shortcutOn(rightId))
+            OrbitChromePreview.icon(context,canvas,rightId,right,cy,density,paint,shortcutOn(rightId))
         }
         if(buttons!=-1)canvas.restoreToCount(buttons)
         // [BARU] Anchor the authentication shortcut to full display coordinates,
@@ -1390,7 +1392,7 @@ internal fun openAuthenticatedCamera(context: Context,selected:String?=null) { /
     if (km.isDeviceLocked || km.isKeyguardLocked) return
     try {
         val id=LockShortcutPolicy.normalize(selected?:LockShortcutPolicy.read(context,false),false)
-        if(id=="none"||id=="torch")return // [BARU] Neither is an app launch.
+        if(id=="none"||LockShortcutPolicy.local(id))return // [BARU] Neither is an app launch.
         val action=when(id){
             "phone"->Intent(Intent.ACTION_DIAL) // [BARU] Dialer only after keyguard dismissal.
             "calculator"->Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_CALCULATOR)

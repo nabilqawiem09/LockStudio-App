@@ -986,7 +986,7 @@ internal object WallpaperProfiles {
     private const val PHOTO_BYTES=40000000L
     val layerNames=listOf("background.png","foreground.png","scene.png","portrait.png","spatial.png","focus.png","human.png","edited_mask.png")
     val fileNames=layerNames+PhotoQuality.files
-    fun directories(c:Context)=profiles(c)
+    fun directories(c:Context)=profiles(c)+FocusModes.directories(c)
     private val strings=setOf("wallpaper_filter","magazine_font","hyper_depth_policy","clock_style","clock_theme","format","depth_mode","master_font","master_material","master_motion","primary_zone","secondary_zone","magazine_title","magazine_subtitle","magazine_edition","signature_text","custom_title","master_layers","gif_builtin","gif_previous_clock","depth_mask_source","scenic_depth_points","scene_depth_labels","smart_widget_order","smart_global_material",WidgetPlacement.GLOBAL,"transparent_widget_text","smart_signature",NamedBattery.STYLE,"smart_world_zone","chrome_theme",GlassNumerals.KEY)
     private val bools=setOf("master_dual_tone","date","depth","clock_autofit","magazine_auto_fit","smart_depth_protection","adaptive_auto_height","smart_layout","glass_clock","master_auto_color","master_gradient","master_shadow","master_seconds","master_animate","master_low_power","master_parallax","master_dissolve","custom_date","custom_analog","custom_battery","custom_text","custom_zone","gif_play","gif_overlay_enabled","xmorph_compact","scenic_depth_use_manual","portrait_enabled","portrait_auto","portrait_protect","portrait_spatial","portrait_smart_preset","portrait_auto_depth","widgets_transparent","smart_music_allowed","widget_battery","widget_date","widget_alarm")+AquaticPolicy.booleanKeys // [BARU]
     private val ints=setOf("wallpaper_filter_strength","master_hour_color","master_minute_color","magazine_scale","signature_scale","position","position_x","size","clock_stretch","clock_curve","color","master_weight","master_width","master_tracking","master_spacing","master_rotation","master_accent","master_glass","master_blur","master_refraction","master_highlight","master_depth","master_speed","master_parallax_strength","xmorph_tilt_x","xmorph_tilt_y","custom_rotation","custom_scale","portrait_strength","portrait_height","portrait_smooth","scene_mask_schema","portrait_protection_schema","smart_focus_minutes")+AquaticPolicy.intKeys // [BARU]
@@ -1038,7 +1038,13 @@ internal object WallpaperProfiles {
     }
     @Synchronized private fun save(c:Context,name:String):File{
         require(profiles(c).size<12){"12 profile limit"}
-        val dir=File(base(c),UUID.randomUUID().toString());check(dir.mkdir())
+        val dir=File(base(c),UUID.randomUUID().toString())
+        write(c,dir,name)
+        return dir
+    }
+    /** Copies the look in use into the new folder [dir]. */
+    @Synchronized internal fun write(c:Context,dir:File,name:String,extra:(org.json.JSONObject)->Unit={}){
+        check(dir.mkdirs())
         try{
             val p=DepthStore.prefs(c);val revision=p.getLong("revision",0L)
             DepthStore.copyProfileLayers(c,dir)
@@ -1046,11 +1052,12 @@ internal object WallpaperProfiles {
             for((k,v) in p.all)if((type(k)==1&&v is String)||(type(k)==2&&v is Boolean)||(type(k)==3&&v is Int))settings.put(k,v)
             if(p.getLong("scenic_depth_revision",-1L)!=revision)settings.remove("scenic_depth_points")
             require(p.getLong("revision",0L)==revision){"Wallpaper changed"}
-            File(dir,"profile.json").writeText(org.json.JSONObject().put("schema",1).put("name",name.trim().take(60).ifBlank{"Wallpaper"}).put("settings",settings).toString())
-            validate(dir);return dir
+            File(dir,"profile.json").writeText(org.json.JSONObject().put("schema",1).put("name",name.trim().take(60).ifBlank{"Wallpaper"}).put("settings",settings).also(extra).toString())
+            validate(dir)
         }catch(e:Throwable){dir.deleteRecursively();throw e}
     }
-    @Synchronized private fun apply(c:Context,dir:File,manual:Boolean){
+    /** [focus] adds what a focus mode keeps besides the look, in the same save. */
+    @Synchronized internal fun apply(c:Context,dir:File,manual:Boolean,focus:((android.content.SharedPreferences.Editor)->Unit)?=null){
         validate(dir)
         val json=read(dir).getJSONObject("settings")
         val p=DepthStore.prefs(c)
@@ -1064,16 +1071,17 @@ internal object WallpaperProfiles {
         DepthStore.activateProfileLayers(c,dir)
         edit.putString("active_wallpaper_profile",dir.name).putBoolean("cinematic_enabled",false).putLong("revision",now)
         if(manual)edit.putString("wallpaper_rotation","off")
+        focus?.invoke(edit)
         check(edit.commit())
         // [BARU] Record successful profile changes only; bounded, local history.
-        WallpaperFilterStudio.record(c,dir.name)
+        if(focus==null)WallpaperFilterStudio.record(c,dir.name)
     }
     // [BARU] No alarm or background service added; selection happens at screen-off.
     @Volatile var editingPhoto=false
     @Synchronized fun rotateOnLock(c:Context){
         if(editingPhoto)return
         val p=DepthStore.prefs(c);val mode=p.getString("wallpaper_rotation","off")
-        if(mode=="off")return
+        if(mode=="off"||FocusModes.active(c)!=null)return // A focus mode keeps its own wallpaper.
         val all=profiles(c);if(all.isEmpty())return
         val active=p.getString("active_wallpaper_profile","")
         val target=when(mode){
