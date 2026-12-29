@@ -217,7 +217,8 @@ internal object IosNotificationCard {
         val ms=StudioLocale.ms(c)
         val top=bottom-plan.heightDp*d
         val header=RectF(left,if(plan.rows==0)bottom-NotificationStackPolicy.summaryDp*d else top,right,if(plan.rows==0)bottom else top+(plan.headerDp-3f)*d)
-        if(header.top<48f*d||header.height()<=0f)return
+        val single=sampleCount==1&&plan.rows>0 // [BARU] One card has no summary above it.
+        if(header.top<48f*d||header.height()<=0f&&!single)return
         if(NotificationFoldPolicy.folds(plan.rows,header.top,headBottom)){
             NotificationFold.draw(c,canvas,NotificationFold.card(left,right,bottom,d),0f,StudioLocale.t(c,"Live preview"),
                 StudioLocale.t(c,"Example message • not a real notification"),List(sampleCount){null to "LockStudio"},sampleCount,transparent,optics,wallpaper,screenW,screenH,tints?.first())
@@ -226,7 +227,7 @@ internal object IosNotificationCard {
         val hidden=sampleCount-plan.rows // [BARU] No background behind the summary.
         val title=if(ms)"$sampleCount notifikasi" else "$sampleCount notifications"
         val hint=if(hidden>0)if(ms)" · +$hidden lagi ›" else " · +$hidden more ›" else if(ms)" · Lihat semua ›" else " · View all ›"
-        summary(c,canvas,header,title+hint,wallpaper,screenW,screenH) // [BARU] Same text-only summary as live.
+        if(!single)summary(c,canvas,header,title+hint,wallpaper,screenW,screenH) // [BARU] Same text-only summary as live.
         var y=top+plan.headerDp*d
         for(i in 0 until plan.rows){
             val r=RectF(left,y,right,y+plan.rowDp*d)
