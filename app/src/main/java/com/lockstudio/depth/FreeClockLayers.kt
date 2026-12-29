@@ -243,8 +243,8 @@ internal object FreeClockLayers {
                     }
                     "Circle"->{p.style=Paint.Style.STROKE;val rad=min(maxW,maxH)/2;p.strokeWidth=max(1f,rad*.06f);c.drawCircle(x,y,rad,p)} // [BARU]
                     "Line"->{p.strokeCap=Paint.Cap.ROUND;p.strokeWidth=max(2f,r.width()*.007f);c.drawLine(x-maxW/2,y,x+maxW/2,y,p)}
-                    "Hijri"->text(PrayerTimes.hijri(context)?.let{"${it.first} ${it.second} ${it.third}"}?:"—")
-                    "Prayer"->text(PrayerTimes.next(context)?.let{"${it.first} ${it.second}"}?:"—")
+                    "Hijri"->text(PrayerTimes.hijri(context)?.let{"${it.first} ${it.second} ${it.third}"}?:if(StudioLocale.ms(context))"Pilih zon solat" else "Choose a prayer zone")
+                    "Prayer"->text(PrayerTimes.next(context)?.let{"${it.first} ${it.second}"}?:if(StudioLocale.ms(context))"Pilih zon solat" else "Choose a prayer zone")
                 }
                 c.restoreToCount(saved)
             }

@@ -79,7 +79,7 @@ class DigitEditorActivity : StudioPage() {
             row(box, t("Reset angka ini", "Reset this digit")) { change { DigitLook() }; refresh() }
             row(box, t("Reset semua angka dalam mod ini", "Reset all digits of this mode")) { DigitLooks.reset(prefs, mode); refresh() }
         }
-        note(t("Berfungsi pada jam digital berangka. Jam analog, perkataan dan lapisan bebas tidak berubah. Dengan format 12 jam, waktu seperti 9:05 bermula pada Jam 2.",
-            "Works on clocks with digits. Analogue, word and free-layer clocks do not change. In 12-hour format, a time such as 9:05 starts at Hour 2."))
+        note(t("Berfungsi pada jam digital berangka. Jam analog, segmen, perkataan dan lapisan bebas tidak berubah. Dengan format 12 jam, waktu seperti 9:05 bermula pada Jam 2.",
+            "Works on clocks with digits. Analogue, segment, word and free-layer clocks do not change. In 12-hour format, a time such as 9:05 starts at Hour 2."))
     }
 }

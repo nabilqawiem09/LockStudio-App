@@ -317,7 +317,9 @@ internal class MultiStyleClockPainter {
             canvas.drawRect(0f,(safeTop-maxH*0.14f).coerceAtLeast(0f),w,safeBottom+maxH*0.14f,paint);paint.shader=null
         }
         canvas.save()
-        canvas.clipRect(left,safeTop,right,safeBottom) // [BARU] Keep the real clock inside its allocation.
+        // [BARU] Digits the user moved may leave the usual clock box, but never the screen.
+        if(cfg.materialOverride==null&&DigitLooks.read(prefs,MultiStyleDepthClockView.depthMode(prefs))!=null)canvas.clipRect(0f,0f,w,h)
+        else canvas.clipRect(left,safeTop,right,safeBottom) // [BARU] Keep the real clock inside its allocation.
         // [BARU] Subtle sensor offset and minute-based pixel shifting for the optional dim mode.
         depthTransform.reset()
         val phase=(System.currentTimeMillis()/60000L%9L).toInt()

@@ -91,7 +91,7 @@ internal object ClockMaterials {
                 rim(across(intArrayOf(alpha(white, .85f), alpha(white, .1f), alpha(white, .5f))), white)
             }
             "satin" -> fill(LinearGradient(bounds.left, bounds.top, bounds.left + bounds.width() * .35f, bounds.bottom,
-                intArrayOf(mix(col, black, .16f), mix(col, white, .22f), col, mix(col, black, .20f)), floatArrayOf(0f, .34f, .62f, 1f), Shader.TileMode.CLAMP))
+                intArrayOf(mix(col, black, .16f), mix(col, white, .22f), mix(col, black, .03f), mix(col, black, .13f)), floatArrayOf(0f, .34f, .62f, 1f), Shader.TileMode.CLAMP))
             "smoked" -> {
                 val smoke = if (light) 0xffe9edf2.toInt() else 0xff10141b.toInt()
                 fill(down(intArrayOf(alpha(smoke, .58f), alpha(smoke, .76f))))

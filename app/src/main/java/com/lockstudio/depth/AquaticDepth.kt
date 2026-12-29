@@ -317,14 +317,15 @@ internal class AquaticRenderer {
         matrix.setScale(1f,-.6f,0f,water)
         for(part in ink)mirrored.addPath(part,matrix)
         paint.reset();paint.isAntiAlias=true
-        paint.shader=LinearGradient(0f,water,0f,water+reach,(amount*150/100 shl 24) or 0xeaf6ff,0x00eaf6ff,Shader.TileMode.CLAMP)
+        paint.shader=LinearGradient(0f,water,0f,water+reach,(amount*110/100 shl 24) or 0xeaf6ff,0x00eaf6ff,Shader.TileMode.CLAMP)
         canvas.save()
         canvas.clipPath(submerged);ink.forEach{canvas.clipOutPath(it)}
-        val strip=reach/16f
-        for(i in 0 until 16){
+        // Thin rows without gaps, each a little to the side of the last, so that the edges ripple.
+        val rows=44;val strip=reach/rows
+        for(i in 0 until rows){
             val y=water-h*.04f+strip*i*1.25f
-            canvas.save();canvas.clipRect(0f,y,w,y+strip*.92f)
-            canvas.translate(sin(i*1.7f+phase)*w*.0045f*(1f+i*.12f),0f)
+            canvas.save();canvas.clipRect(0f,y,w,y+strip*1.25f)
+            canvas.translate((sin(i*.62f+phase)+.5f*sin(i*.23f-phase))*w*.004f*(1f+i*.05f),0f)
             canvas.drawPath(mirrored,paint);canvas.restore()
         }
         canvas.restore();paint.shader=null
