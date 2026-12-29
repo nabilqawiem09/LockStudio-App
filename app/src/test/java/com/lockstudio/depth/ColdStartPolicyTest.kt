@@ -35,4 +35,9 @@ class ColdStartPolicyTest {
         assertEquals(CLOCK, next(PICTURE, READING, READING_MS))
         assertEquals(BUTTONS, next(CLOCK, CLOCK_READ, READING_MS))
     }
+
+    @Test fun aSlowGraphicsCardGetsAFewDrawingCallsAtATime() {
+        assertEquals(listOf(3, 4, 6, 9, 13), generateSequence(ColdStartPolicy.ROOM) { ColdStartPolicy.room(it, 200L) }.take(5).toList())
+        assertEquals(listOf(3, 12, 48, 192), generateSequence(ColdStartPolicy.ROOM) { ColdStartPolicy.room(it, 16L) }.take(4).toList())
+    }
 }

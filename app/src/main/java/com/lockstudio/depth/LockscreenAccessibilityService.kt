@@ -722,8 +722,8 @@ class LockscreenAccessibilityService : AccessibilityService() {
             override fun onDraw(canvas: Canvas) {
                 if (SafeMode.plain) { SafeFace.drawPlain(canvas, this); return }
                 ColdStart.draw(canvas, this, layerProvider(),
-                    { SafeFace.drawSafely(canvas, this, "clock", true) { super.onDraw(canvas) } },
-                    { parts -> SafeFace.drawSafely(canvas, this, "controls", false) { chrome.draw(canvas, this, parts = parts) } })
+                    { to -> SafeFace.drawSafely(to, this, "clock", true) { super.onDraw(to) } },
+                    { to, parts -> SafeFace.drawSafely(to, this, "controls", false) { chrome.draw(to, this, parts = parts) } })
             }
 
             override fun onAttachedToWindow() {

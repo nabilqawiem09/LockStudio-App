@@ -51,6 +51,11 @@ internal object ColdStartPolicy {
     const val PATIENCE_MS = 1500L
     const val READING_MS = 10_000L
 
+    /** Drawing calls that a frame may add. A graphics card that keeps up gets more at a time. */
+    const val ROOM = 3
+    const val QUICK_MS = 60L
+    fun room(last: Int, tookMs: Long) = (if (tookMs < QUICK_MS) last * 4 else last + last / 2).coerceAtMost(10_000)
+
     fun next(step: Int, read: Int, waitedMs: Long): Int {
         val needed = when (step) { PICTURE -> CLOCK_READ; CLOCK -> ALL_READ; else -> NOT_STARTED }
         val patience = if (read == NOT_STARTED) PATIENCE_MS else READING_MS
@@ -61,7 +66,7 @@ internal object ColdStartPolicy {
 /**
  * A new process has to build every drawing program of the graphics card. Doing so for the whole lock screen in one frame
  * holds the main thread until all are ready, and touches wait. So the first lock screen of a process is drawn in a few
- * frames: the wallpaper at once, then the clock, then the controls. Each part waits until the one before it is on the
+ * frames: the wallpaper at once, then the clock, then the controls, each a few drawing calls at a time. Each frame waits until the one before it is on the
  * screen, because the main thread hangs when it hands over a frame while the last one is still being drawn.
  * All later lock screens are drawn whole.
  */
@@ -76,22 +81,29 @@ internal object ColdStart {
     private var ask = 0
     private var asking = false
     private var drawn = false
+    // Drawing calls that the last whole part had, how many may be added to them, and whether that was too few.
+    private var calls = 0
+    private var room = ColdStartPolicy.ROOM
+    private var cut = false
     private val place = RectF()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     /** Main thread. [controls] gets the last part that may be drawn. */
-    fun draw(canvas: Canvas, view: View, layers: DepthStore.Layers?, clock: () -> Unit, controls: (Int) -> Unit) {
+    fun draw(canvas: Canvas, view: View, layers: DepthStore.Layers?, clock: (Canvas) -> Unit, controls: (Canvas, Int) -> Unit) {
         if (step >= ColdStartPolicy.ALL || !canvas.isHardwareAccelerated || view.width <= 0 || view.height <= 0) {
-            clock()
-            controls(ColdStartPolicy.ALL)
+            clock(canvas)
+            controls(canvas, ColdStartPolicy.ALL)
             return
         }
         drawn = true
         val now = SystemClock.uptimeMillis()
         if (firstAt == 0L) firstAt = now
         if (step == ColdStartPolicy.PICTURE) picture(canvas, view, layers) else {
-            clock()
-            if (step >= ColdStartPolicy.BUTTONS) controls(step)
+            val staged = StagedCanvas(canvas, calls + room)
+            clock(staged)
+            if (step >= ColdStartPolicy.BUTTONS) controls(staged, step)
+            cut = staged.cut
+            if (!cut) calls = staged.calls
         }
         if (asked.get() !== view) {
             asked = WeakReference(view)
@@ -105,6 +117,7 @@ internal object ColdStart {
     /** Draws once more, and goes on to the next part when that frame is on the screen. */
     private fun next(view: View, empty: Boolean) {
         val number = ++ask
+        val began = SystemClock.uptimeMillis()
         drawn = false
         val done = Runnable {
             if (number == ask && !drawn) {
@@ -112,8 +125,9 @@ internal object ColdStart {
                 asked = WeakReference(null)
                 view.invalidate()
             } else if (number == ask && step < ColdStartPolicy.ALL) {
-                val waited = SystemClock.uptimeMillis() - firstAt
-                step = ColdStartPolicy.next(step, if (empty) ColdStartPolicy.ALL_READ else read, waited)
+                val now = SystemClock.uptimeMillis()
+                room = ColdStartPolicy.room(room, now - began)
+                if (!cut) step = ColdStartPolicy.next(step, if (empty) ColdStartPolicy.ALL_READ else read, now - firstAt)
                 if (step < ColdStartPolicy.ALL) next(view, empty) else view.invalidate()
             }
         }

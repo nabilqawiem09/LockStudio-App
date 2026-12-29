@@ -97,12 +97,12 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
         val fit=ScreenMotionPolicy.fit(screen.x,screen.y,width,height)?:return
         val scale=fit.scale
         val p=DepthStore.prefs(context);val layers=artwork()
-        fun onScreen(draw:()->Unit){
+        fun onScreen(canvas:Canvas,draw:()->Unit){
             canvas.save();canvas.translate((width-w*scale)/2f,(height-h*scale)/2f);canvas.scale(scale,scale);canvas.clipRect(0f,0f,w,h)
             draw()
             canvas.restore()
         }
-        ColdStart.draw(canvas,this,layers,{onScreen{drawClock(canvas,layers,w,h)}},{parts->if(parts>=ColdStartPolicy.WIDGETS)onScreen{drawControls(canvas,layers,w,h,d,p)}})
+        ColdStart.draw(canvas,this,layers,{to->onScreen(to){drawClock(to,layers,w,h)}},{to,parts->if(parts>=ColdStartPolicy.WIDGETS)onScreen(to){drawControls(to,layers,w,h,d,p)}})
     }
     private fun drawClock(canvas:Canvas,layers:DepthStore.Layers?,w:Float,h:Float){
         clock.render(canvas,context,layers,w.toInt(),h.toInt(),animateClock=false,notificationCountOverride=NotificationStackPolicy.previewCount) // [BARU]
