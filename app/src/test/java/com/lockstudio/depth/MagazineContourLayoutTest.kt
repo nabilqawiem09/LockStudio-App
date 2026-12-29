@@ -119,4 +119,19 @@ class MagazineContourLayoutTest {
             else assertEquals(0f,room,0f)
         }
     }
+    /** [frame] rules out most places early. It must still choose what a full search chooses. */
+    @Test fun quickSearchFindsTheSamePlaceAsAFullSearch(){
+        val chance=kotlin.random.Random(5)
+        repeat(60){round->
+            val points=FloatArray(9){80f+chance.nextFloat()*620f}
+            val p=MagazineContourLayout.sample(400f,800f,80f,600f){x,y->
+                val at=(x/400f*8f).coerceIn(0f,7.999f);val i=at.toInt()
+                if(y>=points[i]+(points[i+1]-points[i])*(at-i))255 else 0
+            }?:return@repeat
+            for(rows in 1..2)for(shortest in listOf(MagazineContourLayout.LEAST,MagazineContourLayout.LEAST_STACKED,1.6f)){
+                val cells=MagazineContourLayout.cells("10:42",rows==2)
+                assertEquals("round $round, $rows rows, $shortest",p.frame(cells,rows,32f,shortest,true),p.frame(cells,rows,32f,shortest))
+            }
+        }
+    }
 }

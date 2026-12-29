@@ -72,6 +72,13 @@ def comes_alive():
         sh("settings put global animator_duration_scale 5")
         unlock()
         wait(lambda: LOCK not in front(), 8)
+        time.sleep(1.5)
+        # The recorder keeps the last frames back until newer ones come, and a still Home screen gives none.
+        # A shown touch at the edge does, away from the middle column that recorded() looks at.
+        sh("settings put system show_touches 1")
+        for _ in range(8):
+            sh("input tap 30 1300")
+        sh("settings put system show_touches 0")
         time.sleep(2)
         sh("pkill -INT screenrecord")
         sh("settings put global animator_duration_scale 1")
@@ -84,8 +91,10 @@ def comes_alive():
             rest = frames[full[-1] + 1:]
             print(f"      after it: {list(dict.fromkeys(rest))[:60]}", flush=True)
             shows = True
-            if not rest:
-                continue  # The recorder stopped before the picture had gone, so this recording cannot tell.
+            if len(set(rest)) < 2:
+                # The recorder stopped before or during the fade, so this recording cannot tell. Without any
+                # fade there is only the Home screen left, in every recording, and the check still fails.
+                continue
             # Sliding away would show the picture unchanged in one part of the screen after it has left another.
             slides = any(min(map(away, frame)) < 25 and max(map(away, frame)) > 110 for frame in rest)
             return True, not slides and any(blend(frame, frames[full[-1]], rest[-1]) for frame in rest)
@@ -431,6 +440,17 @@ kill()
 check("the app starts again soon after crashes and a stop", wait(lambda: connection() != before, 25))
 check("lock screen returns after crashes and a stop", shown(15))
 unlock()
+
+frozen, trace, emulator = freezes()
+if frozen:
+    print("      " + "\n      ".join(frozen + trace.splitlines()[:120]))
+    print(f"      {len(frozen)} freezes, {emulator} of them proven to be the emulator's graphics driver")
+    # What the app drew before each freeze.
+    log = sh("logcat -d -v time -s LockFrames ActivityManager:E").splitlines()
+    for i, line in enumerate(log):
+        if f"ANR in {APP}" in line:
+            print("      before the freeze:\n        " + "\n        ".join(row[:300] for row in log[max(0, i - 40):i + 8]))
+check("no freeze caused by the app", len(frozen) <= emulator)
 
 print("\nHistory after the restore:\n" + history())
 sys.exit(f"{len(failures)} failed: " + "; ".join(failures) if failures else 0)

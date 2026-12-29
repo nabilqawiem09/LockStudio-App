@@ -135,8 +135,8 @@ for number in range(1, cycles + 1):
         kill()
         steps.append("killed while shown")
         appeared = wait(lambda: connection() != before, 40) and wait(up, 20)
-    if took > SLOW:
-        late += 1
+    late += took > SLOW
+    if took > SLOW / 2:
         print(f"      cycle {number}: {took:.1f} s after " + ", ".join(steps[-4:]), flush=True)
         print("      " + "\n      ".join(history().splitlines()[-24:]), flush=True)
     if killed:

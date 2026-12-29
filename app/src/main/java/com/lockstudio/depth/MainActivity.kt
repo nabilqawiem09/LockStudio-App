@@ -217,6 +217,7 @@ class MainActivity : Activity() {
         }
         layers = DepthStore.load(this)
         loadedRevision=prefs.getLong("revision",0L)
+        if(ColdStart.pending)layers?.let{artwork->Thread{ColdStart.read(applicationContext,artwork)}.start()}
         // [BARU] Keep the defaults explicit even if the sliders have never been moved.
         val defaults = prefs.edit()
         if (!prefs.contains("position_x")) defaults.putInt("position_x", 50)

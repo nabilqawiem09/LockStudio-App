@@ -82,16 +82,32 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     var mode=0
     var exampleId:String?=null
+    private val keyguard=context.getSystemService(android.app.KeyguardManager::class.java)
+    private var skipped=false
+    override fun onWindowVisibilityChanged(visibility:Int){super.onWindowVisibilityChanged(visibility);if(skipped&&visibility==VISIBLE)invalidate()}
+    override fun invalidate(){if(!ColdStart.holds(this))super.invalidate()}
     override fun onDraw(canvas:Canvas){
         super.onDraw(canvas)
+        // Android can open the Studio again below the lock screen, where drawing it only delays the lock screen.
+        skipped=keyguard.isKeyguardLocked
+        if(skipped){if(windowVisibility==VISIBLE)postInvalidateDelayed(500L);return}
         val d=resources.displayMetrics.density
         val screen=studioScreenSize(context)
         val w=screen.x.toFloat();val h=screen.y.toFloat()
         val fit=ScreenMotionPolicy.fit(screen.x,screen.y,width,height)?:return
         val scale=fit.scale
         val p=DepthStore.prefs(context);val layers=artwork()
-        canvas.save();canvas.translate((width-w*scale)/2f,(height-h*scale)/2f);canvas.scale(scale,scale);canvas.clipRect(0f,0f,w,h)
+        fun onScreen(draw:()->Unit){
+            canvas.save();canvas.translate((width-w*scale)/2f,(height-h*scale)/2f);canvas.scale(scale,scale);canvas.clipRect(0f,0f,w,h)
+            draw()
+            canvas.restore()
+        }
+        ColdStart.draw(canvas,this,layers,{onScreen{drawClock(canvas,layers,w,h)}},{parts->if(parts>=ColdStartPolicy.WIDGETS)onScreen{drawControls(canvas,layers,w,h,d,p)}})
+    }
+    private fun drawClock(canvas:Canvas,layers:DepthStore.Layers?,w:Float,h:Float){
         clock.render(canvas,context,layers,w.toInt(),h.toInt(),animateClock=false,notificationCountOverride=NotificationStackPolicy.previewCount) // [BARU]
+    }
+    private fun drawControls(canvas:Canvas,layers:DepthStore.Layers?,w:Float,h:Float,d:Float,p:android.content.SharedPreferences){
         val layout=LockLayout.current(context) // [BARU] Preview reflects the selected visual profile.
         val authY=h*FingerprintLocation.y(context)
         val selected=StudioV16.widgetIds(context,SmartWidgets.selected(context)) // [BARU] Reflect locked private widget visibility.
@@ -137,7 +153,6 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
         paint.reset();paint.isAntiAlias=true;paint.color=0xe6ffffff.toInt()
         val barHalf=if(layout==LockLayout.ORBIT)25*d else 49*d // [BARU] Match actual chrome.
         canvas.drawRoundRect(RectF(w/2-barHalf,h-13*d,w/2+barHalf,h-9*d),3*d,3*d,paint)
-        canvas.restore()
     }
     override fun onDetachedFromWindow(){clock.release();widgets.stop();super.onDetachedFromWindow()} // [BARU]
 }

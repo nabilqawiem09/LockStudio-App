@@ -1391,7 +1391,8 @@ internal class GlassLockChrome(private val context: Context) {
         }
     }
 
-    fun draw(canvas: Canvas, view: View, controls: Boolean = true) {
+    /** [parts] is the last part to draw while a new process builds up its first lock screen; see [ColdStart]. */
+    fun draw(canvas: Canvas, view: View, controls: Boolean = true, parts: Int = ColdStartPolicy.ALL) {
         if (view.width <= 0 || view.height <= 0) return
         // [BARU] Keep the legacy top island disabled.
         val w = view.width.toFloat()
@@ -1431,6 +1432,7 @@ internal class GlassLockChrome(private val context: Context) {
             OrbitChromePreview.icon(context,canvas,rightId,right,cy,density,paint,shortcutOn(rightId))
         }
         if(buttons!=-1)canvas.restoreToCount(buttons)
+        if(parts<ColdStartPolicy.WIDGETS)return
         // [BARU] Anchor the authentication shortcut to full display coordinates,
         // rather than the Activity/overlay content height (which may exclude bars).
         // FingerprintLocation puts it on top of the phone's own sensor.
@@ -1451,10 +1453,12 @@ internal class GlassLockChrome(private val context: Context) {
         val tiles=stage(canvas,WakeSequence.Stage.WIDGETS,woke,w,h)
         widgets(canvas,w,h,ay,entries)
         if(tiles!=-1)canvas.restoreToCount(tiles)
+        if(parts<ColdStartPolicy.CARDS)return
         val alerts=stage(canvas,WakeSequence.Stage.CARDS,woke,w,h)
         cards(canvas, w, h, ay,entries)
         if(alerts!=-1)canvas.restoreToCount(alerts)
         if(woke!=null&&WakeSequence.running(woke))requestStudioAnimationFrame(view)
+        if(parts<ColdStartPolicy.ALL)return
         if(interactive&&entries.isEmpty())chargeText(canvas,w,ay)
         // [BARU] Do not wake the screen, disclose an app identity or draw over authentication.
         val effect=NotificationAnimationStudio.mode(context)

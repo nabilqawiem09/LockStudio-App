@@ -8,3 +8,4 @@ app/src/main/assets/scene_*
 app/src/main/res/raw/
 app-debug.apk
 lookup.err
+.kotlin/
