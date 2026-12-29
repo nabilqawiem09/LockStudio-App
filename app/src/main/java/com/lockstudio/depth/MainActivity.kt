@@ -1189,14 +1189,11 @@ class MainActivity : Activity() {
         label(if(StudioLocale.ms(this))"Boleh ambil screenshot lockscreen LockStudio untuk laporan masalah. Kandungan notifikasi yang kelihatan mungkin turut dirakam. Skrin pengesahan Android dan dialog balasan kekal dilindungi." else "Capture LockStudio for bug reports. Visible notifications may also be captured. Android authentication and reply dialogs remain protected.",12f)
         // [BARU] User-visible health check; never request or grant access silently.
         toggle(if(StudioLocale.ms(this))"Pemulihan automatik selepas restart" else "Auto Boot Recovery","boot_recovery_enabled",true)
-        intelligentTargets["recovery"]=4 to button(if(StudioLocale.ms(this))"Pusat diagnostik & pemulihan" else "Diagnostics & recovery center"){IntelligentStudio.recovery(this){syncSettings();preview.invalidate();tabPreview?.invalidate()}} // [BARU]
+        intelligentTargets["recovery"]=4 to button(if(StudioLocale.ms(this))"Pusat diagnostik & pemulihan" else "Diagnostics & recovery center"){startActivity(Intent(this,DiagnosticsActivity::class.java))}
         button(if(StudioLocale.ms(this))"Semak kemas kini APK" else "Check for app update",R.drawable.flow_ic_update){StudioUpdater.show(this)}
         group(local("Prestasi & bateri","Performance & battery"))
         toggle(local("Hormati Battery Saver","Respect Battery Saver"),"v16_respect_saver",true)
-        toggle(local("Prestasi adaptif","Adaptive performance"),"adaptive_performance",true)
-        button(local("Diagnostik prestasi","Performance diagnostics")){
-            android.app.AlertDialog.Builder(this).setTitle(local("Prestasi","Performance")).setMessage(LockPerformance.report(this)).setPositiveButton(android.R.string.ok,null).show()
-        }
+        intelligentTargets[PerformanceProfile.KEY]=4 to button(local("Profil prestasi","Performance profile")){DiagnosticsActivity.chooseProfile(this)} // [BARU]
         group(local("Kebenaran Android","Android permissions"))
         button(this@MainActivity.getString(R.string.studio_text_077),R.drawable.flow_ic_camera) {
             if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {

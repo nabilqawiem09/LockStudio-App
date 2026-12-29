@@ -934,6 +934,8 @@ class NativeLockActivity : Activity() {
         finishAndRemoveTask()
     }
 
+    private var frameTimes: android.view.Window.OnFrameMetricsAvailableListener? = null // [BARU]
+    override fun onStart() { super.onStart(); if (frameTimes == null) frameTimes = FrameStats.start(this, FrameStats.lock) }
     override fun onResume() {
         super.onResume()
         applyScreenshotPolicy()
@@ -956,6 +958,7 @@ class NativeLockActivity : Activity() {
     }
 
     override fun onStop() {
+        FrameStats.stop(this, frameTimes); frameTimes = null // [BARU]
         super.onStop()
         // [BARU] Let other system UI take priority. Allow a brief grace period
         // for ringtone/in-call audio mode to catch up to the window transition.

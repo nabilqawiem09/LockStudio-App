@@ -29,45 +29,7 @@ internal object IntelligentStudio {
         val raw=c.getSharedPreferences("studio_appearance_checkpoint",Context.MODE_PRIVATE).getString("clock",null)?:return false
         return ClockPresets.restore(DepthStore.prefs(c),raw)
     }
-    fun recovery(a:Activity,changed:()->Unit){
-        val p=DepthStore.prefs(a)
-        val root=LinearLayout(a).apply{
-            orientation=LinearLayout.VERTICAL
-            setPadding(StudioSettingsUi.dp(a,16),0,StudioSettingsUi.dp(a,16),StudioSettingsUi.dp(a,16))
-        }
-        val status=TextView(a).apply{textSize=13f;setPadding(0,8,0,8)}
-        fun update(){
-            val at=a.getSharedPreferences("studio_appearance_checkpoint",Context.MODE_PRIVATE).getLong("time",0)
-            status.text=t(a,"Sandaran tetapan jam: ","Clock settings checkpoint: ")+
-                if(at==0L)t(a,"Tiada","None")else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(at))
-        }
-        root.addView(status);update()
-        fun notify(ok:Boolean){android.widget.Toast.makeText(a,if(ok)t(a,"Selesai","Done")else t(a,"Tidak berjaya","Not completed"),android.widget.Toast.LENGTH_SHORT).show()}
-        val backup=StudioSettingsUi.section(root,t(a,"Sandaran rupa jam","Clock appearance backup"))
-        StudioSettingsUi.row(backup,t(a,"Simpan tetapan jam","Save clock settings")){notify(checkpoint(a));update()}
-        StudioSettingsUi.row(backup,t(a,"Pulihkan tetapan jam","Restore clock settings")){
-            AlertDialog.Builder(a).setMessage(t(a,"Pulihkan tetapan jam sahaja? Gambar, akses dan PIN Android tidak berubah.","Restore clock settings only? Photos, access and Android PIN stay unchanged."))
-                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->val ok=restore(a);notify(ok);if(ok)changed()}.show()
-        }
-        StudioSettingsUi.row(backup,t(a,"Backup semua dalam satu fail","Back up everything in one file")){a.startActivity(android.content.Intent(a,BackupActivity::class.java))} // [BARU]
-        val repair=StudioSettingsUi.section(root,t(a,"Diagnostik & pemulihan","Diagnostics & recovery"))
-        StudioSettingsUi.row(repair,t(a,"Semak dan pulihkan servis","Check and recover services")){BootRecovery.show(a)}
-        StudioSettingsUi.row(repair,t(a,"Penjaga lockscreen","Lock screen guard")+"\n"+LockGuard.status(a)){LockGuard.show(a)}
-        StudioSettingsUi.row(repair,t(a,"Mod selamat","Safe mode")+"\n"+SafeMode.status(a)){SafeMode.show(a,changed)}
-        StudioSettingsUi.row(repair,t(a,"Kongsi laporan masalah","Share a problem report")){LockDiary.show(a)} // [BARU]
-        StudioSettingsUi.row(repair,t(a,"Hidupkan semula Accessibility automatik","Switch accessibility back on automatically")){AccessGuard.show(a)} // [BARU]
-        StudioSettingsUi.row(repair,t(a,"Laporan prestasi","Performance report")){
-            AlertDialog.Builder(a).setMessage(LockPerformance.report(a)).setPositiveButton(android.R.string.ok,null).show()
-        }
-        StudioSettingsUi.row(repair,t(a,"Matikan LockStudio","Turn LockStudio off")){
-            AlertDialog.Builder(a).setMessage(t(a,"Matikan paparan LockStudio sehingga dihidupkan semula dalam System? Skrin kunci Android kekal aktif.","Disable LockStudio until re-enabled in System? Android lockscreen stays active."))
-                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok){_,_->
-                    p.edit().putBoolean("overlay_enabled",false).apply();changed();notify(true)
-                }.show()
-        }
-        AlertDialog.Builder(a).setTitle(t(a,"Pusat pemulihan","Recovery center")).setView(ScrollView(a).apply{addView(root)})
-            .setPositiveButton(android.R.string.ok,null).show()
-    }
+    fun checkpointAt(c:Context)=c.getSharedPreferences("studio_appearance_checkpoint",Context.MODE_PRIVATE).getLong("time",0L) // [BARU]
     // [BARU] A shortcut hub; preferences are still owned by the original settings.
     fun hub(a:Activity,targets:Map<String,Pair<Int,TextView>>,pages:List<ScrollView>,groups:Map<View,View>,
         navigate:(Int)->Unit,search:()->Unit){
@@ -115,11 +77,11 @@ internal object IntelligentStudio {
         link(widgets,"smart_context_priority","Keutamaan widget pintar","Smart widget priority","Widget · Pengurusan widget","Widgets · Manage widgets")
         val motion=section("Animasi & prestasi","Motion & performance")
         link(motion,"studio_reduce_motion","Kurangkan gerakan","Reduce motion","Edit · Animasi jam","Edit · Clock animation")
-        link(motion,"adaptive_performance","Prestasi adaptif","Adaptive performance","Sistem · Prestasi & bateri","System · Performance & battery")
+        link(motion,"performance_profile","Profil prestasi","Performance profile","Sistem · Prestasi & bateri","System · Performance & battery",true)
         val tools=section("Editor & pemulihan","Editor & recovery")
         link(tools,"editor","Editor langsung & Grid","Live editor & Grid","Studio · Editor (toolbar Grid)","Studio · Editor (Grid toolbar)",true)
         link(tools,"boot_recovery_enabled","Pemulihan selepas restart","Auto Boot Recovery","Sistem · Privasi & pemulihan","System · Privacy & recovery")
-        link(tools,"recovery","Sandaran, Safe Mode & diagnostik","Backup, Safe Mode & diagnostics","Sistem · Pusat pemulihan","System · Recovery center",true)
+        link(tools,"recovery","Diagnostik, Safe Mode & pemulihan","Diagnostics, Safe Mode & recovery","Sistem · Pusat diagnostik","System · Diagnostics center",true)
         val finder=section("Carian","Search")
         StudioSettingsUi.row(finder,t(a,"Cari semua tetapan","Find all settings")){dialog.dismiss();search()}
         dialog.show()

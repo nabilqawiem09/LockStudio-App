@@ -178,7 +178,11 @@ internal object DepthStore {
 
     // [BARU] Read the active PNG pair directly from filesDir, including alpha.
     @Synchronized
-    fun load(context: Context): Layers? = try {
+    fun load(context: Context): Layers? { // [BARU] Timed for the diagnostics.
+        val started = android.os.SystemClock.elapsedRealtime()
+        return read(context)?.also { Measured.decode(context, android.os.SystemClock.elapsedRealtime() - started) }
+    }
+    private fun read(context: Context): Layers? = try {
         val directory = activeDirectory(context)
         if (directory == null) {
             loadLegacy(context)

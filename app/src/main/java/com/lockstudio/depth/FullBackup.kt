@@ -88,6 +88,7 @@ internal object FullBackup {
     fun write(c: Context, output: OutputStream) {
         val index = JSONObject().put("schema", BackupFormat.SCHEMA).put("app", c.packageName)
             .put("settings", BackupFormat.encode(DepthStore.prefs(c).all))
+            .put("created", System.currentTimeMillis()).put("version", c.packageManager.getPackageInfo(c.packageName, 0).versionName) // [BARU]
         ZipOutputStream(output.buffered()).use { zip ->
             zip.putNextEntry(ZipEntry(BackupFormat.INDEX))
             zip.write(index.toString().toByteArray(Charsets.UTF_8))
@@ -106,8 +107,16 @@ internal object FullBackup {
         }
     }
 
+    /** [BARU] A backup that was read completely and checked, but not used yet. [close] deletes the copy. */
+    class Opened(val stage: File, val settings: Map<String, Any>, val names: Set<String>, val created: Long, val version: String) {
+        val layers = File(stage, "active")
+        val parts = (settings.keys.map(BackupPart::of) + names.filter { it != BackupFormat.INDEX }.map(BackupPart::ofFile)).toSet()
+        fun close() { stage.deleteRecursively() }
+    }
+
     // Nothing in use is touched until the whole file has been read and checked.
-    fun restore(c: Context, input: InputStream) {
+    fun open(c: Context, input: InputStream): Opened {
+        c.cacheDir.listFiles()?.filter { it.name.startsWith("restore-") }?.forEach { it.deleteRecursively() }
         val stage = File(c.cacheDir, "restore-" + UUID.randomUUID())
         check(stage.mkdirs())
         try {
@@ -142,9 +151,10 @@ internal object FullBackup {
             val settings = BackupFormat.decode(json.getJSONArray("settings"))
             val layers = File(stage, "active")
             if (layers.isDirectory) checkLayers(layers)
-            apply(c, stage, layers, settings, names)
-        } finally {
+            return Opened(stage, settings, names, json.optLong("created"), json.optString("version"))
+        } catch (error: Throwable) {
             stage.deleteRecursively()
+            throw error
         }
     }
 
@@ -164,37 +174,57 @@ internal object FullBackup {
         }
     }
 
-    private fun apply(c: Context, stage: File, layers: File, settings: Map<String, Any>, names: Set<String>) {
-        for (name in names) {
-            if (name == BackupFormat.INDEX || name.startsWith("active/")) continue
-            val target = File(c.filesDir, name)
-            target.parentFile?.mkdirs()
-            val atomic = AtomicFile(target)
-            val out = atomic.startWrite()
-            try {
-                File(stage, name).inputStream().use { it.copyTo(out) }
-                atomic.finishWrite(out)
-            } catch (error: Throwable) {
-                atomic.failWrite(out)
-                throw error
-            }
-        }
-        if (layers.isDirectory) DepthStore.activateProfileLayers(c, layers)
+    /** Everything at once. */
+    fun restore(c: Context, input: InputStream) {
+        val backup = open(c, input)
+        try { apply(c, backup, BackupPart.entries.toSet()) } finally { backup.close() }
+    }
+
+    /** [BARU] Puts the chosen [parts] in use. If anything fails, everything returns to how it was. */
+    fun apply(c: Context, backup: Opened, parts: Set<BackupPart>) {
+        val names = backup.names.filter { it != BackupFormat.INDEX && !it.startsWith("active/") && BackupPart.ofFile(it) in parts }
+        val old = File(backup.stage, "old")
+        for (name in names) File(c.filesDir, name).takeIf { it.isFile }?.copyTo(File(old, name).apply { parentFile?.mkdirs() })
+        val useLayers = BackupPart.WALLPAPER in parts && backup.layers.isDirectory
+        if (useLayers) DepthStore.withActiveLayers(c) { dir -> dir?.listFiles()?.forEach { it.copyTo(File(old, "active/" + it.name).apply { parentFile?.mkdirs() }) } }
         val p = DepthStore.prefs(c)
-        val now = maxOf(System.currentTimeMillis(), p.getLong("revision", 0L) + 1L)
-        val existing = p.all
-        val edit = p.edit()
-        existing.keys.filter { BackupFormat.setting(it) }.forEach { edit.remove(it) }
-        for ((key, value) in BackupFormat.revise(settings, now)) when (value) {
-            is String -> edit.putString(key, value)
-            is Boolean -> edit.putBoolean(key, value)
-            is Int -> edit.putInt(key, value)
-            is Long -> edit.putLong(key, value)
-            is Float -> edit.putFloat(key, value)
-            is Set<*> -> edit.putStringSet(key, value.filterIsInstance<String>().toSet())
+        val before = p.all
+        var layersChanged = false
+        try {
+            for (name in names) replace(File(backup.stage, name), File(c.filesDir, name))
+            if (useLayers) { DepthStore.activateProfileLayers(c, backup.layers); layersChanged = true }
+            val edit = p.edit()
+            before.keys.filter { BackupFormat.setting(it) && BackupPart.of(it) in parts }.forEach { edit.remove(it) }
+            val wanted = backup.settings.filterKeys { BackupPart.of(it) in parts }
+                // The mode in use lives in the settings and wallpaper of all other parts.
+                .let { if (parts.containsAll(listOf(BackupPart.WALLPAPER, BackupPart.CLOCK, BackupPart.WIDGETS))) it else it - "focus_mode_active" }
+            val now = maxOf(System.currentTimeMillis(), p.getLong("revision", 0L) + 1L)
+            for ((key, value) in if (BackupPart.WALLPAPER in parts) BackupFormat.revise(wanted, now) else wanted) edit.put(key, value)
+            check(edit.commit()) { "Settings were not saved" }
+        } catch (error: Throwable) {
+            for (name in names) File(old, name).let { if (it.isFile) replace(it, File(c.filesDir, name)) else File(c.filesDir, name).delete() }
+            if (layersChanged && File(old, "active/background.png").isFile) runCatching { DepthStore.activateProfileLayers(c, File(old, "active")) }
+            val edit = p.edit()
+            (p.all.keys - before.keys).forEach { edit.remove(it) }
+            before.forEach { (key, value) -> if (value != null) edit.put(key, value) }
+            edit.commit()
+            LockDiary.note("restore undone: " + error.javaClass.simpleName)
+            throw error
         }
-        check(edit.commit()) { "Settings were not saved" }
         FocusModes.tidy(c)
-        LockDiary.note("backup restored")
+        LockDiary.note("backup restored" + if (parts.size < BackupPart.entries.size) ", ${parts.size} parts" else "")
+    }
+
+    private fun replace(from: File, target: File) {
+        target.parentFile?.mkdirs()
+        val atomic = AtomicFile(target)
+        val out = atomic.startWrite()
+        try {
+            from.inputStream().use { it.copyTo(out) }
+            atomic.finishWrite(out)
+        } catch (error: Throwable) {
+            atomic.failWrite(out)
+            throw error
+        }
     }
 }
