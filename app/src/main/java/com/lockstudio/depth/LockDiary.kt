@@ -22,6 +22,7 @@ class LockStudioApp : Application() {
         SafeMode.install(this)
         runCatching { LockGuard.install(this) }
         runCatching { AccessGuard.watch(this) }
+        runCatching { RoutineEngine.install(this) } // [BARU]
     }
 }
 
@@ -72,7 +73,7 @@ internal object LockDiary {
     private class Screens : Application.ActivityLifecycleCallbacks {
         private val started = java.util.concurrent.atomic.AtomicInteger()
         override fun onActivityStarted(a: Activity) { if (a !is NativeLockActivity) started.incrementAndGet() }
-        override fun onActivityStopped(a: Activity) { if (a !is NativeLockActivity) started.decrementAndGet() }
+        override fun onActivityStopped(a: Activity) { if (a !is NativeLockActivity && started.decrementAndGet() == 0) RoutineEngine.check(1500L) }
         override fun onActivityCreated(a: Activity, state: android.os.Bundle?) {
             // A screen that fails while it is being created has not started yet.
             if (a !is NativeLockActivity) opening = true
@@ -85,6 +86,8 @@ internal object LockDiary {
         fun busy() = started.get() > 0 || opening
     }
     private val screens = Screens()
+    /** Whether one of the app's own screens is open, apart from the lock screen. */
+    fun screensOpen() = screens.busy()
 
     fun install(context: Application) {
         app = context

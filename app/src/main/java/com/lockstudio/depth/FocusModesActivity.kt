@@ -74,6 +74,15 @@ class FocusModesActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(16) })
 
+        // [BARU] Modes that turn on by themselves.
+        val auto = StudioSettingsUi.section(root, t("Automatik", "Automatic"))
+        val routines = RoutineEngine.list(this)
+        FlowUi.row(StudioSettingsUi.row(auto, "") { startActivity(Intent(this, RoutinesActivity::class.java)) },
+            t("Rutin automatik", "Routines"), when {
+                routines.isEmpty() -> t("Hidupkan mod ikut masa, cas, Bluetooth dan lain-lain", "Turn modes on by time, charging, Bluetooth and more")
+                !RoutineEngine.on(this) -> t("Dijeda", "Paused")
+                else -> t("${routines.count { it.enabled }} hidup", "${routines.count { it.enabled }} on")
+            })
         val fast = StudioSettingsUi.section(root, t("Tukar dengan cepat", "Switch quickly"))
         val side = listOf(true, false).firstOrNull { LockShortcutPolicy.read(this, it) == "focus" }
         val button = StudioSettingsUi.row(fast, "") { chooseButton(side) }

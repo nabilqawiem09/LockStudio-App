@@ -145,6 +145,12 @@
             android:label="@string/app_name"
             android:theme="@style/Theme.LockStudio.Premium"
             android:configChanges="orientation|screenSize" />
+        <!-- [BARU] Focus modes that turn themselves on. -->
+        <activity android:name=".RoutinesActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:configChanges="orientation|screenSize" />
         <service android:name=".FocusTile"
             android:exported="true"
             android:icon="@drawable/flow_ic_focus"

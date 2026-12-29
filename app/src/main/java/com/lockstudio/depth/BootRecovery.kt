@@ -19,6 +19,7 @@ import android.view.accessibility.AccessibilityManager
 class BootRecoveryReceiver:BroadcastReceiver(){
     override fun onReceive(context:Context,intent:Intent){
         if(intent.action==BootRecovery.RETURN)return // Starting the process was the whole purpose.
+        if(intent.action==BootRecovery.ROUTINE){RoutineEngine.check(0L);return} // [BARU]
         if(intent.action==BootRecovery.WATCH){LockGuard.watch(context);return}
         if(intent.action!=Intent.ACTION_BOOT_COMPLETED&&intent.action!=Intent.ACTION_MY_PACKAGE_REPLACED)return
         BootRecovery.recover(context,recordEvent=true)
@@ -42,6 +43,10 @@ internal object BootRecovery{
      *  the phone sleeps, it comes at the next wake. Each call replaces the previous alarm. */
     fun watch(c:Context,delay:Long)=alarm(c,WATCH,android.app.AlarmManager.ELAPSED_REALTIME,delay)
     fun stopWatch(c:Context)=c.getSystemService(android.app.AlarmManager::class.java).cancel(pending(c,WATCH))
+    const val ROUTINE="com.lockstudio.depth.ROUTINE" // [BARU]
+    /** The next time window of a routine. It never wakes the phone. */
+    fun routine(c:Context,delay:Long)=alarm(c,ROUTINE,android.app.AlarmManager.ELAPSED_REALTIME,delay)
+    fun cancelRoutine(c:Context)=c.getSystemService(android.app.AlarmManager::class.java).cancel(pending(c,ROUTINE))
     private fun pending(c:Context,action:String)=android.app.PendingIntent.getBroadcast(c,0,
         Intent(action,null,c,BootRecoveryReceiver::class.java),android.app.PendingIntent.FLAG_IMMUTABLE)
     private fun alarm(c:Context,action:String,type:Int,delay:Long)=
