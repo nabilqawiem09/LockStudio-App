@@ -118,6 +118,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         private const val PLAYER_RADIUS=22f
         private const val ROW_DP=60f
         private const val GRID_GAP=6f
+        private val namedTiles=setOf("prayer","hijri","screen_time") // [BARU]
         private val wideIds=setOf("glass_rect","glass_inline","signature")
         private fun gridColumns(usable:Float,density:Float)=if(usable>=280f*density)4 else if(usable>=205f*density)3 else 2
         private fun gridWeight(c:Context,id:String)=if(id in wideIds||id in listOf("calendar","music","focus")||(if(id==NamedBatteryPolicy.ID)NamedBattery.wide(c) else SmartWidgets.shape(c,id) in listOf("Capsule","Wide","Medium","Feature")))2 else 1
@@ -149,6 +150,15 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     private val text=TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val hits=mutableListOf<Pair<RectF,String>>()
     private val steps=SmartStepObserver(c)
+    private val compass=QiblaCompass(c){onCompassFrame?.invoke()} // [BARU]
+    /** Set by the lock screen to redraw when the phone turns while the qibla widget is shown. */
+    var onCompassFrame:(()->Unit)?=null
+    private fun qibla(canvas:Canvas,r:RectF,ink:Int,accent:Int,write:(String,Float,Float)->Unit){
+        val bearing=PrayerTimes.table(c)?.bearing?:return
+        val radius=min(r.width()*.32f,r.height()*.33f)
+        QiblaCompass.draw(canvas,r.centerX(),r.top+r.height()*.42f,radius,bearing,compass.heading,ink,accent,p)
+        write((if(StudioLocale.ms(c))"Kiblat" else "Qibla")+" ${bearing.roundToInt()}°"+if(compass.heading!=null&&!compass.reliable)" ?" else "",r.centerX(),r.top+r.height()*.94f)
+    }
     private var page=0
     private var lastGridIds=emptyList<String>() // [BARU] Reset a stale page after selection changes.
     // [BARU] Show a newly active music session, but allow paging to other widgets.
@@ -300,6 +310,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             barDnd=runCatching{c.getSystemService(android.app.NotificationManager::class.java).currentInterruptionFilter}.getOrNull()
         }
         val alarm=barAlarm
+        PrayerTimes.near(c)?.let{add("prayer",it.first,it.second,0xffb9e6c9.toInt(),"☾")} // [BARU]
         if(alarm!=null&&alarm in now..(now+3600000L))add("alarm",t("Penggera","Alarm"),android.text.format.DateFormat.getTimeFormat(c).format(java.util.Date(alarm)))
         val dnd=barDnd
         if(dnd!=null&&dnd in 2..4)add("dnd",t("Jangan ganggu","Do not disturb"),t("Aktif","Active"),0xffc7b4fb.toInt())
@@ -615,7 +626,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         p.color=colours.fill and 0xffffff or ((AlbumColours.FILL_ALPHA*255f).toInt() shl 24)
         canvas.drawRoundRect(inner,corner,corner,p)
     }
-    fun stop(){expandedPlayer=false;steps.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;echo.clear();watch(null);invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumRead=null} // [BARU] Drop wallpaper and album references on detach.
+    fun stop(){expandedPlayer=false;steps.stop();compass.stop();clear();cached=null;compactCache.clear();lastId="";lastInfoAt=0L;mediaVisible=false;pausedToken=null;pauseUntil=0L;lastMediaToken=null;lastMediaState=null;echo.clear();watch(null);invalidateMediaQuery();colorSource=null;colorGeneration=-1;brightnessSource=null;barPicture=null;albumSource=null;albumRead=null} // [BARU] Drop wallpaper and album references on detach.
     fun clear(){compactPlayer=false;statusBarVisible=false;barCount=0;barArea.setEmpty();hits.clear();swipeRect.setEmpty();seekRect.setEmpty();drawnMedia=null}
     fun hit(x:Float,y:Float)=hits.firstOrNull{it.first.contains(x,y)}?.second
     fun action(x:Float,y:Float){
@@ -897,6 +908,12 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 if(id=="calendar"){
                     label(canvas,info.value,cx,r.top+height*0.31f,15f,ink,usable,true)
                     label(canvas,info.detail,cx,r.top+height*0.65f,10f,accent,usable,true)
+                }else if(id=="qibla"&&info.value!="—"){ // [BARU]
+                    qibla(canvas,r,ink,accent){text,x,at->label(canvas,text,x,at,10f,muted,usable,true)}
+                }else if(id in namedTiles&&info.value!="—"){ // [BARU]
+                    label(canvas,info.title,cx,r.top+height*0.27f,11f,accent,usable,true)
+                    label(canvas,info.value,cx,r.top+height*0.60f,if(id=="hijri")22f else 15f,ink,usable,true)
+                    label(canvas,info.detail,cx,r.top+height*0.88f,10f,muted,usable,true)
                 }else if(id=="date"){
                     val date=java.time.LocalDate.now()
                     label(canvas,date.format(java.time.format.DateTimeFormatter.ofPattern("EEE",java.util.Locale.getDefault())),cx,r.top+dp(15f),10f,accent,usable,true)
@@ -1113,6 +1130,12 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                     hand((t.minute+t.second/60.0)*Math.PI/30,rad*0.72f,1.5f,ink)
                     hand(t.second*Math.PI/30,rad*0.79f,0.8f,accent)
                     word(zone.id.substringAfterLast('/').replace('_',' '),cx,r.top+rowHeight*0.94f,10f,muted,inner)
+                }else if(id=="qibla"){ // [BARU]
+                    qibla(canvas,r,ink,accent){text,x,at->word(text,x,at,10f,muted,inner)}
+                }else if(id in namedTiles){ // [BARU] The name is part of the information, so it replaces the symbol.
+                    word(data.title,cx,r.top+rowHeight*0.27f,11f,accent,inner)
+                    word(data.value,cx,r.top+rowHeight*0.62f,if(short)14f else if(id=="hijri")24f else 16f,ink,inner)
+                    word(data.detail,cx,r.top+rowHeight*0.93f,10f,muted,inner)
                 }else if(id=="calendar"){
                     word(if(StudioLocale.ms(c))"Acara kalendar" else "Event Calendar",cx,r.top+rowHeight*0.23f,10f,accent,inner)
                     word(data.value,cx,r.top+rowHeight*0.50f,15f,ink,inner)
@@ -1197,6 +1220,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         }
         val pm=c.getSystemService(android.os.PowerManager::class.java)
         // [BARU] A visible activity tile can acquire its first real sensor reading.
+        compass.update(pm.isInteractive&&!sample&&interactive&&"qibla" in requested) // [BARU]
         steps.update(pm.isInteractive&&((!sample&&interactive&&requested.any{it=="activity"||it=="health"})||
             (sampleId=="activity"&&LockNotificationService.unlocked(c))))
         // The bottom row is drawn first; the rest keep the room below the clock.

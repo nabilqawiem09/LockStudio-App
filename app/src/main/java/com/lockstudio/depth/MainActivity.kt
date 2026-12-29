@@ -995,6 +995,12 @@ class MainActivity : Activity() {
                 tile.addView(Button(this).apply{text=local("Gambar / crop","Image / crop");textSize=12f
                     setOnClickListener{WidgetPhotoStudio.choose(this@MainActivity,kind.id){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()}}
                 })
+                if(kind.id in listOf("prayer","hijri","qibla"))tile.addView(Button(this).apply{text=local("Zon / tetapan","Zone / settings");textSize=12f // [BARU]
+                    setOnClickListener{startActivity(Intent(this@MainActivity,PrayerActivity::class.java))}
+                })
+                if(kind.id=="screen_time"&&!BankShield.hasUsageAccess(this))tile.addView(Button(this).apply{text=local("Benarkan akses","Allow access");textSize=12f // [BARU]
+                    setOnClickListener{runCatching{startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))}}
+                })
                 if(kind.id==NamedBatteryPolicy.ID)tile.addView(Button(this).apply{text=local("Nama / gaya","Name / style");textSize=12f
                     setOnClickListener{NamedBattery.configure(this@MainActivity){if(!isDestroyed){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()}}}
                 })

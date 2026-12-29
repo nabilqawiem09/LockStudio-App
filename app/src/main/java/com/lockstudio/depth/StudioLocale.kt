@@ -228,6 +228,7 @@ internal object StudioLocale {
     // [BARU] System Configuration is the only language source. English is the fallback
     // for languages without a translation. Never translate user-entered text.
     private val additionalMs=mapOf(
+        "Prayer Times" to "Waktu Solat","Hijri Date" to "Tarikh Hijrah","Qibla Direction" to "Arah Kiblat","Screen Time" to "Masa Skrin", // [BARU]
         "Expressive" to "Ekspresif",
         "Artistic" to "Artistik",
         "Playful" to "Ceria",

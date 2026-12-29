@@ -46,6 +46,7 @@ internal class GlassLockChrome(private val context: Context) {
         onMediaChange={host?.invalidate()}
         rhythmMotion={MusicRhythm.still(context)==null&&context.getSystemService(android.os.PowerManager::class.java).isInteractive}
         onRhythmFrame={host?.let{requestStudioFrameIn(it,MusicRhythm.frameDelay(context))}}
+        onCompassFrame={host?.let(::requestStudioAnimationFrame)} // [BARU]
     }
     private var widgetBottom=0f
     private var wallpaper:android.graphics.Bitmap?=null
