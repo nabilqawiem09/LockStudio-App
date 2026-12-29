@@ -110,7 +110,7 @@ internal object SmartWidgets {
     fun tall(c:Context,id:String)=id==FIXED_PHOTO&&shape(c,id)==TALL
     /** The rows that [ids], the widgets below the clock, need. */
     fun spaceCount(c:Context,ids:List<String>)=CompactWidgetPolicy.spaceCount(ids.size,ids.any{tall(c,it)})
-    val materials=listOf("Soft","Deep","Frost") // [BARU] Matte surfaces, no lens effects.
+    val materials=listOf("Soft","Deep","Frost")+CardMaterials.added // [BARU] Matte surfaces, no lens effects.
     const val PHOTO_REQUEST=427
     fun selected(c:Context):List<String>{
         val p=DepthStore.prefs(c)
@@ -252,21 +252,21 @@ internal object SmartWidgets {
     fun allMaterialLabel(c:Context):String{
         if(DepthStore.prefs(c).getBoolean("widgets_transparent",false))return if(StudioLocale.ms(c))"Lutsinar" else "Transparent"
         val values=kinds.filterNot{transparent(it.id)}.map{material(c,it.id)}.distinct()
-        return when(val value=values.singleOrNull()){"Deep"->"Deep";"Frost"->"Frost";null->if(StudioLocale.ms(c))"Campuran" else "Mixed";else->value}
+        return when(val value=values.singleOrNull()){"Deep"->"Deep";"Frost"->"Frost";null->if(StudioLocale.ms(c))"Campuran" else "Mixed";else->StudioLocale.t(c,value)}
     }
     fun chooseAllMaterials(a:Activity,changed:()->Unit){
         val ms=StudioLocale.ms(a)
         val p=DepthStore.prefs(a)
         // [BARU] Transparency has its own reversible switch; the material picker
         // changes only the two bulk glass materials and keeps other custom settings.
-        val choices=arrayOf("Soft","Deep","Frost")
+        val choices=materials.toTypedArray()
         val selected=if(p.getBoolean("widgets_transparent",false))-1 else {
             val values=kinds.filterNot{transparent(it.id)}.map{material(a,it.id)}.distinct()
-            when(values.singleOrNull()){"Soft"->0;"Deep"->1;"Frost"->2;else->-1}
+            values.singleOrNull()?.let{choices.indexOf(it)}?:-1
         }
         AlertDialog.Builder(a)
             .setTitle(if(ms)"Material semua widget" else "All widget materials")
-            .setSingleChoiceItems(choices,selected){dialog,index->
+            .setSingleChoiceItems(choices.map{StudioLocale.t(a,it)}.toTypedArray(),selected){dialog,index->
                 val edit=p.edit()
                 val value=choices[index]
                 edit.putBoolean("widgets_transparent",false).putString("smart_global_material",value)

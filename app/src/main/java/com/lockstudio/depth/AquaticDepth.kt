@@ -29,8 +29,16 @@ internal object AquaticPolicy {
     const val TRANSPARENCY="aquatic_transparency"
     const val SUBJECT="aquatic_subject"
     const val BAND_DEFAULT=6
-    val booleanKeys=setOf(ClockFitPolicy.key(MultiStyleDepthClockView.DepthMode.AQUATIC),AUTO_LINE,REFRACTION,RIPPLE,SUBJECT)
-    val intKeys=setOf(LINE,BAND,TRANSPARENCY)
+    // [BARU] V17
+    const val SPEED="aquatic_wave_speed"
+    const val WAVES="aquatic_wave_height"
+    const val SHEEN="aquatic_reflection"
+    const val AUTO_DOTS="aquatic_notification_dots"
+    val v17=setOf(SPEED,WAVES,SHEEN)
+    /** The time of one full wave, in milliseconds; 100 keeps the earlier 6 seconds. */
+    fun period(speed:Int)=600000L/speed.coerceIn(25,300)
+    val booleanKeys=setOf(ClockFitPolicy.key(MultiStyleDepthClockView.DepthMode.AQUATIC),AUTO_LINE,REFRACTION,RIPPLE,SUBJECT,AUTO_DOTS)
+    val intKeys=setOf(LINE,BAND,TRANSPARENCY)+v17
 
     // Centre the clock on the water, but never leave the space reserved above widgets and cards.
     fun fitTop(water:Float,height:Float,top:Float,limit:Float):Float =
@@ -239,11 +247,12 @@ internal class AquaticRenderer {
 
     // Build both cut lines: gentle waves behind, the real photographed edge in front.
     fun surface(prefs:android.content.SharedPreferences,crop:RectF?,w:Float,h:Float,water:Float,animating:Boolean){
-        val phase=if(animating)(android.os.SystemClock.uptimeMillis()%6000L)/6000f*6.283185f else 0f
+        val phase=if(animating)AquaticPolicy.period(prefs.getInt(AquaticPolicy.SPEED,100)).let{(android.os.SystemClock.uptimeMillis()%it)/it.toFloat()}*6.283185f else 0f // [BARU]
+        val tall=prefs.getInt(AquaticPolicy.WAVES,100).coerceIn(0,300)/100f // [BARU]
         val band=band(prefs,h)
         val real=if(prefs.getBoolean(AquaticPolicy.AUTO_LINE,true))edge else null
         fun front(x:Float):Float{
-            if(real==null||crop==null)return water+sin(x/w*19f+phase)*h*.0014f
+            if(real==null||crop==null)return water+sin(x/w*19f+phase)*h*.0014f*tall
             val at=((x-crop.left)/crop.width()*real.size-.5f).coerceIn(0f,real.size-1f)
             val i=at.toInt();val next=min(i+1,real.size-1)
             return (crop.top+crop.height()*(real[i]+(real[next]-real[i])*(at-i))).coerceIn(water-h*.04f,water+h*.04f)
@@ -252,7 +261,7 @@ internal class AquaticRenderer {
         submerged.rewind();submerged.moveTo(0f,h);submerged.lineTo(w,h)
         for(i in 96 downTo 0){
             val x=w*i/96f;val u=i/96f
-            val swell=sin(u*23f+phase)*.05f+sin(u*61f-phase*2f)*.02f+sin(u*131f+phase)*.01f
+            val swell=(sin(u*23f+phase)*.05f+sin(u*61f-phase*2f)*.02f+sin(u*131f+phase)*.01f)*tall
             entry.lineTo(x,front(x)-band*(1f+swell+(u-.5f)*SLOPE))
             submerged.lineTo(x,front(x)+h*.0012f)
         }
@@ -296,6 +305,29 @@ internal class AquaticRenderer {
         canvas.drawRect(0f,first,w,last,paint)
         paint.shader=null
         canvas.restoreToCount(layer)
+    }
+
+    /** [BARU] A broken, fading mirror image of the clock on the water in front of it. */
+    fun reflect(canvas:Canvas,prefs:android.content.SharedPreferences,ink:List<Path>,w:Float,h:Float,water:Float,animating:Boolean){
+        val amount=prefs.getInt(AquaticPolicy.SHEEN,0).coerceIn(0,100)
+        if(amount==0||ink.isEmpty()||ink.all{it.isEmpty})return
+        val phase=if(animating)AquaticPolicy.period(prefs.getInt(AquaticPolicy.SPEED,100)).let{(android.os.SystemClock.uptimeMillis()%it)/it.toFloat()}*6.283185f else 0f
+        val mirrored=Path()
+        val reach=h*.17f
+        matrix.setScale(1f,-.6f,0f,water)
+        for(part in ink)mirrored.addPath(part,matrix)
+        paint.reset();paint.isAntiAlias=true
+        paint.shader=LinearGradient(0f,water,0f,water+reach,(amount*150/100 shl 24) or 0xeaf6ff,0x00eaf6ff,Shader.TileMode.CLAMP)
+        canvas.save()
+        canvas.clipPath(submerged);ink.forEach{canvas.clipOutPath(it)}
+        val strip=reach/16f
+        for(i in 0 until 16){
+            val y=water-h*.04f+strip*i*1.25f
+            canvas.save();canvas.clipRect(0f,y,w,y+strip*.92f)
+            canvas.translate(sin(i*1.7f+phase)*w*.0045f*(1f+i*.12f),0f)
+            canvas.drawPath(mirrored,paint);canvas.restore()
+        }
+        canvas.restore();paint.shader=null
     }
 
     // Colour and cut an ordinary clock face that was already drawn on the isolated layer.

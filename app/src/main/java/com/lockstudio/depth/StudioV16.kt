@@ -53,7 +53,9 @@ internal object StudioV16 {
     fun dots(c:Context):Boolean {
         val p=DepthStore.prefs(c)
         val config=c.resources.configuration
-        return StudioV16Policy.notificationDots(p.getBoolean("notification_dot_mode",false),
+        // [BARU] Aquatic may ask for dots while it is on. Nothing is saved, so the cards return with the next depth mode.
+        val water=p.getBoolean(AquaticPolicy.AUTO_DOTS,false)&&p.getBoolean("depth",true)&&MultiStyleDepthClockView.depthMode(p)==MultiStyleDepthClockView.DepthMode.AQUATIC
+        return StudioV16Policy.notificationDots(p.getBoolean("notification_dot_mode",false)||water,
             p.getBoolean("v16_adaptive_density",true),config.screenWidthDp,config.screenHeightDp)
     }
     fun strictNotifications(c:Context)=DepthStore.prefs(c).getBoolean("v16_private_notifications",false)

@@ -76,7 +76,13 @@ class StudioEditorActivity : Activity() {
         dialog=AlertDialog.Builder(this).setTitle(t("Reset kepada asal?","Reset to default?")).setView(box)
             .setNegativeButton(android.R.string.cancel,null).show()
     }
-    private fun changeLayer(transform:(FreeClockLayers.Layer)->FreeClockLayers.Layer){val list=FreeClockLayers.read(prefs).toMutableList();if(selectedLayer in list.indices){list[selectedLayer]=transform(list[selectedLayer]);FreeClockLayers.write(prefs,list);refresh()}}
+    private fun changeLayer(always:Boolean=false,transform:(FreeClockLayers.Layer)->FreeClockLayers.Layer){
+        val list=FreeClockLayers.read(prefs)
+        val old=list.getOrNull(selectedLayer)?:return
+        if(old.locked&&!always)return // [BARU]
+        FreeClockLayers.write(prefs,FreeClockLayers.replace(list,selectedLayer,transform(old)))
+        refresh()
+    }
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
 
     // [BARU] Editor follows the same screenshot setting as the decorative lockscreen.
@@ -225,7 +231,7 @@ class StudioEditorActivity : Activity() {
                     if(resizeClock)v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                 }
                 if(layerMode){val r=FreeClockLayers.region(this,v.width.toFloat(),v.height.toFloat(),notificationCountOverride=NotificationStackPolicy.previewCount);val x=(event.x-r.left)/r.width();val y=(event.y-r.top)/r.height()
-                    selectedLayer=FreeClockLayers.read(prefs).withIndex().minByOrNull{(_,l)->(l.x-x)*(l.x-x)+(l.y-y)*(l.y-y)}?.index?:-1}
+                    selectedLayer=FreeClockLayers.read(prefs).withIndex().filter{!it.value.hidden}.minByOrNull{(_,l)->(l.x-x)*(l.x-x)+(l.y-y)*(l.y-y)}?.index?:-1}
             }
             // [BARU] A pinch owns the gesture until all fingers lift.
             if(event.actionMasked==MotionEvent.ACTION_POINTER_DOWN)dragSpace=null
@@ -350,10 +356,9 @@ class StudioEditorActivity : Activity() {
             control("Kedudukan menegak","Vertical position","position",12,80,27)
             control("Kedudukan mendatar","Horizontal position","position_x",10,90,50)
             control("Ketebalan","Weight","master_weight",0,900,0)
-            val keys=arrayOf("preset","solid","outline","gradient","metallic","ribbon") // [BARU]
             val group=android.widget.RadioGroup(this).apply{orientation=LinearLayout.VERTICAL}
-            for((i,key) in keys.withIndex()){
-                val option=android.widget.RadioButton(this).apply{id=View.generateViewId();text=if(StudioLocale.ms(this@StudioEditorActivity))arrayOf("Asal","Pejal","Garisan","Gradien","Logam","Reben")[i] else arrayOf("Preset","Solid","Outline","Gradient","Metallic","Ribbon")[i];tag=key}
+            for(key in ClockMaterials.all){ // [BARU] One list for the editor and the settings.
+                val option=android.widget.RadioButton(this).apply{id=View.generateViewId();text=ClockMaterials.label(key,StudioLocale.ms(this@StudioEditorActivity));tag=key}
                 group.addView(option);if(prefs.getString("master_material","preset")==key)group.check(option.id)
             }
             group.setOnCheckedChangeListener{g,id->val key=g.findViewById<android.widget.RadioButton>(id)?.tag as? String
@@ -387,6 +392,7 @@ class StudioEditorActivity : Activity() {
         button(if(StudioLocale.ms(this))"Studio Potret" else "Portrait Studio"){
             if(!scanningScene)PortraitStudio.configure(this,artwork){updated->artwork=updated;refresh()}
         }
+        button(if(StudioLocale.ms(this))"Setiap angka" else "Single digits"){startActivity(Intent(this,DigitEditorActivity::class.java))} // [BARU]
         button("Depth") {
             val modes=MultiStyleDepthClockView.DepthMode.entries
             AlertDialog.Builder(this).setTitle("Depth Effect").setSingleChoiceItems(
@@ -418,7 +424,7 @@ class StudioEditorActivity : Activity() {
             selectedLayer=FreeClockLayers.read(prefs).lastIndex;refresh();layerActions()
         }
         button(this@StudioEditorActivity.getString(R.string.studio_text_181)) { layerMode=true;prefs.edit().putString("clock_style","SAM_16").apply()
-            AlertDialog.Builder(this).setTitle(this@StudioEditorActivity.getString(R.string.studio_text_181)).setItems(FreeClockLayers.types.toTypedArray()){_,i->
+            AlertDialog.Builder(this).setTitle(this@StudioEditorActivity.getString(R.string.studio_text_181)).setItems(FreeClockLayers.types.map{FreeClockLayers.typeName(it,StudioLocale.ms(this))}.toTypedArray()){_,i->
                 val list=FreeClockLayers.read(prefs).toMutableList();if(list.size<24){list.add(FreeClockLayers.Layer(FreeClockLayers.types[i],text=if(i==3)"MY CLOCK" else ""));FreeClockLayers.write(prefs,list);selectedLayer=list.lastIndex;refresh()}
             }.show()
         }
@@ -466,26 +472,76 @@ class StudioEditorActivity : Activity() {
         if(requestCode==FreeClockLayers.IMAGE_REQUEST&&resultCode==RESULT_OK)FreeClockLayers.importImage(this,data){refresh()}
         if(requestCode==SmartWidgets.PHOTO_REQUEST&&resultCode==RESULT_OK)SmartWidgets.importPhoto(this,data){refresh()}
     }
+    // [BARU] Every layer with its state, and everything that can be done to the chosen one.
     private fun layerActions(){
-        val options=arrayOf("Select layer","Edit text","Rotate / size","Duplicate","Delete","Move up","Move down","Import image","Exit layer edit").map{StudioLocale.t(this@StudioEditorActivity,it)}.toTypedArray()
-        AlertDialog.Builder(this).setTitle(StudioLocale.t(this@StudioEditorActivity,"ClockFace layers")).setItems(options){_,i->
-            val list=FreeClockLayers.read(prefs).toMutableList()
-            when(i){
-                0->AlertDialog.Builder(this).setTitle(StudioLocale.t(this@StudioEditorActivity,"Select")).setItems(list.mapIndexed{n,l->"${n+1}. ${l.type}"}.toTypedArray()){_,n->selectedLayer=n;sample.invalidate()}.show()
-                1->{val item=list.getOrNull(selectedLayer)?:return@setItems;val input=android.widget.EditText(this).apply{setText(item.text);filters=arrayOf(android.text.InputFilter.LengthFilter(80))}
-                    AlertDialog.Builder(this).setTitle(StudioLocale.t(this@StudioEditorActivity,"Layer text")).setView(FlowUi.padded(input)).setPositiveButton(this@StudioEditorActivity.getString(R.string.studio_text_163)){_,_->changeLayer{it.copy(text=input.text.toString())}}.setNegativeButton(this@StudioEditorActivity.getString(R.string.studio_text_164),null).show()}
-                2->{val item=list.getOrNull(selectedLayer)?:return@setItems;val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8))}
-                    val rotation=android.widget.SeekBar(this).apply{max=360;progress=item.rotation.toInt()+180}
-                    val size=android.widget.SeekBar(this).apply{max=87;progress=(item.size*100).toInt()-8}
-                    root.addView(TextView(this).apply{text=StudioLocale.t(this@StudioEditorActivity,"Rotation")});root.addView(rotation);root.addView(TextView(this).apply{text=StudioLocale.t(this@StudioEditorActivity,"Size")});root.addView(size)
-                    AlertDialog.Builder(this).setTitle(StudioLocale.t(this@StudioEditorActivity,"Layer geometry")).setView(root).setPositiveButton(this@StudioEditorActivity.getString(R.string.studio_text_145)){_,_->changeLayer{it.copy(rotation=(rotation.progress-180).toFloat(),size=(size.progress+8)/100f)}}.show()}
-                3->{val item=list.getOrNull(selectedLayer);if(item!=null&&list.size<24){list.add(item.copy(x=(item.x+0.05f).coerceAtMost(0.95f)));selectedLayer=list.lastIndex;FreeClockLayers.write(prefs,list);refresh()}}
-                4->{if(selectedLayer in list.indices){list.removeAt(selectedLayer);selectedLayer=list.lastIndex;FreeClockLayers.write(prefs,list);refresh()}}
-                5,6->{val target=selectedLayer+if(i==5)1 else -1;if(selectedLayer in list.indices&&target in list.indices){java.util.Collections.swap(list,selectedLayer,target);selectedLayer=target;FreeClockLayers.write(prefs,list);refresh()}}
-                7->FreeClockLayers.chooseImage(this)
-                8->{layerMode=false;sample.invalidate()}
-            }
-        }.show()
+        val ms=StudioLocale.ms(this)
+        fun t(malay:String,english:String)=if(ms)malay else english
+        val layers=FreeClockLayers.read(prefs)
+        val names=layers.mapIndexed{i,l->"${i+1}. "+FreeClockLayers.title(l,ms)+(if(l.hidden)t("  ·  tersembunyi","  ·  hidden") else "")+(if(l.locked)t("  ·  dikunci","  ·  locked") else "")+(if(l.group>0)t("  ·  kumpulan ","  ·  group ")+l.group else "")}
+        AlertDialog.Builder(this).setTitle(StudioLocale.t(this,"ClockFace layers"))
+            .setItems((names+t("Keluar dari edit lapisan","Exit layer edit")).toTypedArray()){_,i->
+                if(i<layers.size){selectedLayer=i;layerMode=true;sample.invalidate();layerMenu()}
+                else{layerMode=false;sample.invalidate()}
+            }.show()
+    }
+    private fun layerMenu(){
+        val ms=StudioLocale.ms(this)
+        fun t(malay:String,english:String)=if(ms)malay else english
+        val item=FreeClockLayers.read(prefs).getOrNull(selectedLayer)?:return
+        fun save(change:(MutableList<FreeClockLayers.Layer>)->Unit){val list=FreeClockLayers.read(prefs).toMutableList();change(list);FreeClockLayers.write(prefs,list);refresh()}
+        fun ask(title:String,now:String,limit:Int,done:(String)->Unit){
+            val input=android.widget.EditText(this).apply{setText(now);filters=arrayOf(android.text.InputFilter.LengthFilter(limit))}
+            AlertDialog.Builder(this).setTitle(title).setView(FlowUi.padded(input)).setPositiveButton(android.R.string.ok){_,_->done(input.text.toString().trim())}
+                .setNegativeButton(android.R.string.cancel,null).show()
+        }
+        fun swap(step:Int)=save{list->val target=selectedLayer+step;if(selectedLayer in list.indices&&target in list.indices){java.util.Collections.swap(list,selectedLayer,target);selectedLayer=target}}
+        val actions=listOfNotNull<Pair<String,()->Unit>>(
+            if(item.locked)null else t("Saiz, putaran dan kelegapan","Size, rotation and opacity") to {layerGeometry()},
+            if(item.type=="Text")StudioLocale.t(this,"Edit text") to {ask(StudioLocale.t(this,"Layer text"),item.text,80){text->changeLayer{it.copy(text=text)}}} else null,
+            if(item.type=="Image")StudioLocale.t(this,"Import image") to {FreeClockLayers.chooseImage(this)} else null,
+            t("Warna","Colour") to {layerColour()},
+            t("Tukar nama","Rename") to {ask(t("Nama lapisan","Layer name"),item.name,24){name->changeLayer(true){it.copy(name=name)}}},
+            (if(item.hidden)t("Tunjukkan","Show") else t("Sembunyikan","Hide")) to {changeLayer(true){it.copy(hidden=!it.hidden)}},
+            (if(item.locked)t("Buka kunci","Unlock") else t("Kunci","Lock")) to {changeLayer(true){it.copy(locked=!it.locked)}},
+            t("Kumpulan","Group") to {
+                AlertDialog.Builder(this).setTitle(t("Lapisan dalam satu kumpulan bergerak bersama","Layers in one group move together"))
+                    .setSingleChoiceItems(arrayOf(t("Tiada","None"),"1","2","3","4"),item.group){dialog,i->dialog.dismiss();changeLayer(true){it.copy(group=i)}}
+                    .setNegativeButton(android.R.string.cancel,null).show()
+            },
+            StudioLocale.t(this,"Duplicate") to {save{list->if(list.size<24){list.add(item.copy(x=(item.x+.05f).coerceAtMost(.95f),locked=false));selectedLayer=list.lastIndex}}},
+            StudioLocale.t(this,"Move up") to {swap(1)},
+            StudioLocale.t(this,"Move down") to {swap(-1)},
+            t("Reset lapisan ini","Reset this layer") to {changeLayer(true){FreeClockLayers.Layer(it.type,text=it.text,name=it.name)}},
+            if(item.locked)null else StudioLocale.t(this,"Delete") to {save{list->if(selectedLayer in list.indices)list.removeAt(selectedLayer);selectedLayer=list.lastIndex}})
+        AlertDialog.Builder(this).setTitle(FreeClockLayers.title(item,ms)).setItems(actions.map{it.first}.toTypedArray()){_,i->actions[i].second()}
+            .setNegativeButton(t("Semua lapisan","All layers")){_,_->layerActions()}.show()
+    }
+    private fun layerGeometry(){
+        val ms=StudioLocale.ms(this)
+        val item=FreeClockLayers.read(prefs).getOrNull(selectedLayer)?:return
+        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8))}
+        fun bar(title:String,low:Int,high:Int,now:Int,unit:String,change:(Int)->Unit){
+            val label=TextView(this).apply{text="$title  $now$unit"}
+            box.addView(label)
+            box.addView(android.widget.SeekBar(this).apply{max=high-low;progress=now.coerceIn(low,high)-low;contentDescription=title
+                setOnSeekBarChangeListener(object:android.widget.SeekBar.OnSeekBarChangeListener{
+                    override fun onProgressChanged(b:android.widget.SeekBar?,p:Int,fromUser:Boolean){label.text="$title  ${p+low}$unit";if(fromUser)change(p+low)}
+                    override fun onStartTrackingTouch(b:android.widget.SeekBar?){gesture=true}
+                    override fun onStopTrackingTouch(b:android.widget.SeekBar?){gesture=false;remember()}
+                })})
+        }
+        bar(if(ms)"Saiz" else "Size",8,95,(item.size*100).toInt(),"%"){v->changeLayer{it.copy(size=v/100f)}}
+        bar(if(ms)"Putaran" else "Rotation",-180,180,item.rotation.toInt(),"°"){v->changeLayer{it.copy(rotation=v.toFloat())}}
+        bar(if(ms)"Kelegapan" else "Opacity",10,100,item.opacity,"%"){v->changeLayer{it.copy(opacity=v)}}
+        AlertDialog.Builder(this).setTitle(StudioLocale.t(this,"Layer geometry")).setView(box).setPositiveButton(android.R.string.ok,null).show()
+    }
+    private fun layerColour(){
+        val ms=StudioLocale.ms(this)
+        val values=listOf(Color.WHITE)+StudioColours.values
+        val labels=listOf(if(ms)"Ikut warna jam" else "Same as the clock")+StudioColours.values.map{StudioColours.label(it,ms)}
+        val now=FreeClockLayers.read(prefs).getOrNull(selectedLayer)?.color?:return
+        AlertDialog.Builder(this).setTitle(if(ms)"Warna" else "Colour").setSingleChoiceItems(labels.toTypedArray(),values.indexOf(now)){dialog,i->dialog.dismiss();changeLayer(true){it.copy(color=values[i])}}
+            .setNegativeButton(android.R.string.cancel,null).show()
     }
     // [BARU] Reanalyze existing wallpaper locally without forcing the user to import again.
     private fun scanScene(explicit:Boolean=false){

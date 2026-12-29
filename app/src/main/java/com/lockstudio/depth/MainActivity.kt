@@ -765,6 +765,16 @@ class MainActivity : Activity() {
             slider(local("Ketelusan jam bawah air","Underwater transparency"),AquaticPolicy.TRANSPARENCY,0,80,35)
             toggle(local("Pembiasan kaca","Glass refraction"),AquaticPolicy.REFRACTION,true)
             toggle(local("Animasi riak air","Animated water ripples"),AquaticPolicy.RIPPLE,true)
+            slider(local("Kelajuan ombak","Wave speed"),AquaticPolicy.SPEED,25,300,100) // [BARU]
+            slider(local("Tinggi ombak","Wave height"),AquaticPolicy.WAVES,0,300,100)
+            slider(local("Pantulan jam pada air","Clock reflection on the water"),AquaticPolicy.SHEEN,0,100,0)
+            toggle(local("Notifikasi jadi titik semasa Aquatic","Notification dots while Aquatic is on"),AquaticPolicy.AUTO_DOTS,false)
+            button(local("Reset tetapan Aquatic","Reset Aquatic settings")){
+                android.app.AlertDialog.Builder(this).setTitle(local("Reset tetapan Aquatic?","Reset Aquatic settings?"))
+                    .setMessage(local("Hanya tetapan air kembali kepada asal. Jam dan wallpaper kekal.","Only the water settings return to their defaults. The clock and wallpaper stay."))
+                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton("Reset"){_,_->
+                        val edit=prefs.edit();(AquaticPolicy.booleanKeys+AquaticPolicy.intKeys).forEach{edit.remove(it)};edit.apply();recreate()}.show()
+            }
             toggle(local("Orang atau haiwan di hadapan jam","People or animals in front of the clock"),AquaticPolicy.SUBJECT,false)
             label(local("Hidupkan hanya jika ada orang atau haiwan dalam gambar. Jika angka terpotong, matikan.","Turn on only when a person or animal is in the picture. If the digits look cut, turn it off."),12f)
         }
@@ -877,8 +887,9 @@ class MainActivity : Activity() {
         // [BARU] One material menu for the shared clock renderer.
         group(local("Gaya angka","Numeral style"))
         choice(local("Material jam","Clock material"),"master_material","preset",
-            listOf("preset","solid","outline","gradient","metallic","ribbon"),
-            listOf(local("Asal","Preset"),local("Pejal","Solid"),local("Garisan","Outline"),local("Gradien","Gradient"),local("Logam","Metallic"),local("Reben","Ribbon")))
+            ClockMaterials.all,ClockMaterials.all.map{ClockMaterials.label(it,StudioLocale.ms(this))})
+        slider(local("Kelegapan jam","Clock opacity"),"clock_opacity",20,100,100) // [BARU]
+        intelligentTargets[DigitLooks.KEY]=2 to button(local("Ubah setiap angka","Edit single digits")){startActivity(Intent(this,DigitEditorActivity::class.java))} // [BARU]
         intelligentTargets["fusion_templates"]=2 to button(local("Koleksi material jam","Studio clock materials")+"  ›"){HyperFusion.show(this,layers){syncSettings();syncClockSliders();preview.invalidate();tabPreview?.invalidate();refreshGallery()}} // [BARU] Real preset bundles, existing renderer. 
         group(local("Animasi jam","Clock animation"),collapsed=true)
         toggle(local("Animasi jam","Clock animations"),"master_animate",true)

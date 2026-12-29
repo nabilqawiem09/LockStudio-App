@@ -161,6 +161,11 @@
             android:theme="@style/Theme.LockStudio.Premium"
             android:configChanges="orientation|screenSize" />
         <!-- [BARU] Prayer zone, times, Hijri date and qibla. -->
+        <activity android:name=".DigitEditorActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:showWhenLocked="false" />
         <activity android:name=".PrayerActivity"
             android:exported="false"
             android:label="@string/app_name"

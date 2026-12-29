@@ -275,9 +275,12 @@ internal class MultiStyleClockPainter {
         val accent=if(cfg.theme=="light")0xff4268a8.toInt() else cfg.accent
         // [BARU] Resolve once per frame so every glyph gets the same material.
         val selectedMaterial=if(cfg.gradient)"gradient" else when(val v=cfg.materialOverride?:prefs.getString("master_material","preset")){
-            "outline","solid","metallic","ribbon","gradient"->v
+            "outline","solid","metallic","ribbon","gradient",in ClockMaterials.added->v // [BARU]
             else->"preset"
         }
+        val digitLooks=if(cfg.materialOverride==null)DigitLooks.read(prefs,MultiStyleDepthClockView.depthMode(prefs)) else null // [BARU]
+        val digitsSeen=IntArray(3) // [BARU] Faces that draw the time digit by digit are counted per role.
+        val clockOpacity=if(cfg.materialOverride==null)prefs.getInt("clock_opacity",100).coerceIn(20,100) else 100 // [BARU]
         val follow=cfg.depth&&MultiStyleDepthClockView.depthMode(prefs)==MultiStyleDepthClockView.DepthMode.FOLLOW_SHAPE
         // [BARU] Manual geometry is never silently re-fitted. Only Magazine Auto Fit
         // uses independent native glyph outlines and the real screen-space matte.
@@ -399,7 +402,8 @@ internal class MultiStyleClockPainter {
             val vectorArt=style.artisticEdition&&numericRun // [BARU] Dedicated clock-only custom numerals.
             val preserveShape=numericRun&&(follow||adaptiveTall||style==S.SAM_03||style.adaptiveEdition) // [BARU] Keep native digit shapes in Standard too.
             // [BARU] One intact native path per digit, with its semantic colour role.
-            val contourParts=if((magazineAuto&&numericRun)||sculpture)mutableListOf<Triple<Char,Boolean,Path>>() else null // [BARU] Sculptures retain per-digit final bounds in all three modes.
+            val ownDigits=digitLooks!=null&&numericRun&&(value==time||toneRole in 1..2) // [BARU]
+            val contourParts=if((magazineAuto&&numericRun)||sculpture||ownDigits)mutableListOf<Triple<Char,Boolean,Path>>() else null // [BARU] Sculptures retain per-digit final bounds in all three modes.
             var sculptureSlot=0
             path.fillType=Path.FillType.WINDING
             var afterColon=false
@@ -582,9 +586,30 @@ internal class MultiStyleClockPainter {
                         val ink=(rebuilt?:part).let{shape->floors[part]?.let{ContourGlyph.fit(shape,cell.top,it)}?:shape}
                         path.addPath(ink)
                         if(isMinute)minuteInk?.addPath(ink)
+                        if(ownDigits)part.set(ink) // [BARU]
                     }
                     path.computeBounds(bounds,true)
                 }
+            }
+            // [BARU] The user's own changes to single digits come after every automatic fit, so the fit
+            // never takes them back. The depth mask below sees the changed shapes.
+            val apart=if(ownDigits&&contourParts!=null)mutableListOf<Pair<DigitLook,Path>>() else null
+            if(apart!=null&&contourParts!=null&&digitLooks!=null){
+                if(!sculpture&&!(magazineAuto&&!rolling&&magazineProfile!=null))contourParts.forEach{it.third.offset(dx,dy)}
+                path.reset();path.fillType=Path.FillType.WINDING;minuteInk?.reset()
+                for((ch,isMinute,part) in contourParts){
+                    if(ch.isDigit()){
+                        val minutes=isMinute||toneRole==2
+                        val role=if(minutes)2 else 1
+                        val look=digitLooks[DigitLooks.place(minutes,digitsSeen[role]++,if(toneRole==1&&value.length==2)2 else hours.length)]
+                        if(!look.plain)DigitLooks.shape(part,look,w)
+                        if(look.ownInk){apart.add(look to part);continue}
+                    }
+                    path.addPath(part)
+                    if(isMinute)minuteInk?.addPath(part)
+                }
+                path.computeBounds(bounds,true)
+                apart.forEach{(_,part)->val box=RectF();part.computeBounds(box,true);if(bounds.isEmpty)bounds.set(box) else bounds.union(box)}
             }
             // [BARU] The renderer still uses the real foreground alpha mask for depth occlusion.
             // [BARU] Paint drips attach to real glyph pixels instead of floating below text.
@@ -605,7 +630,8 @@ internal class MultiStyleClockPainter {
                 path.op(drops,Path.Op.UNION);path.computeBounds(bounds,true)
             }
             readabilityRegion.union(bounds)
-            if(value.any{it.isDigit()})depthInk.add(Path(path).apply{transform(depthTransform)}) // [BARU]
+            if(value.any{it.isDigit()})depthInk.add(Path(path).apply{apart?.forEach{addPath(it.second)};transform(depthTransform)}) // [BARU]
+            val fade=if(clockOpacity<100)canvas.saveLayerAlpha(null,clockOpacity*255/100) else -1 // [BARU]
             paint.reset();paint.isAntiAlias=true;paint.isFilterBitmap=true;paint.color=col
             if(cfg.shadow&&!cfg.lowPower)paint.setShadowLayer(w*(if(follow).003f else .005f),0f,w*(if(follow).0015f else .003f),if(follow)0x2c000000 else 0x44000000) // [BARU] Refined editorial shadow.
             // [BARU] User-selected material overrides a face's default, without changing old presets.
@@ -636,7 +662,28 @@ internal class MultiStyleClockPainter {
                 }
                 paint.reset();paint.isAntiAlias=true;paint.isFilterBitmap=true;paint.color=col
             }
+            apart?.forEach{(look,part)-> // [BARU]
+                val ink=if(look.color!=0)look.color else if(cfg.dualTone&&toneRole==2)cfg.minuteColor else if(cfg.dualTone)cfg.hourColor else col
+                val box=RectF();part.computeBounds(box,true)
+                val layer=if(look.opacity<100)canvas.saveLayerAlpha(null,look.opacity*255/100) else -1
+                paint.color=ink
+                when{
+                    cfg.lowPower->canvas.drawPath(part,paint)
+                    look.material=="outline"->{paint.style=Paint.Style.STROKE;paint.strokeJoin=Paint.Join.ROUND;paint.strokeWidth=max(1f,w*0.0035f);canvas.drawPath(part,paint);paint.style=Paint.Style.FILL}
+                    !ClockMaterials.draw(canvas,part,box,look.material.ifEmpty{selectedMaterial},ink,light,w,paint)->canvas.drawPath(part,paint)
+                }
+                if(layer!=-1)canvas.restoreToCount(layer)
+            }
+            if(apart!=null&&apart.isNotEmpty()){paint.reset();paint.isAntiAlias=true;paint.isFilterBitmap=true;paint.color=col}
             when {
+                // [BARU] The drawn materials follow the two colours too.
+                !cfg.lowPower&&cfg.dualTone&&!graffiti&&selectedMaterial in ClockMaterials.added&&(splitTone||toneRole in 1..2) -> {
+                    val minutesOnly=minuteInk?.takeIf{!it.isEmpty}
+                    val rest=Path(path).apply{minutesOnly?.let{op(it,Path.Op.DIFFERENCE)}}
+                    val box=RectF();rest.computeBounds(box,true)
+                    ClockMaterials.draw(canvas,rest,box,selectedMaterial,if(toneRole==2)cfg.minuteColor else cfg.hourColor,light,w,paint)
+                    minutesOnly?.let{it.computeBounds(box,true);ClockMaterials.draw(canvas,it,box,selectedMaterial,cfg.minuteColor,light,w,paint)}
+                }
                 // [BARU] Explicit semantic hour/minute color, not a guessed value match.
                 ClockGradient.useDualTone(cfg.dualTone,selectedMaterial=="gradient")&&!graffiti&&(splitTone||toneRole in 1..2) -> { // [BARU]
                     paint.shader=null;paint.color=if(toneRole==2)cfg.minuteColor else cfg.hourColor
@@ -655,6 +702,7 @@ internal class MultiStyleClockPainter {
                         intArrayOf(col,accent,0xffec78b5.toInt(),col),floatArrayOf(0f,.36f,.72f,1f),Shader.TileMode.CLAMP)
                     canvas.drawPath(path,paint);paint.shader=null
                 }
+                !cfg.lowPower&&ClockMaterials.draw(canvas,path,bounds,selectedMaterial,col,light,w,paint) -> Unit // [BARU]
                 selectedMaterial=="diffusion"&&!cfg.lowPower -> {
                     opticalGlass.draw(canvas,path,bounds,opticalBackground,opticalCrop,w,h,
                         max(12f,cfg.glassBlur),cfg.glassOpacity,cfg.refraction*.35f,cfg.highlight*.75f,col,light,.5f)
@@ -772,6 +820,7 @@ internal class MultiStyleClockPainter {
                     }
                 }
             }
+            if(fade!=-1)canvas.restoreToCount(fade) // [BARU]
             paint.shader=null;paint.clearShadowLayer();paint.style=Paint.Style.FILL;paint.alpha=255
         }
         fun digital(font:String="sans-serif",weight:Int=500,px:Float=w*0.30f,

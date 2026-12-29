@@ -36,6 +36,8 @@ internal class PremiumCardMaterial(private val context:Context) {
             // The usual opacity gives clear glass; a higher one makes it denser.
             if(style=="Frost"&&LiquidCardGlass.on(context)&&LiquidCardGlass.draw(context,c,bg,w,h,r,radius,false,light,(opacity-74)/100f))return
             if(style=="Frost"&&bg!=null&&!bg.isRecycled)optics.draw(c,bg,w,h,r,radius,18f*density,0f,1.0f,0f,reduced=true) // [BARU]
+            if(CardMaterials.draw(c,r,style,radius,opacity,light,WallpaperPalette.now?.card(light)?:if(light)0xfff0f3f8.toInt() else 0xff171c24.toInt(),density,p){
+                    optics.draw(c,bg?:return@draw,w,h,r,radius,16f*density,0f,1.0f,0f,reduced=true)})return // [BARU]
             p.color=WallpaperPalette.now?.card(light)?:if(light)0xfff0f3f8.toInt() else 0xff171c24.toInt()
             p.alpha=((opacity.coerceIn(40,100)*(if(style=="Deep")2.55f else if(style=="Frost")1.45f else 1.98f)).roundToInt()).coerceIn(0,255)
             c.drawRoundRect(r,radius,radius,p)
