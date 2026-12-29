@@ -263,7 +263,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     }
 
     // [BARU] Live activities, not guessed app state. No private notification text is displayed.
-    private data class BarItem(val id:String,val title:String,val detail:String="",val color:Int=0xffb8d6fa.toInt(),val glyph:String="")
+    private data class BarItem(val id:String,val title:String,val detail:String="",val color:Int=0xffb8d6fa.toInt(),val glyph:String="",val progress:Float=-1f)
     private var barIndex=0
     private var barArea=RectF()
     private var barCount=0
@@ -282,7 +282,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val now=System.currentTimeMillis()
         fun duration(end:Long):String{val sec=((end-now)/1000L).coerceAtLeast(0);return "%02d:%02d".format(java.util.Locale.ROOT,sec/60,sec%60)}
         val items=mutableListOf<BarItem>()
-        fun add(id:String,title:String,detail:String="",color:Int=0xffb8d6fa.toInt(),glyph:String=""){if(enabled(id)&&items.none{it.id==id})items.add(BarItem(id,title,detail,color,glyph))}
+        fun add(id:String,title:String,detail:String="",color:Int=0xffb8d6fa.toInt(),glyph:String="",progress:Float=-1f){if(enabled(id)&&items.none{it.id==id})items.add(BarItem(id,title,detail,color,glyph,progress))}
         for(entry in entries.filter{it.ongoing&&!it.redacted}){
             if(NavigationNowPolicy.isNavigation(entry.packageName,entry.activityCategory,entry.title,entry.body)){
                 val route=NavigationNowPolicy.guidance(entry.title,entry.body)
@@ -293,6 +293,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 "call"->add("call",t("Panggilan","Call"),t("Sedang aktif","Active"),0xff8fe3ac.toInt())
                 "stopwatch","timer"->add("external_timer",t("Pemasa","Timer"),t("Sedang aktif","Active"),0xffffc078.toInt())
                 "recording"->add("recording",t("Rakaman","Recording"),t("Sedang aktif","Active"),0xffff9f9f.toInt())
+                // [BARU] Only the app and its own progress; the notification's text stays out of the bar.
+                else->if(entry.progress in 0f..1f)add("progress",entry.app,"${(entry.progress*100).roundToInt()}%",0xffa5d4ff.toInt(),progress=entry.progress)
             }
         }
         val focus=prefs.getLong("smart_focus_end",0L)
@@ -315,7 +317,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val dnd=barDnd
         if(dnd!=null&&dnd in 2..4)add("dnd",t("Jangan ganggu","Do not disturb"),t("Aktif","Active"),0xffc7b4fb.toInt())
         if(items.isEmpty()&&prefs.getBoolean("now_bar_always",false))items.add(BarItem("idle","Now Bar",t("Tiada aktiviti","No active activities"),0xffaab5c4.toInt()))
-        return items
+        return NowBarActivities.sort(items,prefs.getString(NowBarActivities.ORDER,null)){it.id} // [BARU]
     }
     private fun drawStatus(canvas:Canvas,item:BarItem,live:Boolean){
         val tint=barTint(item.color)
@@ -326,6 +328,11 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val x=capsule.left+bp(if(item.id=="navigation")36f else 30f);val width=(capsule.right-x-bp(if(item.id in listOf("focus","countdown"))48f else 20f)).coerceAtLeast(bp(20f))
         barLabel(canvas,item.title,x,capsule.centerY()-bp(2f),12f,barInk(),width)
         barLabel(canvas,item.detail,x,capsule.centerY()+bp(13f),11f,barDetail(tint),width)
+        if(item.progress in 0f..1f){ // [BARU]
+            val left=capsule.left+bp(24f);val room=capsule.width()-bp(48f);val y=capsule.bottom-bp(7f)
+            p.color=barTrack(0x33ffffff);canvas.drawRoundRect(left,y,left+room,y+bp(2.5f),bp(2f),bp(2f),p)
+            p.color=tint;canvas.drawRoundRect(left,y,left+room*item.progress,y+bp(2.5f),bp(2f),bp(2f),p)
+        }
         if(barCount>1&&item.id !in listOf("focus","countdown"))barLabel(canvas,"›",capsule.right-bp(13f),capsule.centerY()+bp(5f),17f,barInk(),bp(20f),true)
         if(live&&item.id in listOf("focus","countdown")){
             val action=RectF(capsule.right-bp(44f),capsule.top,capsule.right,capsule.bottom)

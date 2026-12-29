@@ -502,6 +502,7 @@ internal class GlassLockChrome(private val context: Context) {
             registered = false
         }
         fingerprintEffects.reset()
+        pocket.stop() // [BARU]
         smartWidgets.stop()
         stopNotificationMotion();returnToStack=false;finishCollapse();resetDotState() // [BARU]
         arrivals.clear();seenNotifications.clear();locallyHidden.clear();arrivalsInitialized=false;notificationLightAt=-1L
@@ -520,7 +521,19 @@ internal class GlassLockChrome(private val context: Context) {
         return true
     }
     private fun shortcutOn(id:String)=if(id=="focus")FocusModes.active(context)!=null else torchOn&&LockShortcutPolicy.localTorch(id)
-    fun runLocal(id:String){if(id=="focus")FocusModes.next(context) else toggleTorch()}
+    // [BARU] Everything here works without unlocking and shows no private content.
+    fun runLocal(id:String){when(id){
+        "focus"->FocusModes.next(context)
+        "sleep"->LockscreenAccessibilityService.sleepScreen()
+        "play_pause","next_track"->{
+            val m=SmartWidgets.media(context){true}
+            val done=m!=null&&SmartWidgets.mediaAction(context,if(id=="next_track")"next" else "play",m.sessionToken,m.playbackState?.state)
+            if(!done)Toast.makeText(context,if(StudioLocale.ms(context))"Tiada muzik sedang dimainkan." else "No music is playing.",Toast.LENGTH_SHORT).show()
+        }
+        else->toggleTorch()
+    }}
+    private val pocket=PocketGuard(context){host?.invalidate()}
+    fun pocketed()=pocket.blocked
     private fun toggleTorch() {
         if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(context, "Benarkan Kamera dalam tetapan LockStudio dahulu.", Toast.LENGTH_SHORT).show()
@@ -1480,6 +1493,18 @@ internal class GlassLockChrome(private val context: Context) {
         val bar=RectF(cx-barHalf,h-dp(13f),cx+barHalf,h-dp(9f))
         canvas.drawRoundRect(bar,dp(3f),dp(3f),paint)
         if(interactive)charge(canvas,view,w,h,ay)
+        if(interactive){ // [BARU]
+            pocket.update()
+            if(pocket.blocked){
+                canvas.drawColor(0xb3000000.toInt())
+                paint.reset();paint.isAntiAlias=true;paint.color=Color.WHITE;paint.textAlign=Paint.Align.CENTER;paint.textSize=dp(16f)
+                val ms=StudioLocale.ms(context)
+                canvas.drawText(if(ms)"Mod poket" else "Pocket mode",w/2f,h*.5f,paint)
+                paint.textSize=dp(13f)
+                canvas.drawText(if(ms)"Buka bahagian atas skrin untuk guna" else "Uncover the top of the screen to use it",w/2f,h*.5f+dp(24f),paint)
+                paint.textAlign=Paint.Align.LEFT
+            }
+        }
     }
 }
 

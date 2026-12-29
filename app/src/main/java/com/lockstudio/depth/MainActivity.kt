@@ -966,6 +966,7 @@ class MainActivity : Activity() {
             settingSync.add(sync);sync()
             intelligentTargets[LockShortcutPolicy.key(left)]=roots.indexOf(root) to item
         }
+        intelligentTargets["gestures"]=roots.indexOf(root) to button(local("Gesture dan mod poket","Gestures and pocket mode")){startActivity(Intent(this,LockGesturesActivity::class.java))} // [BARU]
         toggle(local("Tekan lama untuk shortcut","Long press shortcuts"),"shortcut_long_press",false)
         toggle(local("Getaran shortcut","Shortcut haptics"),"shortcut_haptic",true)
         label(local("Shortcut aplikasi memerlukan pengesahan Android; lampu suluh kekal tersedia tanpa unlock.","App shortcuts require Android authentication; flashlight remains available without unlock."),12f)
@@ -1111,9 +1112,8 @@ class MainActivity : Activity() {
         toggle(local("Utamakan pengecasan","Prioritize charging"),"v16_charge_priority",false)
         intChoice(local("Simpan kawalan selepas jeda","Keep controls after pause"),"v16_pause_seconds",30,listOf(0,15,30,60),listOf("0 s","15 s","30 s","60 s"))
         group(local("Aktiviti Now Bar","Now Bar activities"),collapsed=true)
-        for((id,names) in listOf("media" to ("Muzik" to "Music"),"charging" to ("Pengecasan" to "Charging"),"focus" to ("Fokus" to "Focus"),"countdown" to ("Kira detik" to "Countdown"),"external_timer" to ("Pemasa aplikasi" to "App timer"),"navigation" to ("Navigasi" to "Navigation"),"call" to ("Panggilan" to "Call"),"recording" to ("Rakaman" to "Recording"),"alarm" to ("Penggera" to "Alarm"),"dnd" to ("Jangan ganggu" to "Do not disturb"))){
-            toggle(local(names.first,names.second),"now_activity_"+id,true)
-        }
+        for((id,malay,english) in NowBarActivities.list)toggle(local(malay,english),"now_activity_"+id,true) // [BARU]
+        intelligentTargets[NowBarActivities.ORDER]=roots.indexOf(root) to button(local("Susunan aktiviti","Activity order")){NowBarActivities.choose(this,prefs){preview.invalidate();tabPreview?.invalidate()}}
         sectionStart(3,"NOTIFICATION STUDIO",this@MainActivity.getString(R.string.studio_text_007),this@MainActivity.getString(R.string.studio_text_066))
         group(local("Mod & paparan","Mode & appearance"))
         toggle(this@MainActivity.getString(R.string.studio_text_068), "glass_notifications", true)
@@ -1132,6 +1132,7 @@ class MainActivity : Activity() {
         choice(local("Tema notifikasi","Notification theme"),"smart_notification_theme","dark",listOf("dark","light","system"),listOf(local("Gelap","Dark"),local("Cerah","Light"),local("Sistem","System")))
         toggle(local("Kumpulkan notifikasi","Group notifications"),"smart_notification_group",true)
         toggle(local("Ikon notifikasi pada skrin sempit","Notification icons on compact displays"),"v16_adaptive_density",true)
+        intelligentTargets["notification_rules"]=3 to button(local("Orang penting, susunan dan sejarah","Important people, order and history")){startActivity(Intent(this,NotificationRulesActivity::class.java))} // [BARU]
         group(local("Animasi notifikasi","Notification animation"))
         intelligentTargets["notification_animation_studio"]=3 to button("Notification Animation Studio  ›",R.drawable.flow_ic_sparkle){
             NotificationAnimationStudio.show(this){syncSettings();tabPreview?.invalidate();preview.invalidate()}
@@ -1153,19 +1154,6 @@ class MainActivity : Activity() {
         toggle(if(StudioLocale.ms(this))"Auto clear selepas buka notifikasi" else "Auto-clear after opening notification", "smart_notification_auto_clear", true)
         label(if(StudioLocale.ms(this))"Leret kad ke kiri atau kanan untuk clear. Notifikasi sistem yang tidak boleh dibuang akan kembali ke tempat asal." else "Swipe a card left or right to clear. Non-clearable system notifications spring back.",12f)
         label(if(StudioLocale.ms(this))"Tekan mesej untuk buka chat asal. Tekan Baca lanjut untuk membaca, melihat gambar atau membalas. Gambar hanya tersedia jika aplikasi berkongsi kandungannya." else "Tap the message to open the original chat. Tap Read more to read, view pictures or reply. Images are available only if shared by the source app.",12f)
-        // [BARU] Per-app privacy can only hide, never expose blocked content.
-        button(local("Privasi setiap aplikasi","Per-app notification privacy")){
-            val apps=LockNotificationService.notificationApps(this)
-            if(apps.isEmpty())android.widget.Toast.makeText(this,local("Tiada aplikasi notifikasi aktif.","No active notification apps."),android.widget.Toast.LENGTH_LONG).show()
-            else{
-                val hidden=prefs.getStringSet("hidden_notification_apps",emptySet()).orEmpty().toMutableSet()
-                android.app.AlertDialog.Builder(this).setTitle(local("Sembunyikan notifikasi, bunyi LockStudio dan media","Hide notifications, LockStudio sounds and media")) // [BARU]
-                    .setMultiChoiceItems(apps.map{it.second}.toTypedArray(),BooleanArray(apps.size){apps[it].first in hidden}){_,i,on->
-                        if(on)hidden.add(apps[i].first) else hidden.remove(apps[i].first)
-                    }.setPositiveButton(android.R.string.ok){_,_->prefs.edit().putStringSet("hidden_notification_apps",hidden).apply()}
-                    .setNegativeButton(android.R.string.cancel,null).show()
-            }
-        }
         group(local("Akses Android","Android access"))
         label(this@MainActivity.getString(R.string.studio_text_070), 12f)
         button(this@MainActivity.getString(R.string.studio_text_071)) {

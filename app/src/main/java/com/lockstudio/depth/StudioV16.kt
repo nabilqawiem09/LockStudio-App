@@ -102,9 +102,7 @@ internal object StudioV16 {
         heading("Jam Meridian","Meridian clock","Jam Meridian baharu tersedia dalam galeri. Ikut format dan zon masa Android tanpa mengubah zon tersimpan.","Meridian is in the gallery. Follow Android time format and timezone without overwriting saved choices.")
         toggle("Ikut masa sistem","Follow system clock","v16_system_clock",false)
         heading("Now Bar 2.0","Now Bar 2.0","Aktiviti sebenar daripada sistem dan notifikasi yang dibenarkan.","Real system activities and permitted notifications.")
-        for((id,names) in listOf("media" to ("Muzik" to "Music"),"charging" to ("Pengecasan" to "Charging"),"focus" to ("Fokus" to "Focus"),"countdown" to ("Kira detik" to "Countdown"),"external_timer" to ("Pemasa aplikasi" to "App timer"),"navigation" to ("Navigasi" to "Navigation"),"call" to ("Panggilan" to "Call"),"recording" to ("Rakaman" to "Recording"),"alarm" to ("Penggera" to "Alarm"),"dnd" to ("Jangan ganggu" to "Do not disturb"))){
-            toggle(names.first,names.second,"now_activity_"+id,true)
-        }
+        for((id,malay,english) in NowBarActivities.list)toggle(malay,english,"now_activity_"+id,true) // [BARU]
         toggle("Now Bar sentiasa kelihatan","Always show Now Bar","now_bar_always",false) // [BARU]
         toggle("Utamakan pengecasan","Prioritize charging","v16_charge_priority",false)
         toggle("Sembunyikan tajuk media","Hide media title","v16_private_media",false)
