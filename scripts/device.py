@@ -136,6 +136,14 @@ def pin_screen_opened(since):
 
 def unlock():
     for _ in range(3):
+        # Android's own power menu once came up while its System UI was starting again. It covers the PIN screen and
+        # takes the typing. LockStudio never opens that menu.
+        if "GlobalActions" in focus():
+            print("      Android's power menu is in the way, closing it", flush=True)
+            ends = [line for line in sh("logcat -d -b events -v time").splitlines() if re.search(r"am_(proc_died|kill|anr|crash|proc_start).*systemui", line)]
+            print("        " + "\n        ".join(line[:300] for line in ends[-6:]), flush=True)
+            sh("input keyevent KEYCODE_BACK")
+            wait(lambda: "GlobalActions" not in focus(), 5)
         # Android hides its PIN screen again when it was asked for while the lock screen is still opening.
         wait(lambda: LOCK not in front() or LOCK in focus(), 6)
         since = sh("date '+%m-%d %H:%M:%S.000'")
