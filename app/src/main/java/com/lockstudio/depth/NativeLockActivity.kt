@@ -328,8 +328,8 @@ class NativeLockActivity : Activity() {
                 // [BARU] A fault in the look must not take the lock screen down.
                 if (SafeMode.plain) { SafeFace.drawPlain(canvas, this); return }
                 ColdStart.draw(canvas, this, layerProvider(),
-                    { SafeFace.drawSafely(canvas, this, "clock", true) { super.onDraw(canvas) } },
-                    { parts -> SafeFace.drawSafely(canvas, this, "controls", false) { chrome.draw(canvas, this, !requesting, parts) } })
+                    { to -> SafeFace.drawSafely(to, this, "clock", true) { super.onDraw(to) } },
+                    { to, parts -> SafeFace.drawSafely(to, this, "controls", false) { chrome.draw(to, this, !requesting, parts) } })
             }
 
             override fun onAttachedToWindow() {
