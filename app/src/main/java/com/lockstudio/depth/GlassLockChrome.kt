@@ -46,6 +46,7 @@ internal class GlassLockChrome(private val context: Context) {
         onMediaChange={host?.invalidate()}
         rhythmMotion={MusicRhythm.still(context)==null&&context.getSystemService(android.os.PowerManager::class.java).isInteractive}
         onRhythmFrame={host?.let{requestStudioFrameIn(it,MusicRhythm.frameDelay(context))}}
+        onCompassFrame={host?.let(::requestStudioAnimationFrame)} // [BARU]
     }
     private var widgetBottom=0f
     private var wallpaper:android.graphics.Bitmap?=null
@@ -501,6 +502,7 @@ internal class GlassLockChrome(private val context: Context) {
             registered = false
         }
         fingerprintEffects.reset()
+        pocket.stop() // [BARU]
         smartWidgets.stop()
         stopNotificationMotion();returnToStack=false;finishCollapse();resetDotState() // [BARU]
         arrivals.clear();seenNotifications.clear();locallyHidden.clear();arrivalsInitialized=false;notificationLightAt=-1L
@@ -519,7 +521,19 @@ internal class GlassLockChrome(private val context: Context) {
         return true
     }
     private fun shortcutOn(id:String)=if(id=="focus")FocusModes.active(context)!=null else torchOn&&LockShortcutPolicy.localTorch(id)
-    fun runLocal(id:String){if(id=="focus")FocusModes.next(context) else toggleTorch()}
+    // [BARU] Everything here works without unlocking and shows no private content.
+    fun runLocal(id:String){when(id){
+        "focus"->FocusModes.next(context)
+        "sleep"->LockscreenAccessibilityService.sleepScreen()
+        "play_pause","next_track"->{
+            val m=SmartWidgets.media(context){true}
+            val done=m!=null&&SmartWidgets.mediaAction(context,if(id=="next_track")"next" else "play",m.sessionToken,m.playbackState?.state)
+            if(!done)Toast.makeText(context,if(StudioLocale.ms(context))"Tiada muzik sedang dimainkan." else "No music is playing.",Toast.LENGTH_SHORT).show()
+        }
+        else->toggleTorch()
+    }}
+    private val pocket=PocketGuard(context){host?.invalidate()}
+    fun pocketed()=pocket.blocked
     private fun toggleTorch() {
         if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(context, "Benarkan Kamera dalam tetapan LockStudio dahulu.", Toast.LENGTH_SHORT).show()
@@ -1326,13 +1340,13 @@ internal class GlassLockChrome(private val context: Context) {
             val enabled=prefs.getBoolean("glass_notifications",true)
             val transparent=NotificationStyle.transparent(context)
             val dots=dotMode()
-            val start=accessoryStart(w,h,bottom,false,NotificationStackPolicy.previewCount) // [BARU]
-            val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,NotificationStackPolicy.previewCount,NotificationStyle.current(context))
+            val start=accessoryStart(w,h,bottom,false,PreviewScene.now.cards) // [BARU]
+            val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,PreviewScene.now.cards,NotificationStyle.current(context))
             val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
             val limit=max(reserved,min(start+dp(layout.accessoryGapDp+CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(enabled)dp(56f) else 0f))) // [BARU] Same compact row budget as live. Match live three-card reservation.
             widgetBottom=smartWidgets.draw(canvas,w,h,limit,wallpaper,false,sampleTop=start+dp(layout.accessoryGapDp),arrangement=plan)
             val artwork=(view as? MultiStyleDepthClockView)?.let{it.displayArtwork?:it.layerProvider()}
-            if(enabled){ // [BARU] Sample stack matches the same live row/overflow policy.
+            if(enabled&&PreviewScene.now.cards>0){ // [BARU] Sample stack matches the same live row/overflow policy.
                 if(dots)layout.sampleNotificationTop(start,widgetBottom,bottom,density,true,transparent)?.let{top->OrbitChromePreview.dots(canvas,w,top,density,paint)}
                 else IosNotificationCard.drawSampleStack(context,canvas,dp(layout.sideMarginDp),w-dp(layout.sideMarginDp),max(start,widgetBottom)+dp(layout.accessoryGapDp),bottom,transparent,notificationOptics,wallpaper,w,h,NotificationFold.headBottom(context,artwork,w,h)) // [BARU]
             }
@@ -1479,6 +1493,18 @@ internal class GlassLockChrome(private val context: Context) {
         val bar=RectF(cx-barHalf,h-dp(13f),cx+barHalf,h-dp(9f))
         canvas.drawRoundRect(bar,dp(3f),dp(3f),paint)
         if(interactive)charge(canvas,view,w,h,ay)
+        if(interactive){ // [BARU]
+            pocket.update()
+            if(pocket.blocked){
+                canvas.drawColor(0xb3000000.toInt())
+                paint.reset();paint.isAntiAlias=true;paint.color=Color.WHITE;paint.textAlign=Paint.Align.CENTER;paint.textSize=dp(16f)
+                val ms=StudioLocale.ms(context)
+                canvas.drawText(if(ms)"Mod poket" else "Pocket mode",w/2f,h*.5f,paint)
+                paint.textSize=dp(13f)
+                canvas.drawText(if(ms)"Buka bahagian atas skrin untuk guna" else "Uncover the top of the screen to use it",w/2f,h*.5f+dp(24f),paint)
+                paint.textAlign=Paint.Align.LEFT
+            }
+        }
     }
 }
 

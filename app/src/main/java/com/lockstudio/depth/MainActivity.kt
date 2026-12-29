@@ -381,7 +381,12 @@ class MainActivity : Activity() {
         // [BARU] Consistent grouped, optionally collapsible settings. All callbacks
         // and preference keys stay on their original controls.
         fun local(ms:String,en:String)=if(StudioLocale.ms(this))ms else en
-        fun group(title:String,detail:String="",collapsed:Boolean=false){
+        // [BARU] Which of the eight categories the next group belongs to.
+        val places=mutableMapOf<View,SettingsPlace>()
+        var category=SettingsCategory.WALLPAPER
+        var advanced=false
+        fun place(next:SettingsCategory,rare:Boolean=false){category=next;advanced=rare}
+        fun group(title:String,detail:String="",collapsed:Boolean=false,tiles:Boolean=false){
             val body=FlowGroup(this,padded=false).apply{visibility=if(collapsed)View.GONE else View.VISIBLE}
             val heading=TextView(this).apply{
                 text=title;textSize=17f;typeface=FlowUi.medium
@@ -404,6 +409,7 @@ class MainActivity : Activity() {
             if(detail.isNotBlank())body.addView(FlowUi.bare(TextView(this).apply{text=detail;textSize=13f;setTextColor(muted);setPadding(dp(6),0,dp(6),dp(10))}))
             sectionBase.addView(body)
             searchGroups[body]=heading // [BARU] Search opens the real collapsed group.
+            places[body]=SettingsPlace(category,title,advanced,tiles)
             section=body
         }
         // [BARU] Section routing keeps all the original settings in their own tab.
@@ -426,6 +432,7 @@ class MainActivity : Activity() {
             sectionBase=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL} // [BARU] Groups are siblings, never nested by accident.
             root.addView(sectionBase, LinearLayout.LayoutParams(-1, -2))
             section=FlowGroup(this,padded=false)
+            if(tab!=1)places[section]=SettingsPlace(category,heading,advanced) // [BARU]
             sectionBase.addView(section, LinearLayout.LayoutParams(-1, -2))
         }
 
@@ -439,6 +446,7 @@ class MainActivity : Activity() {
         label(this@MainActivity.getString(R.string.studio_text_013), 30f).apply {
             typeface = FlowUi.medium; setPadding(dp(6),0,dp(6),0)
         }
+        place(SettingsCategory.WALLPAPER)
         sectionStart(0,"01  /  WALLPAPER", this@MainActivity.getString(R.string.studio_text_110), this@MainActivity.getString(R.string.studio_text_014))
         preview = StudioScreenPreview(this){layers}.apply{mode=0;contentDescription=StudioLocale.t(this@MainActivity,"Live preview")}
         val previewWidth = minOf(dp(230), (resources.displayMetrics.widthPixels - dp(72)).coerceAtLeast(dp(120)))
@@ -609,6 +617,7 @@ class MainActivity : Activity() {
         }
 
         // [BARU] 38 real renderer presets, paged two-column gallery, theme and favorites.
+        place(SettingsCategory.APPEARANCE)
         sectionStart(1,"02  /  MASTER COLLECTION", this@MainActivity.getString(R.string.studio_text_111), this@MainActivity.getString(R.string.studio_text_024))
         val filters=RadioGroup(this).apply { orientation=RadioGroup.HORIZONTAL }
         var selectedFilter="all"
@@ -697,6 +706,7 @@ class MainActivity : Activity() {
         // [BARU] Clocks tab ends here. The five extra buttons were removed at user request.
         // Other settings entry points (including weather widget setup) remain intact.
         sectionStart(2,"03  /  CUSTOMISE", this@MainActivity.getString(R.string.studio_text_112), this@MainActivity.getString(R.string.studio_text_034))
+        place(SettingsCategory.DEPTH)
         group(local("Depth & AI","Depth & AI"))
         toggle(local("Kesan depth","Depth effect"),"depth",true)
         // [BARU] One primary mode picker; detailed tuning stays available below.
@@ -765,6 +775,16 @@ class MainActivity : Activity() {
             slider(local("Ketelusan jam bawah air","Underwater transparency"),AquaticPolicy.TRANSPARENCY,0,80,35)
             toggle(local("Pembiasan kaca","Glass refraction"),AquaticPolicy.REFRACTION,true)
             toggle(local("Animasi riak air","Animated water ripples"),AquaticPolicy.RIPPLE,true)
+            slider(local("Kelajuan ombak","Wave speed"),AquaticPolicy.SPEED,25,300,100) // [BARU]
+            slider(local("Tinggi ombak","Wave height"),AquaticPolicy.WAVES,0,300,100)
+            slider(local("Pantulan jam pada air","Clock reflection on the water"),AquaticPolicy.SHEEN,0,100,0)
+            toggle(local("Notifikasi jadi titik semasa Aquatic","Notification dots while Aquatic is on"),AquaticPolicy.AUTO_DOTS,false)
+            button(local("Reset tetapan Aquatic","Reset Aquatic settings")){
+                android.app.AlertDialog.Builder(this).setTitle(local("Reset tetapan Aquatic?","Reset Aquatic settings?"))
+                    .setMessage(local("Hanya tetapan air kembali kepada asal. Jam dan wallpaper kekal.","Only the water settings return to their defaults. The clock and wallpaper stay."))
+                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton("Reset"){_,_->
+                        val edit=prefs.edit();(AquaticPolicy.booleanKeys+AquaticPolicy.intKeys).forEach{edit.remove(it)};edit.apply();recreate()}.show()
+            }
             toggle(local("Orang atau haiwan di hadapan jam","People or animals in front of the clock"),AquaticPolicy.SUBJECT,false)
             label(local("Hidupkan hanya jika ada orang atau haiwan dalam gambar. Jika angka terpotong, matikan.","Turn on only when a person or animal is in the picture. If the digits look cut, turn it off."),12f)
         }
@@ -792,6 +812,7 @@ class MainActivity : Activity() {
             toggle(local("Susunan pintar","Smart layout"),"smart_layout",true) // [BARU]
             intChoice(local("Gerakan lapisan","Layer motion"),"v16_depth_motion",100,listOf(0,25,50,75,100),listOf("0%","25%","50%","75%","100%"))
         }
+        place(SettingsCategory.APPEARANCE)
         group(local("Bentuk & kedudukan jam","Clock shape & position"))
         // [BARU] Explain that position spans the safe clock area, not the full physical screen.
         label(if(StudioLocale.ms(this))"Saiz, tinggi dan kedudukan berubah secara langsung. Kedudukan dihadkan dalam ruang jam supaya tidak menutup widget atau notifikasi. Lengkung untuk jam digital; dial analog kekal bulat." else "Size, height and position update live within the safe clock area, avoiding widgets and notifications. Curve applies to digital clocks; analog dials stay round.",12f)
@@ -877,9 +898,11 @@ class MainActivity : Activity() {
         // [BARU] One material menu for the shared clock renderer.
         group(local("Gaya angka","Numeral style"))
         choice(local("Material jam","Clock material"),"master_material","preset",
-            listOf("preset","solid","outline","gradient","metallic","ribbon"),
-            listOf(local("Asal","Preset"),local("Pejal","Solid"),local("Garisan","Outline"),local("Gradien","Gradient"),local("Logam","Metallic"),local("Reben","Ribbon")))
+            ClockMaterials.all,ClockMaterials.all.map{ClockMaterials.label(it,StudioLocale.ms(this))})
+        slider(local("Kelegapan jam","Clock opacity"),"clock_opacity",20,100,100) // [BARU]
+        intelligentTargets[DigitLooks.KEY]=2 to button(local("Ubah setiap angka","Edit single digits")){startActivity(Intent(this,DigitEditorActivity::class.java))} // [BARU]
         intelligentTargets["fusion_templates"]=2 to button(local("Koleksi material jam","Studio clock materials")+"  ›"){HyperFusion.show(this,layers){syncSettings();syncClockSliders();preview.invalidate();tabPreview?.invalidate();refreshGallery()}} // [BARU] Real preset bundles, existing renderer. 
+        place(SettingsCategory.APPEARANCE,true)
         group(local("Animasi jam","Clock animation"),collapsed=true)
         toggle(local("Animasi jam","Clock animations"),"master_animate",true)
         toggle(local("Gerakan jam 3D","Clock parallax"),"master_parallax",false) // [BARU]
@@ -892,6 +915,7 @@ class MainActivity : Activity() {
         toggle(local("Mod jimat kuasa jam","Clock low-power mode"),"master_low_power",false)
 
         // [BARU] Overlay is the primary mode. Enabling the service is a user action.
+        place(SettingsCategory.LOCKSCREEN)
         sectionStart(4,"04  /  LOCK ENGINE", "Lockscreen", this@MainActivity.getString(R.string.studio_text_049))
         group(local("Enjin lockscreen","Lockscreen engine"))
         label(this@MainActivity.getString(R.string.studio_text_050), 13f)
@@ -910,6 +934,7 @@ class MainActivity : Activity() {
         // [BARU] Native engine by default, with original overlay mode available.
         toggle(local("Skrin kunci","Lock screen"), "native_engine", true)
         // [BARU] Opt-in media data and permission shortcuts; no automatic grants.
+        place(SettingsCategory.LOCKSCREEN)
         sectionStart(2,"04  /  APPEARANCE", this@MainActivity.getString(R.string.studio_text_113), this@MainActivity.getString(R.string.studio_text_052))
         group(local("Kesan lockscreen","Lock screen effects"))
         toggle(local("Notifikasi tak tutup muka","Keep faces clear of notifications"),LockEffects.FOLD,false)
@@ -928,6 +953,7 @@ class MainActivity : Activity() {
         label(local("Hujan, ribut, kabus atau salji di belakang orang bila cuaca sebenar begitu. Guna lebih bateri. Perlu data cuaca widget.","Rain, storm, fog or snow behind people when the real weather is like that. Uses more battery. Needs the weather widget data."),12f)
         button(local("Cuba cuaca","Try the weather")+"  ›"){WeatherDemo.choose(this){preview.invalidate();tabPreview?.invalidate()}}
         button(local("Benarkan data cuaca","Allow weather data")+"  ›"){WidgetAccess.start(this)}
+        place(SettingsCategory.APPEARANCE)
         group(local("Tema lockscreen","Lockscreen theme"))
         // [BARU] Use the same layout for the editor and lock screen.
         // [BARU] Three theme choices and optional animations/widgets.
@@ -950,6 +976,7 @@ class MainActivity : Activity() {
             listOf(local("Auto ikut wallpaper","Auto from wallpaper"),local("Lavender","Lavender"),local("Merah jambu","Pink"),local("Pic","Peach"),
                 local("Emas","Gold"),local("Hijau","Mint"),local("Biru","Blue"))){recolor()}
         label(local("Hanya untuk skrin tetapan ini; jam dan lockscreen tidak berubah. Auto bertukar sekali dengan wallpaper.","For these settings screens only; the clock and lock screen stay the same. Auto changes along with the wallpaper."),12f)
+        place(SettingsCategory.LOCKSCREEN)
         group(local("Bunyi","Sounds"))
         // [BARU] Sound Studio owns all sound toggles and test actions.
         button(this@MainActivity.getString(R.string.studio_text_058)+"  ›",R.drawable.flow_ic_sound){StudioSound.configure(this)}
@@ -966,12 +993,14 @@ class MainActivity : Activity() {
             settingSync.add(sync);sync()
             intelligentTargets[LockShortcutPolicy.key(left)]=roots.indexOf(root) to item
         }
+        intelligentTargets["gestures"]=roots.indexOf(root) to button(local("Gesture dan mod poket","Gestures and pocket mode")){startActivity(Intent(this,LockGesturesActivity::class.java))} // [BARU]
         toggle(local("Tekan lama untuk shortcut","Long press shortcuts"),"shortcut_long_press",false)
         toggle(local("Getaran shortcut","Shortcut haptics"),"shortcut_haptic",true)
         label(local("Shortcut aplikasi memerlukan pengesahan Android; lampu suluh kekal tersedia tanpa unlock.","App shortcuts require Android authentication; flashlight remains available without unlock."),12f)
+        place(SettingsCategory.WIDGETS)
         sectionStart(5,"ONE UI WIDGETS",local("Widget skrin kunci","Lock screen widgets"),StudioLocale.t(this,"Widget gallery and appearance"))
         // [BARU] Global surface-free layout, with the classic widget style retained.
-        group(local("Pilih widget","Choose widgets"),local("Maksimum 4 widget serentak. Matikan satu jika slot penuh. Now Bar berasingan.","Maximum 4 simultaneous widgets. Disable one when slots are full. Now Bar is separate.")) // [BARU] One media toggle on its own tile.
+        group(local("Pilih widget","Choose widgets"),local("Maksimum 4 widget serentak. Matikan satu jika slot penuh. Now Bar berasingan.","Maximum 4 simultaneous widgets. Disable one when slots are full. Now Bar is separate."),tiles=true) // [BARU] One media toggle on its own tile.
         val capacity=label(SmartWidgets.capacityLabel(this),14f)
         val widgetRefresh=mutableListOf<()->Unit>()
         widgetRefresh.add{capacity.text=SmartWidgets.capacityLabel(this)}
@@ -994,6 +1023,12 @@ class MainActivity : Activity() {
                 // [BARU] Per-widget photo and crop controls.
                 tile.addView(Button(this).apply{text=local("Gambar / crop","Image / crop");textSize=12f
                     setOnClickListener{WidgetPhotoStudio.choose(this@MainActivity,kind.id){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()}}
+                })
+                if(kind.id in listOf("prayer","hijri","qibla"))tile.addView(Button(this).apply{text=local("Zon / tetapan","Zone / settings");textSize=12f // [BARU]
+                    setOnClickListener{startActivity(Intent(this@MainActivity,PrayerActivity::class.java))}
+                })
+                if(kind.id=="screen_time"&&!BankShield.hasUsageAccess(this))tile.addView(Button(this).apply{text=local("Benarkan akses","Allow access");textSize=12f // [BARU]
+                    setOnClickListener{runCatching{startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))}}
                 })
                 if(kind.id==NamedBatteryPolicy.ID)tile.addView(Button(this).apply{text=local("Nama / gaya","Name / style");textSize=12f
                     setOnClickListener{NamedBattery.configure(this@MainActivity){if(!isDestroyed){preview.invalidate();tabPreview?.invalidate();updateWidgetTiles?.invoke()}}}
@@ -1066,6 +1101,7 @@ class MainActivity : Activity() {
         group(local("Pengurusan widget","Manage widgets"),collapsed=true)
         button(local("Tetapan widget terperinci","Detailed widget settings")+"  ›"){SmartWidgets.configure(this,advancedOnly=true){refreshWidgetMaterials();refreshGallery()}} // [BARU] Do not repeat main widget controls in this dialog.
         toggle(local("Keutamaan widget pintar","Smart widget priority"),"smart_context_priority",false)
+        place(SettingsCategory.WIDGETS,true)
         group(local("Kalendar & privasi widget","Calendar & widget privacy"),collapsed=true)
         toggle(local("Sembunyikan kandungan widget peribadi","Hide personal widget content"),"v16_private_widgets",false)
         toggle(local("Papar tajuk acara pada lockscreen","Show event titles on lockscreen"),"calendar_lock_titles",false)
@@ -1098,6 +1134,7 @@ class MainActivity : Activity() {
         rhythmStatus=label("",12f);refreshRhythmStatus()
         toggle(local("Album sebagai wallpaper penuh","Full-screen album artwork"),"media_full_art",false)
         label(local("Hanya semasa media aktif. Wallpaper asal dan mask dipulihkan apabila muzik berhenti.","Only during active media. Original wallpaper and mask return when music stops."),12f) // [BARU]
+        place(SettingsCategory.WIDGETS)
         group(local("Now Bar","Now Bar"),local("Aktiviti langsung berasingan daripada slot widget.","Live activities are separate from widget slots."),collapsed=true)
         toggle(local("Now Bar · aktiviti langsung","Now Bar · live activities"),"now_bar",true)
         toggle(local("Now Bar sentiasa kelihatan","Always show Now Bar"),"now_bar_always",false) // [BARU]
@@ -1105,9 +1142,9 @@ class MainActivity : Activity() {
         toggle(local("Utamakan pengecasan","Prioritize charging"),"v16_charge_priority",false)
         intChoice(local("Simpan kawalan selepas jeda","Keep controls after pause"),"v16_pause_seconds",30,listOf(0,15,30,60),listOf("0 s","15 s","30 s","60 s"))
         group(local("Aktiviti Now Bar","Now Bar activities"),collapsed=true)
-        for((id,names) in listOf("media" to ("Muzik" to "Music"),"charging" to ("Pengecasan" to "Charging"),"focus" to ("Fokus" to "Focus"),"countdown" to ("Kira detik" to "Countdown"),"external_timer" to ("Pemasa aplikasi" to "App timer"),"navigation" to ("Navigasi" to "Navigation"),"call" to ("Panggilan" to "Call"),"recording" to ("Rakaman" to "Recording"),"alarm" to ("Penggera" to "Alarm"),"dnd" to ("Jangan ganggu" to "Do not disturb"))){
-            toggle(local(names.first,names.second),"now_activity_"+id,true)
-        }
+        for((id,malay,english) in NowBarActivities.list)toggle(local(malay,english),"now_activity_"+id,true) // [BARU]
+        intelligentTargets[NowBarActivities.ORDER]=roots.indexOf(root) to button(local("Susunan aktiviti","Activity order")){NowBarActivities.choose(this,prefs){preview.invalidate();tabPreview?.invalidate()}}
+        place(SettingsCategory.NOTIFICATIONS)
         sectionStart(3,"NOTIFICATION STUDIO",this@MainActivity.getString(R.string.studio_text_007),this@MainActivity.getString(R.string.studio_text_066))
         group(local("Mod & paparan","Mode & appearance"))
         toggle(this@MainActivity.getString(R.string.studio_text_068), "glass_notifications", true)
@@ -1126,6 +1163,7 @@ class MainActivity : Activity() {
         choice(local("Tema notifikasi","Notification theme"),"smart_notification_theme","dark",listOf("dark","light","system"),listOf(local("Gelap","Dark"),local("Cerah","Light"),local("Sistem","System")))
         toggle(local("Kumpulkan notifikasi","Group notifications"),"smart_notification_group",true)
         toggle(local("Ikon notifikasi pada skrin sempit","Notification icons on compact displays"),"v16_adaptive_density",true)
+        intelligentTargets["notification_rules"]=3 to button(local("Orang penting, susunan dan sejarah","Important people, order and history")){startActivity(Intent(this,NotificationRulesActivity::class.java))} // [BARU]
         group(local("Animasi notifikasi","Notification animation"))
         intelligentTargets["notification_animation_studio"]=3 to button("Notification Animation Studio  ›",R.drawable.flow_ic_sparkle){
             NotificationAnimationStudio.show(this){syncSettings();tabPreview?.invalidate();preview.invalidate()}
@@ -1147,19 +1185,7 @@ class MainActivity : Activity() {
         toggle(if(StudioLocale.ms(this))"Auto clear selepas buka notifikasi" else "Auto-clear after opening notification", "smart_notification_auto_clear", true)
         label(if(StudioLocale.ms(this))"Leret kad ke kiri atau kanan untuk clear. Notifikasi sistem yang tidak boleh dibuang akan kembali ke tempat asal." else "Swipe a card left or right to clear. Non-clearable system notifications spring back.",12f)
         label(if(StudioLocale.ms(this))"Tekan mesej untuk buka chat asal. Tekan Baca lanjut untuk membaca, melihat gambar atau membalas. Gambar hanya tersedia jika aplikasi berkongsi kandungannya." else "Tap the message to open the original chat. Tap Read more to read, view pictures or reply. Images are available only if shared by the source app.",12f)
-        // [BARU] Per-app privacy can only hide, never expose blocked content.
-        button(local("Privasi setiap aplikasi","Per-app notification privacy")){
-            val apps=LockNotificationService.notificationApps(this)
-            if(apps.isEmpty())android.widget.Toast.makeText(this,local("Tiada aplikasi notifikasi aktif.","No active notification apps."),android.widget.Toast.LENGTH_LONG).show()
-            else{
-                val hidden=prefs.getStringSet("hidden_notification_apps",emptySet()).orEmpty().toMutableSet()
-                android.app.AlertDialog.Builder(this).setTitle(local("Sembunyikan notifikasi, bunyi LockStudio dan media","Hide notifications, LockStudio sounds and media")) // [BARU]
-                    .setMultiChoiceItems(apps.map{it.second}.toTypedArray(),BooleanArray(apps.size){apps[it].first in hidden}){_,i,on->
-                        if(on)hidden.add(apps[i].first) else hidden.remove(apps[i].first)
-                    }.setPositiveButton(android.R.string.ok){_,_->prefs.edit().putStringSet("hidden_notification_apps",hidden).apply()}
-                    .setNegativeButton(android.R.string.cancel,null).show()
-            }
-        }
+        place(SettingsCategory.NOTIFICATIONS,true)
         group(local("Akses Android","Android access"))
         label(this@MainActivity.getString(R.string.studio_text_070), 12f)
         button(this@MainActivity.getString(R.string.studio_text_071)) {
@@ -1175,23 +1201,23 @@ class MainActivity : Activity() {
             catch (_: Exception) { android.widget.Toast.makeText(this,this@MainActivity.getString(R.string.studio_text_072),android.widget.Toast.LENGTH_SHORT).show() }
         }
         label(this@MainActivity.getString(R.string.studio_text_074), 12f)
+        place(SettingsCategory.LOCKSCREEN)
         sectionStart(4,"SYSTEM ACCESS",this@MainActivity.getString(R.string.studio_text_075),this@MainActivity.getString(R.string.studio_text_076))
         group(local("Susun atur sistem","System layout"))
         intChoice(local("Ruang tambahan sebelum pengesahan","Extra clearance above authentication"),"v16_accessory_clearance",0,listOf(0,12,24),listOf("0 dp","12 dp","24 dp"))
+        place(SettingsCategory.SYSTEM)
         group(local("Privasi & pemulihan","Privacy & recovery"))
         // [BARU] Allow screenshots only of LockStudio-owned decorative screens.
         toggle(if(StudioLocale.ms(this))"Benarkan tangkapan skrin" else "Allow screenshots","allow_screenshots",true)
         label(if(StudioLocale.ms(this))"Boleh ambil screenshot lockscreen LockStudio untuk laporan masalah. Kandungan notifikasi yang kelihatan mungkin turut dirakam. Skrin pengesahan Android dan dialog balasan kekal dilindungi." else "Capture LockStudio for bug reports. Visible notifications may also be captured. Android authentication and reply dialogs remain protected.",12f)
         // [BARU] User-visible health check; never request or grant access silently.
         toggle(if(StudioLocale.ms(this))"Pemulihan automatik selepas restart" else "Auto Boot Recovery","boot_recovery_enabled",true)
-        intelligentTargets["recovery"]=4 to button(if(StudioLocale.ms(this))"Pusat diagnostik & pemulihan" else "Diagnostics & recovery center"){IntelligentStudio.recovery(this){syncSettings();preview.invalidate();tabPreview?.invalidate()}} // [BARU]
+        intelligentTargets["recovery"]=4 to button(if(StudioLocale.ms(this))"Pusat diagnostik & pemulihan" else "Diagnostics & recovery center"){startActivity(Intent(this,DiagnosticsActivity::class.java))}
         button(if(StudioLocale.ms(this))"Semak kemas kini APK" else "Check for app update",R.drawable.flow_ic_update){StudioUpdater.show(this)}
         group(local("Prestasi & bateri","Performance & battery"))
         toggle(local("Hormati Battery Saver","Respect Battery Saver"),"v16_respect_saver",true)
-        toggle(local("Prestasi adaptif","Adaptive performance"),"adaptive_performance",true)
-        button(local("Diagnostik prestasi","Performance diagnostics")){
-            android.app.AlertDialog.Builder(this).setTitle(local("Prestasi","Performance")).setMessage(LockPerformance.report(this)).setPositiveButton(android.R.string.ok,null).show()
-        }
+        intelligentTargets[PerformanceProfile.KEY]=4 to button(local("Profil prestasi","Performance profile")){DiagnosticsActivity.chooseProfile(this)} // [BARU]
+        place(SettingsCategory.SYSTEM,true)
         group(local("Kebenaran Android","Android permissions"))
         button(this@MainActivity.getString(R.string.studio_text_077),R.drawable.flow_ic_camera) {
             if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1209,6 +1235,7 @@ class MainActivity : Activity() {
         refreshAccessibilityStatus()
         label(this@MainActivity.getString(R.string.studio_text_082), 12f)
         // [BARU] Bank Shield entry point.
+        place(SettingsCategory.SYSTEM)
         group(local("Perisai bank","Bank shield"))
         label(local("Auto matikan accessibility bila app bank dibuka, hidupkan balik bila kau keluar — supaya app bank boleh dibuka tanpa kau off manual.",
             "Auto-off accessibility when a banking app opens, back on when you leave — so banking apps open without turning it off by hand."), 12f)
@@ -1216,6 +1243,7 @@ class MainActivity : Activity() {
             startActivity(Intent(this@MainActivity, BankShieldActivity::class.java))
         }
         // [BARU] Retain the previous live wallpaper feature as an optional fallback.
+        place(SettingsCategory.WALLPAPER,true)
         sectionStart(0,"02  /  WALLPAPER MODE", this@MainActivity.getString(R.string.studio_text_114), this@MainActivity.getString(R.string.studio_text_083))
         applyWallpaper = button(this@MainActivity.getString(R.string.studio_text_084),R.drawable.flow_ic_lock) { setAsLockscreen() }
         applyWallpaper.isEnabled = layers != null
@@ -1293,24 +1321,23 @@ class MainActivity : Activity() {
                 5->updateWidgetTiles?.invoke()
             }
         }
+        fun hub()=SettingsHub(this,roots,pages,searchGroups,places,intelligentTargets){selectDashboardTab?.invoke(it)} // [BARU]
         // [BARU] Find real dashboard controls across all six tabs.
         val search=android.widget.ImageView(this).apply{
             setImageDrawable(FlowUi.icon(this@MainActivity,R.drawable.flow_ic_search,ink,24));scaleType=android.widget.ImageView.ScaleType.CENTER
             background=FlowUi.touch(this@MainActivity)
             contentDescription=local("Cari tetapan","Search settings");isClickable=true;isFocusable=true
-            setOnClickListener{IntelligentStudio.search(this@MainActivity,roots,pages,searchGroups){selectDashboardTab?.invoke(it)}}
+            setOnClickListener{hub().show(typing=true)}
         }
         header.addView(search,header.indexOfChild(version),LinearLayout.LayoutParams(dp(48),dp(48)))
         // [BARU] Visible entry point on every dashboard tab; no extra preference store.
         val intelligentEntry=Button(this).apply{
             FlowUi.rowStyle(this,R.drawable.flow_ic_sparkle)
-            text="Intelligent Experience";typeface=FlowUi.medium
+            text=local("Semua tetapan","All settings");typeface=FlowUi.medium
             minHeight=dp(52);minimumHeight=dp(52);setPadding(dp(18),0,dp(16),0)
             background=FlowUi.pill(this@MainActivity,FlowUi.container(this@MainActivity),26)
             setOnClickListener{
-                IntelligentStudio.hub(this@MainActivity,intelligentTargets,pages,searchGroups,{selectDashboardTab?.invoke(it)}){
-                    IntelligentStudio.search(this@MainActivity,roots,pages,searchGroups){selectDashboardTab?.invoke(it)}
-                }
+                hub().show()
             }
         }
         shell.addView(intelligentEntry,1,LinearLayout.LayoutParams(-1,dp(52)).apply{setMargins(dp(16),0,dp(16),dp(10))})

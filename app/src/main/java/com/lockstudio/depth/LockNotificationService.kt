@@ -107,7 +107,8 @@ class LockNotificationService : NotificationListenerService() {
                          val chatIdentity:String? = null, val latestSender:String = "",
                          // [BARU] Real notification glyph and color, independent of the full launcher icon.
                          val dotIcon:Bitmap? = null, val dotColor:Int = 0,
-                         val activityCategory:String = "", val ongoing:Boolean = false) // [BARU]
+                         val activityCategory:String = "", val ongoing:Boolean = false,
+                         val progress:Float = -1f) // [BARU] The app's own progress, 0 to 1.
         @Volatile internal var cards: List<Card> = emptyList()
             private set
         @Volatile internal var connected = false
@@ -183,7 +184,7 @@ class LockNotificationService : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { DepthStore.prefs(this) }
     private val changes = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "glass_notifications" || key == "lock_notification_previews" || key == "notification_dot_mode" || key=="hidden_notification_apps" || key=="v16_private_notifications" || key=="v16_adaptive_density") // [BARU]
+        if (key == "glass_notifications" || key == "lock_notification_previews" || key == "notification_dot_mode" || key=="hidden_notification_apps" || key=="v16_private_notifications" || key=="v16_adaptive_density" || key in NotificationRules.keys) // [BARU]
             handler.post { resetMessageImages(); refreshCards() }
     }
     private var previewCache: List<Entry> = emptyList()
@@ -251,13 +252,30 @@ class LockNotificationService : NotificationListenerService() {
     private val playedPosts=android.util.LruCache<String,Long>(160)
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         refreshCards()
-        if(sbn!=null)maybePlayNotification(sbn)
+        if(sbn!=null){maybePlayNotification(sbn);runCatching{remember(sbn)}} // [BARU]
+    }
+    // [BARU] Optional history. What an app marks as secret is never kept, and an app whose text is
+    // hidden here leaves only its name and time.
+    private fun remember(sbn:StatusBarNotification){
+        if(NotificationHistory.days(this)==0||sbn.user!=Process.myUserHandle()||sbn.packageName==packageName||
+            !LockAppPrivacy.visible(sbn.packageName,LockAppPrivacy.hidden(prefs)))return
+        val n=sbn.notification
+        if(n.visibility==Notification.VISIBILITY_SECRET||isMediaTransport(n)||
+            n.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE)!=0)return
+        val rank=Ranking()
+        if(currentRanking?.getRanking(sbn.key,rank)!=true||safeLockscreenVisibility(rank)==Notification.VISIBILITY_SECRET||
+            rank.channel?.lockscreenVisibility==Notification.VISIBILITY_SECRET)return
+        val private=sbn.packageName in NotificationRules.read(prefs).privateApps
+        val title=if(private)"" else n.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().take(160)
+        val body=if(private)"" else (n.extras?.getCharSequence(Notification.EXTRA_BIG_TEXT)?:n.extras?.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty().take(NotificationHistoryPolicy.BODY)
+        if(!private&&title.isBlank()&&body.isBlank())return
+        NotificationHistory.add(this,PastNotification(sbn.key,sbn.postTime,sbn.packageName,appLabel(sbn.packageName,sbn),title,body))
     }
     // [BARU] Only a fresh, permitted lockscreen alert. No original sound is changed.
     private fun maybePlayNotification(sbn:StatusBarNotification){
         val prior=playedPosts.get(sbn.key)
         playedPosts.put(sbn.key,sbn.postTime)
-        if(!LockAppPrivacy.visible(sbn.packageName,LockAppPrivacy.hidden(prefs)))return // [BARU]
+        if(!LockAppPrivacy.visible(sbn.packageName,LockAppPrivacy.hidden(prefs))||RoutineEngine.notices==2)return // [BARU]
         if(!connected||!prefs.getBoolean("sound_notification",false)||!prefs.getBoolean("overlay_enabled",false)||
             !prefs.getBoolean("glass_notifications",true)||lockPolicy()==0||
             !getSystemService(KeyguardManager::class.java).isKeyguardLocked||sbn.user!=Process.myUserHandle()||
@@ -512,7 +530,9 @@ class LockNotificationService : NotificationListenerService() {
             replyAction(sbn.notification)?.title?.toString()?.take(80),
             sbn.postTime, if (redacted) null else notificationImage(display) ?: messageImage(sbn,messages), redacted,sbn.packageName,appIcon(sbn.packageName,sbn),sbn.isClearable,
              if(redacted)"" else conversation.take(160),chatMessages,
-             identity,if(redacted)"" else sender.orEmpty().take(160),dotIcon(sbn),sbn.notification.color,if(redacted)"" else display.category.orEmpty(),!redacted&&sbn.isOngoing) // [BARU]
+             identity,if(redacted)"" else sender.orEmpty().take(160),dotIcon(sbn),sbn.notification.color,if(redacted)"" else display.category.orEmpty(),!redacted&&sbn.isOngoing,
+             if(redacted)-1f else NowBarActivities.percent(extras?.getInt(Notification.EXTRA_PROGRESS,-1)?:-1,extras?.getInt(Notification.EXTRA_PROGRESS_MAX,0)?:0,
+                 extras?.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE,false)==true)) // [BARU]
     }
 
     // Check user lockscreen settings, notification visibility and device policy.
@@ -535,6 +555,7 @@ class LockNotificationService : NotificationListenerService() {
         previewAt = now
         previewPolicy = policy
         previewsDirty = false
+        val rules = NotificationRules.read(prefs, RoutineEngine.notices) // [BARU]
         previewCache = try {
             val ranking = currentRanking
             eligible(hidden).asSequence()
@@ -551,7 +572,7 @@ class LockNotificationService : NotificationListenerService() {
                         channelVisibility == Notification.VISIBILITY_PRIVATE
                     val isPublic = n.visibility == Notification.VISIBILITY_PUBLIC && !privateOverride
                     val allowFull = isPublic || (policy == 2 && !privateOverride)
-                    if(policy==3)Entry(sbn.key,appLabel(sbn.packageName,sbn),"",
+                    if(policy==3||sbn.packageName in rules.privateApps)Entry(sbn.key,appLabel(sbn.packageName,sbn),"",
                         if(StudioLocale.ms(this))"Kandungan disembunyikan" else "Content hidden",
                         n.contentIntent!=null,null,sbn.postTime,null,true,sbn.packageName,appIcon(sbn.packageName,sbn),sbn.isClearable,
                         chatIdentity=chatIdentity(sbn,true),dotIcon=dotIcon(sbn),dotColor=n.color)
@@ -565,7 +586,11 @@ class LockNotificationService : NotificationListenerService() {
                             sbn.postTime, null, true,sbn.packageName,appIcon(sbn.packageName,sbn),sbn.isClearable,
                              chatIdentity=chatIdentity(sbn,true),dotIcon=dotIcon(sbn),dotColor=n.color) // [BARU]
                     }
-                }.take(NotificationStackPolicy.maxLiveEntries).toList() // [BARU] Card and dot readers expose the same bounded set.
+                }.toList().let{all-> // [BARU] Names are known only where Android lets the content show.
+                    fun chosen(e:Entry)=NotificationRulesPolicy.important(rules,e.packageName,e.activityCategory,
+                        if(e.redacted)emptyList() else listOf(e.latestSender,e.conversationTitle)+if(e.chatIdentity!=null)listOf(e.title) else emptyList())
+                    NotificationRulesPolicy.arrange(all,rules,::chosen){it.activityCategory=="call"}
+                }.take(NotificationStackPolicy.maxLiveEntries) // [BARU] Card and dot readers expose the same bounded set.
         } catch (_: Exception) { emptyList() }
         return previewCache
     }

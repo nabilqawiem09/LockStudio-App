@@ -52,6 +52,8 @@ class LockscreenAccessibilityService : AccessibilityService() {
         internal fun appAbove() = running?.get()?.let { it.appWindowAt > 0L || it.camerasInUse.isNotEmpty() } == true
         /** Loads the chosen picture again after the plain one was used. */
         internal fun reloadPicture() { running?.get()?.reloadIfPlain() }
+        /** [BARU] Turns the screen off, as the power button does. */
+        internal fun sleepScreen(): Boolean = running?.get()?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
         /** Opens the lock screen again in this wake. False when the service is not there to do it. */
         internal fun reopen() = running?.get()?.reopenIfLocked() == true
     }
@@ -802,6 +804,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
         var tappedCardKey: String? = null
         var downAt = 0L
         var beganOnWallpaper = false
+        val gestures = LockGestureReader(this) // [BARU]
         // [BARU] Gesture routing keeps notification scrolling separate from unlocking.
         var contentGesture=0
         var contentMoved=false
@@ -825,7 +828,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
         container.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
                 chrome.releaseFingerprint()
-            if (closing) {
+            if (closing || chrome.pocketed()) {
                 true
             } else {
                 when (event.actionMasked) {
@@ -878,11 +881,15 @@ class LockscreenAccessibilityService : AccessibilityService() {
                             val up = downY - event.rawY
                             dragging = up > chrome.tapReach(shortcutDown, slop) && up > abs(event.rawX - downX)
                         }
-                        val longPress = beganOnWallpaper && pointerId != MotionEvent.INVALID_POINTER_ID && !dragging &&
-                            android.os.SystemClock.uptimeMillis()-downAt>=650L &&
-                            abs(event.rawX-downX)<=slop && abs(event.rawY-downY)<=slop
-                        if(longPress) {
-                            dismissAnimated(requestAuthentication = true, editorAfterUnlock = true)
+                        val gesture = gestures.end(beganOnWallpaper && pointerId != MotionEvent.INVALID_POINTER_ID && !dragging,
+                            downX, downY, event.rawX, event.rawY, downAt, android.os.SystemClock.uptimeMillis(), container.width, slop) // [BARU]
+                        if(gesture != null) {
+                            when {
+                                gesture == "editor" -> dismissAnimated(requestAuthentication = true, editorAfterUnlock = true)
+                                gesture == "notifications" -> dismissAnimated(requestAuthentication = true, notificationsAfterUnlock = true)
+                                gesture in LockGesturePolicy.local -> chrome.runLocal(gesture)
+                                else -> dismissAnimated(requestAuthentication = true, cameraAfterUnlock = true, shortcutAfterUnlock = gesture)
+                            }
                         } else if (pointerId != MotionEvent.INVALID_POINTER_ID && dragging &&
                             container.height > 0 && downY - event.rawY >= container.height * 0.5f) {
                             dismissAnimated(requestAuthentication = true)

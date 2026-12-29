@@ -92,7 +92,7 @@ internal object SmartWidgets {
     private val registeredKinds=listOf(Kind("weather","Conditions"),Kind(NamedBatteryPolicy.ID,"Named Battery"),Kind("activity","Steps"),
         Kind("calendar","Event Calendar"),Kind("music","Now Playing"),Kind("focus","Focus Timer"),
         Kind("health","Observed Steps Summary"),Kind("photo","Photo Memories"),Kind(FIXED_PHOTO,"Photo Capsule"),Kind("reminder","Reminders"),Kind("alarm","Next Alarm"),
-        Kind("world","World Clock"),Kind("device","Device Information"),Kind("prayer","Prayer Timetable (manual)"),
+        Kind("world","World Clock"),Kind("device","Device Information"),Kind("prayer","Prayer Times"),Kind("hijri","Hijri Date"),Kind("qibla","Qibla Direction"),Kind("screen_time","Screen Time"),
         Kind("countdown","Countdown"),Kind("forecast","Forecast"),Kind("connectivity","Connectivity"),Kind("signature","Signature"),
         Kind("stack","Smart Stack"),Kind("date","Date"),
         // [BARU] Android-backed iPhone-style widgets.
@@ -110,7 +110,7 @@ internal object SmartWidgets {
     fun tall(c:Context,id:String)=id==FIXED_PHOTO&&shape(c,id)==TALL
     /** The rows that [ids], the widgets below the clock, need. */
     fun spaceCount(c:Context,ids:List<String>)=CompactWidgetPolicy.spaceCount(ids.size,ids.any{tall(c,it)})
-    val materials=listOf("Soft","Deep","Frost") // [BARU] Matte surfaces, no lens effects.
+    val materials=listOf("Soft","Deep","Frost")+CardMaterials.added // [BARU] Matte surfaces, no lens effects.
     const val PHOTO_REQUEST=427
     fun selected(c:Context):List<String>{
         val p=DepthStore.prefs(c)
@@ -185,7 +185,10 @@ internal object SmartWidgets {
                 SmartStepObserver.value(c)==null->t("Menunggu bacaan sensor","Waiting for sensor reading")
                 else->null
             }
-            "prayer"->if(prayerTimes(p).isEmpty())t("Masukkan jadual solat hari ini","Enter today’s prayer timetable") else null
+            "prayer"->if(PrayerTimes.today(c)==null&&prayerTimes(p).isEmpty())PrayerTimes.missing(c) else null // [BARU]
+            "hijri"->if(PrayerTimes.hijri(c)==null)PrayerTimes.missing(c) else null
+            "qibla"->if(PrayerTimes.table(c)?.bearing==null)PrayerTimes.missing(c) else null
+            "screen_time"->if(!BankShield.hasUsageAccess(c))t("Perlu akses penggunaan","Usage access needed") else if(ScreenTime.today(c)==null)t("Sedang dikira","Calculating") else null
             "calendar"->null // [BARU] Date is always available; events still require permission.
             "music"->when{
                 !c.getSystemService(android.app.NotificationManager::class.java).isNotificationListenerAccessGranted(ComponentName(c,LockNotificationService::class.java))->t("Perlu akses media","Media access needed")
@@ -249,21 +252,21 @@ internal object SmartWidgets {
     fun allMaterialLabel(c:Context):String{
         if(DepthStore.prefs(c).getBoolean("widgets_transparent",false))return if(StudioLocale.ms(c))"Lutsinar" else "Transparent"
         val values=kinds.filterNot{transparent(it.id)}.map{material(c,it.id)}.distinct()
-        return when(val value=values.singleOrNull()){"Deep"->"Deep";"Frost"->"Frost";null->if(StudioLocale.ms(c))"Campuran" else "Mixed";else->value}
+        return when(val value=values.singleOrNull()){"Deep"->"Deep";"Frost"->"Frost";null->if(StudioLocale.ms(c))"Campuran" else "Mixed";else->StudioLocale.t(c,value)}
     }
     fun chooseAllMaterials(a:Activity,changed:()->Unit){
         val ms=StudioLocale.ms(a)
         val p=DepthStore.prefs(a)
         // [BARU] Transparency has its own reversible switch; the material picker
         // changes only the two bulk glass materials and keeps other custom settings.
-        val choices=arrayOf("Soft","Deep","Frost")
+        val choices=materials.toTypedArray()
         val selected=if(p.getBoolean("widgets_transparent",false))-1 else {
             val values=kinds.filterNot{transparent(it.id)}.map{material(a,it.id)}.distinct()
-            when(values.singleOrNull()){"Soft"->0;"Deep"->1;"Frost"->2;else->-1}
+            values.singleOrNull()?.let{choices.indexOf(it)}?:-1
         }
         AlertDialog.Builder(a)
             .setTitle(if(ms)"Material semua widget" else "All widget materials")
-            .setSingleChoiceItems(choices,selected){dialog,index->
+            .setSingleChoiceItems(choices.map{StudioLocale.t(a,it)}.toTypedArray(),selected){dialog,index->
                 val edit=p.edit()
                 val value=choices[index]
                 edit.putBoolean("widgets_transparent",false).putString("smart_global_material",value)
@@ -508,8 +511,17 @@ internal object SmartWidgets {
             "alarm"->{val alarm=c.getSystemService(AlarmManager::class.java).nextAlarmClock;Info(title,alarm?.let{time(c,it.triggerTime)}?:"No alarm",alarm?.let{"In "+duration(it.triggerTime-now)}?:"System alarm")}
             "world","city_analog"->{val z=runCatching{ZoneId.of(p.getString("smart_world_zone",ZoneId.systemDefault().id)?:ZoneId.systemDefault().id)}.getOrDefault(ZoneId.of("UTC"));Info(title,ZonedDateTime.now(z).format(DateTimeFormatter.ofPattern(if(DateFormat.is24HourFormat(c))"HH:mm" else "h:mm a")),z.id.replace('_',' '))}
             "device"->{val stat=StatFs(c.filesDir.path);val am=c.getSystemService(ActivityManager::class.java);val mem=ActivityManager.MemoryInfo();am.getMemoryInfo(mem);val used=if(stat.totalBytes>0)(100-100*stat.availableBytes/stat.totalBytes).toInt() else 0;Info(title,Build.MODEL,"Storage $used% · RAM ${mem.availMem/1048576} MB free",used/100f)}
-            "prayer"->{val upcoming=prayerTimes(p);val local=LocalTime.now()
-                val next=upcoming.firstOrNull{it.second>=local};Info(title,next?.let{it.first+" "+it.second}?:if(upcoming.isEmpty())"No timetable" else "Ended today","Manual timetable · "+LocalDate.now())}
+            // [BARU] JAKIM's times for the chosen zone; a table typed by hand for today still counts without one.
+            "prayer"->{val auto=PrayerTimes.next(c)
+                if(auto!=null)Info(auto.first,auto.second,PrayerPolicy.wait(auto.third,StudioLocale.ms(c)))
+                else{val upcoming=prayerTimes(p);val next=upcoming.firstOrNull{it.second>=LocalTime.now()}
+                    val ms=StudioLocale.ms(c)
+                    Info(next?.first?:if(ms)"Solat" else "Prayer",next?.let{StudioTime.clock(c,it.second.hour*60+it.second.minute)}?:"—",
+                        if(next!=null)(if(ms)"Jadual manual" else "Manual timetable") else if(upcoming.isEmpty())PrayerTimes.missing(c) else if(ms)"Tamat hari ini" else "Ended today")}}
+            "hijri"->PrayerTimes.hijri(c)?.let{Info(it.second,it.first.toString(),"${it.third}H")}?:Info(title,"—",PrayerTimes.missing(c))
+            "qibla"->PrayerTimes.table(c)?.bearing?.let{Info(if(StudioLocale.ms(c))"Kiblat" else "Qibla","${it.roundToInt()}°")}?:Info(title,"—",PrayerTimes.missing(c))
+            "screen_time"->ScreenTime.today(c)?.let{Info(if(StudioLocale.ms(c))"Skrin hidup" else "Screen on",ScreenTimePolicy.text(it,StudioLocale.ms(c)),if(StudioLocale.ms(c))"hari ini" else "today")}
+                ?:Info(title,"—",if(StudioLocale.ms(c))"Perlu akses penggunaan" else "Usage access needed")
             // [BARU] Ready-to-use default countdown; the user starts it from the lockscreen.
             "countdown"->{val end=p.getLong("smart_countdown_end",0L);Info(title,if(end>now)duration(end-now) else if(end>0L)"Done" else "25:00",if(end>now)p.getString("smart_countdown_label","Countdown").orEmpty().take(50) else "Tap to start 25 min")}
             "connectivity"->{val cm=c.getSystemService(ConnectivityManager::class.java);val caps=cm.getNetworkCapabilities(cm.activeNetwork);Info(title,when{caps==null->"Offline";caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)->"Wi-Fi";caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)->"Mobile";caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)->"Ethernet";else->"Connected"},if(caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)==true)"Internet available" else "Internet not verified")}
@@ -617,7 +629,7 @@ internal object SmartWidgets {
         fun editText(title:String,key:String,def:String){val input=EditText(a).apply{setText(p.getString(key,def));filters=arrayOf(android.text.InputFilter.LengthFilter(240))}
             AlertDialog.Builder(a).setTitle(title).setView(FlowUi.padded(input)).setPositiveButton(a.getString(R.string.studio_text_163)){_,_->p.edit().putString(key,input.text.toString()).apply();changed()}.show()}
         button("World Clock timezone"){editText("ZoneId, e.g. Asia/Kuching","smart_world_zone",ZoneId.systemDefault().id)}
-        // [BARU] Keep the existing manual settings path dormant until a dated source is supported.
+        button(if(StudioLocale.ms(a))"Waktu solat, Hijrah dan kiblat" else "Prayer times, Hijri date and qibla"){a.startActivity(Intent(a,PrayerActivity::class.java))} // [BARU]
         button(if(StudioLocale.ms(a))"Jadual solat hari ini (manual)" else "Prayer timetable for today (manual)"){
             val input=EditText(a).apply{hint="Subuh 05:45, Zohor 13:15";setText(if(p.getString("smart_prayer_date","")==LocalDate.now().toString())p.getString("smart_prayer_schedule","") else "");filters=arrayOf(android.text.InputFilter.LengthFilter(240))}
             AlertDialog.Builder(a).setTitle(if(StudioLocale.ms(a))"Masukkan waktu rasmi hari ini" else "Enter today’s official times").setView(FlowUi.padded(input))
