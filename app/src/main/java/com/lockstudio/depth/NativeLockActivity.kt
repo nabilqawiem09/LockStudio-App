@@ -392,6 +392,7 @@ class NativeLockActivity : Activity() {
         var tappedCardKey: String? = null
         var downAt = 0L
         var beganOnWallpaper = false
+        val gestures = LockGestureReader(this) // [BARU]
         // [BARU] Gesture routing keeps notification scrolling separate from unlocking.
         var contentGesture=0
         var contentMoved=false
@@ -410,7 +411,7 @@ class NativeLockActivity : Activity() {
         root.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)
                 chrome.releaseFingerprint()
-            if (requesting || finished) {
+            if (requesting || finished || chrome.pocketed()) {
                 true
             } else {
                 when (event.actionMasked) {
@@ -473,11 +474,16 @@ class NativeLockActivity : Activity() {
                             abs(event.rawX - downX) <= chrome.tapReach(tappedShortcut, slop) &&
                             abs(event.rawY - downY) <= chrome.tapReach(tappedShortcut, slop) &&
                             chrome.shortcutAllowed(tappedShortcut,android.os.SystemClock.uptimeMillis()-downAt)
-                        val longPress = beganOnWallpaper && pointer != MotionEvent.INVALID_POINTER_ID && !dragging &&
-                            android.os.SystemClock.uptimeMillis()-downAt>=650L &&
-                            abs(event.rawX-downX)<=slop && abs(event.rawY-downY)<=slop
-                        if(longPress) {
-                            requestUnlock(editorAfterUnlock = true)
+                        val gesture = gestures.end(beganOnWallpaper && pointer != MotionEvent.INVALID_POINTER_ID && !dragging,
+                            downX, downY, event.rawX, event.rawY, downAt, android.os.SystemClock.uptimeMillis(), root.width, slop) // [BARU]
+                        if(gesture != null) {
+                            view.translationY = 0f
+                            when {
+                                gesture == "editor" -> requestUnlock(editorAfterUnlock = true)
+                                gesture == "notifications" -> requestUnlock(notificationsAfterUnlock = true)
+                                gesture in LockGesturePolicy.local -> chrome.runLocal(gesture)
+                                else -> requestUnlock(cameraAfterUnlock = true, shortcutAfterUnlock = gesture)
+                            }
                         } else if (validSwipe || validTap) {
                             if(validTap&&!validSwipe)chrome.notificationTapFeedback(tappedShortcut)
                             view.animate().cancel()
@@ -928,6 +934,8 @@ class NativeLockActivity : Activity() {
         finishAndRemoveTask()
     }
 
+    private var frameTimes: android.view.Window.OnFrameMetricsAvailableListener? = null // [BARU]
+    override fun onStart() { super.onStart(); if (frameTimes == null) frameTimes = FrameStats.start(this, FrameStats.lock) }
     override fun onResume() {
         super.onResume()
         applyScreenshotPolicy()
@@ -950,6 +958,7 @@ class NativeLockActivity : Activity() {
     }
 
     override fun onStop() {
+        FrameStats.stop(this, frameTimes); frameTimes = null // [BARU]
         super.onStop()
         // [BARU] Let other system UI take priority. Allow a brief grace period
         // for ringtone/in-call audio mode to catch up to the window transition.

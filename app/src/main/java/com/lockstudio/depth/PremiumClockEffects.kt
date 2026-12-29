@@ -58,6 +58,8 @@ internal class PremiumGlass {
 // A bounded shared wallpaper cache keeps blur off the steady-state drawing path.
 internal object OpticalTextureCache {
     private data class Key(val image:Bitmap,val radius:Int,val width:Int,val height:Int)
+    fun bytes()=cache.size() // [BARU] For the diagnostics.
+    fun clear()=cache.evictAll()
     private val cache=object:android.util.LruCache<Key,Bitmap>(12*1024*1024){
         override fun sizeOf(key:Key,value:Bitmap)=value.byteCount
     }
@@ -260,7 +262,6 @@ internal class FrameBudget {
 
 internal object LockPerformance {
     private var checkedAt=-10000L
-    private var limited=false
     private var thermal=0
     private var powerSave=false
     private var averageMs=0.0
@@ -268,9 +269,8 @@ internal object LockPerformance {
     private var displayHz=60f
     @Synchronized fun constrained(c:android.content.Context):Boolean{
         if(SafeMode.reduced)return true
-        if(!DepthStore.prefs(c).getBoolean("adaptive_performance",true))return false
         refresh(c)
-        return limited
+        return PerformanceProfile.current(DepthStore.prefs(c)).rests(powerSave,thermal) // [BARU]
     }
     @Synchronized fun thermal(c:android.content.Context):Int{refresh(c);return thermal}
     private fun refresh(c:android.content.Context){
@@ -280,7 +280,6 @@ internal object LockPerformance {
             val pm=c.getSystemService(android.os.PowerManager::class.java)
             powerSave=pm.isPowerSaveMode
             thermal=if(android.os.Build.VERSION.SDK_INT>=29)pm.currentThermalStatus else 0
-            limited=powerSave||thermal>=android.os.PowerManager.THERMAL_STATUS_MODERATE
         }
     }
     @Synchronized fun record(nanos:Long,refreshHz:Float=60f){
@@ -291,18 +290,8 @@ internal object LockPerformance {
     }
     // [BARU] Optional animation pacing, not a measured GPU/display FPS cap.
     @Synchronized fun animationDelay(c:android.content.Context):Long=
-        frameBudget.delay(DepthStore.prefs(c).getBoolean("adaptive_performance",true))
-    @Synchronized fun report(c:android.content.Context):String{
-        refresh(c)
-        val reduced=constrained(c)
-        val ms=StudioLocale.ms(c)
-        val render=if(averageMs>0)java.lang.String.format(java.util.Locale.US,"%.1f ms",averageMs) else "—"
-        return (if(ms)"Mod adaptif: " else "Adaptive mode: ")+(if(reduced)if(ms)"Ringan" else "Reduced" else "Normal")+
-            "\n"+(if(ms)"Purata masa lukis skrin kunci (CPU): " else "Average lockscreen draw time (CPU): ")+render+
-            "\n"+(if(ms)"Status haba Android: " else "Android thermal status: ")+thermal+
-            "\n"+(if(ms)"Penjimat bateri sistem: " else "System battery saver: ")+powerSave+
-            "\n"+(if(ms)"Kadar segar semula paparan: " else "Display refresh rate: ")+displayHz+" Hz"+
-            "\n"+(if(ms)"Jeda animasi pilihan: " else "Optional animation pacing: ")+animationDelay(c)+" ms"+
-            "\n"+(if(ms)"Bukan ukuran FPS atau GPU." else "Not an FPS or GPU measurement.")
-    }
+        PerformanceProfile.current(DepthStore.prefs(c)).pause(frameBudget.paced) // [BARU]
+    /** [BARU] Average time in milliseconds to record the drawing of the lock screen, or null before the first one. */
+    @Synchronized fun drawTime():Double?=averageMs.takeIf{it>0}
+    @Synchronized fun saving(c:android.content.Context):Boolean{refresh(c);return powerSave}
 }

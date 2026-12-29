@@ -128,7 +128,10 @@ internal object ColdStart {
                 val now = SystemClock.uptimeMillis()
                 room = ColdStartPolicy.room(room, now - began)
                 if (!cut) step = ColdStartPolicy.next(step, if (empty) ColdStartPolicy.ALL_READ else read, now - firstAt)
-                if (step < ColdStartPolicy.ALL) next(view, empty) else view.invalidate()
+                if (step < ColdStartPolicy.ALL) next(view, empty) else {
+                    view.invalidate()
+                    if (!empty && view.context is NativeLockActivity) Measured.coldStart(view.context, now - firstAt) // [BARU]
+                }
             }
         }
         if (Build.VERSION.SDK_INT >= 29) {

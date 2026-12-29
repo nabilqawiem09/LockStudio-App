@@ -20,9 +20,25 @@ import kotlin.math.*
 internal object FreeClockLayers {
     const val KEY="master_layers"
     const val IMAGE_REQUEST=419
-    val types=listOf("Digital","Analog","Date","Text","Image","GIF","Shape","Weather","Battery","Timezone")
+    val types=listOf("Digital","Analog","Date","Text","Image","GIF","Shape","Weather","Battery","Timezone","Circle","Line","Hijri","Prayer")
     data class Layer(val type:String,val x:Float=0.5f,val y:Float=0.5f,val size:Float=0.35f,
-                     val rotation:Float=0f,val text:String="",val color:Int=Color.WHITE)
+                     val rotation:Float=0f,val text:String="",val color:Int=Color.WHITE,
+                     // [BARU] Layers saved before V17 have none of these and keep looking the same.
+                     val name:String="",val opacity:Int=100,val hidden:Boolean=false,val locked:Boolean=false,val group:Int=0)
+    fun typeName(type:String,ms:Boolean)=if(!ms)when(type){"Hijri"->"Hijri date";"Prayer"->"Next prayer";else->type} else when(type){
+        "Date"->"Tarikh";"Text"->"Teks";"Image"->"Gambar";"Shape"->"Bingkai";"Weather"->"Cuaca";"Battery"->"Bateri";"Timezone"->"Zon masa"
+        "Circle"->"Bulatan";"Line"->"Garisan";"Hijri"->"Tarikh Hijri";"Prayer"->"Solat seterusnya";else->type}
+    fun title(l:Layer,ms:Boolean)=l.name.ifBlank{typeName(l.type,ms)}
+    /** Puts [next] at [index]. The unlocked layers of the same group take the same steps. */
+    fun replace(list:List<Layer>,index:Int,next:Layer):List<Layer>{
+        val old=list[index]
+        val follow=old.group>0&&next.group==old.group&&!next.locked
+        val dx=next.x-old.x;val dy=next.y-old.y
+        return list.mapIndexed{i,l->when{
+            i==index->next
+            follow&&l.group==old.group&&!l.locked&&(dx!=0f||dy!=0f)->l.copy(x=(l.x+dx).coerceIn(.05f,.95f),y=(l.y+dy).coerceIn(.05f,.95f))
+            else->l}}
+    }
     // [BARU] Map all slider values onto a bounded movable clock box. Keep
     // a separate area for widget/notification cards and the authentication shortcut.
     // [BARU] More selected widgets reserve more room, while the clock stays
@@ -150,13 +166,16 @@ internal object FreeClockLayers {
                 val value=o.optDouble(k,default);require(value.isFinite()&&value in lo..hi);return value.toFloat()
             }
             val txt=o.optString("text","");require(txt.length<=80)
-            Layer(type,n("x",0.5,0.05,0.95),n("y",0.5,0.05,0.95),n("size",0.35,0.08,0.95),n("rotation",0.0,-180.0,180.0),txt,o.optInt("color",Color.WHITE))
+            Layer(type,n("x",0.5,0.05,0.95),n("y",0.5,0.05,0.95),n("size",0.35,0.08,0.95),n("rotation",0.0,-180.0,180.0),txt,o.optInt("color",Color.WHITE),
+                o.optString("name","").take(24),o.optInt("opacity",100).coerceIn(10,100),o.optBoolean("hidden"),o.optBoolean("locked"),o.optInt("group").coerceIn(0,4))
         }
     }
     fun read(p:SharedPreferences):List<Layer> = runCatching { decode(p.getString(KEY,"[]")?:"[]") }.getOrDefault(emptyList())
     fun write(p:SharedPreferences,layers:List<Layer>){
         val arr=JSONArray()
-        for(l in layers.take(24))arr.put(JSONObject().put("type",l.type).put("x",l.x.toDouble()).put("y",l.y.toDouble()).put("size",l.size.toDouble()).put("rotation",l.rotation.toDouble()).put("text",l.text.take(80)).put("color",l.color))
+        for(l in layers.take(24))arr.put(JSONObject().put("type",l.type).put("x",l.x.toDouble()).put("y",l.y.toDouble()).put("size",l.size.toDouble()).put("rotation",l.rotation.toDouble()).put("text",l.text.take(80)).put("color",l.color).apply{ // [BARU]
+            if(l.name.isNotEmpty())put("name",l.name.take(24));if(l.opacity<100)put("opacity",l.opacity)
+            if(l.hidden)put("hidden",true);if(l.locked)put("locked",true);if(l.group>0)put("group",l.group)})
         p.edit().putString(KEY,arr.toString()).apply()
     }
     fun chooseImage(a:Activity){if(!PhotoPicker.open(a,PhotoPicker.IMAGE,IMAGE_REQUEST))Toast.makeText(a,if(StudioLocale.ms(a))"Galeri tidak tersedia" else "Gallery unavailable",Toast.LENGTH_SHORT).show()}
@@ -186,10 +205,12 @@ internal object FreeClockLayers {
             val fmt=DateTimeFormatter.ofPattern(if(cfg.is24)"HH:mm" else "h:mm",Locale.getDefault())
             val prefs=DepthStore.prefs(context)
             for(l in layers){
+                if(l.hidden)continue // [BARU]
                 val x=r.left+r.width()*l.x;val y=r.top+r.height()*l.y
                 val maxW=r.width()*l.size;val maxH=r.height()*l.size
                 val color=if(l.color==Color.WHITE)ink else l.color
-                c.save();c.clipRect(r);c.rotate(l.rotation,x,y)
+                val saved=if(l.opacity<100)c.saveLayerAlpha(r,l.opacity*255/100) else c.save()
+                c.clipRect(r);c.rotate(l.rotation,x,y)
                 p.reset();p.isAntiAlias=true;p.isFilterBitmap=true;p.color=color
                 fun text(s:String){
                     p.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
@@ -220,8 +241,12 @@ internal object FreeClockLayers {
                         if(gifPlayer.draw(c,context,MasterClockExtras.gifKey(context),RectF(x-maxW/2,y-maxH/2,x+maxW/2,y+maxH/2),play))animated=animated||play
                         else text("GIF unavailable")
                     }
+                    "Circle"->{p.style=Paint.Style.STROKE;val rad=min(maxW,maxH)/2;p.strokeWidth=max(1f,rad*.06f);c.drawCircle(x,y,rad,p)} // [BARU]
+                    "Line"->{p.strokeCap=Paint.Cap.ROUND;p.strokeWidth=max(2f,r.width()*.007f);c.drawLine(x-maxW/2,y,x+maxW/2,y,p)}
+                    "Hijri"->text(PrayerTimes.hijri(context)?.let{"${it.first} ${it.second} ${it.third}"}?:if(StudioLocale.ms(context))"Pilih zon solat" else "Choose a prayer zone")
+                    "Prayer"->text(PrayerTimes.next(context)?.let{"${it.first} ${it.second}"}?:if(StudioLocale.ms(context))"Pilih zon solat" else "Choose a prayer zone")
                 }
-                c.restore()
+                c.restoreToCount(saved)
             }
         }
     }

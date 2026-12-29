@@ -145,6 +145,42 @@
             android:label="@string/app_name"
             android:theme="@style/Theme.LockStudio.Premium"
             android:configChanges="orientation|screenSize" />
+        <!-- [BARU] Focus modes that turn themselves on. -->
+        <!-- [BARU] Notification order, important people and optional history. -->
+        <activity android:name=".NotificationRulesActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:showWhenLocked="false"
+            android:configChanges="orientation|screenSize" />
+        <!-- [BARU] Lock screen gestures and pocket mode. -->
+        <activity android:name=".LockGesturesActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:configChanges="orientation|screenSize" />
+        <!-- [BARU] Prayer zone, times, Hijri date and qibla. -->
+        <activity android:name=".DiagnosticsActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:showWhenLocked="false" />
+        <activity android:name=".DigitEditorActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:showWhenLocked="false" />
+        <activity android:name=".PrayerActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:configChanges="orientation|screenSize" />
+        <activity android:name=".RoutinesActivity"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.LockStudio.Premium"
+            android:configChanges="orientation|screenSize" />
         <service android:name=".FocusTile"
             android:exported="true"
             android:icon="@drawable/flow_ic_focus"

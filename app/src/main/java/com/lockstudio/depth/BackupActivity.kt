@@ -35,12 +35,7 @@ class BackupActivity : Activity() {
             pick(Intent(Intent.ACTION_CREATE_DOCUMENT).putExtra(Intent.EXTRA_TITLE, "LockStudio-backup-$day.zip"), SAVE)
         }
         StudioSettingsUi.row(backup, t("Pulihkan dari fail", "Restore from a file")) {
-            AlertDialog.Builder(this)
-                .setMessage(t("Semua tetapan dan wallpaper sekarang akan diganti dengan isi fail backup.",
-                    "The current settings and wallpaper will be replaced by the backup file."))
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(t("Pilih fail", "Choose file")) { _, _ -> pick(Intent(Intent.ACTION_OPEN_DOCUMENT), RESTORE) }
-                .show()
+            pick(Intent(Intent.ACTION_OPEN_DOCUMENT), RESTORE) // The file is checked first, then the user chooses the parts.
         }
         val access = StudioSettingsUi.section(root, t("Kebenaran selepas pasang semula", "Permissions after a reinstall"))
         StudioSettingsUi.row(access, "1. Accessibility") { open(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
@@ -69,38 +64,65 @@ class BackupActivity : Activity() {
         if (resultCode == RESULT_OK && !busy && (requestCode == SAVE || requestCode == RESTORE)) run(uri, requestCode)
     }
 
-    private fun run(uri: Uri, request: Int) {
+    private fun <T> work(name: String, task: () -> T, done: (Result<T>) -> Unit) {
         busy = true
-        val progress = AlertDialog.Builder(this).setCancelable(false)
-            .setMessage(t("Sekejap…", "One moment…")).show()
+        val progress = AlertDialog.Builder(this).setCancelable(false).setMessage(t("Sekejap…", "One moment…")).show()
         Thread {
-            val done = runCatching {
-                if (request == SAVE) requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { FullBackup.write(applicationContext, it) }
-                else requireNotNull(contentResolver.openInputStream(uri)).use { FullBackup.restore(applicationContext, it) }
-            }.onFailure {
+            val result = runCatching(task).onFailure {
                 Log.w("LockStudioBackup", "Backup task failed", it)
-                LockDiary.note((if (request == SAVE) "backup" else "restore") + " failed: " + it.javaClass.simpleName)
-            }.isSuccess
+                LockDiary.note(name + " failed: " + it.javaClass.simpleName)
+            }
             runOnUiThread {
                 busy = false
                 if (isDestroyed) return@runOnUiThread
                 progress.dismiss()
-                if (request == SAVE) say(if (done) t("Backup siap disimpan.", "Backup saved.")
-                    else t("Backup tidak berjaya. Fail itu jangan digunakan.", "Backup failed. Do not use that file."))
-                else if (done) {
-                    BankShield.start(this)
-                    AlertDialog.Builder(this).setCancelable(false)
-                        .setMessage(t("Semua dah dipulihkan. Kalau ini pemasangan baru, bagi semula kebenaran di skrin ini.",
-                            "Everything is restored. On a new installation, grant the permissions on this screen again."))
-                        .setPositiveButton(android.R.string.ok) { _, _ ->
-                            startActivities(arrayOf(Intent(this, MainActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
-                                Intent(this, BackupActivity::class.java)))
-                        }.show()
-                } else say(t("Fail ini tidak boleh dipulihkan. Pastikan ia fail backup LockStudio yang lengkap.",
-                    "This file could not be restored. Make sure it is a complete LockStudio backup."))
+                done(result)
             }
         }.start()
+    }
+
+    private fun run(uri: Uri, request: Int) {
+        if (request == SAVE) work("backup", { requireNotNull(contentResolver.openOutputStream(uri, "wt")).use { FullBackup.write(applicationContext, it) } }) {
+            say(if (it.isSuccess) t("Backup siap disimpan.", "Backup saved.") else t("Backup tidak berjaya. Fail itu jangan digunakan.", "Backup failed. Do not use that file."))
+        } else work("reading the backup", { requireNotNull(contentResolver.openInputStream(uri)).use { FullBackup.open(applicationContext, it) } }) {
+            it.onSuccess(::askParts).onFailure {
+                say(t("Fail ini rosak atau bukan backup LockStudio yang lengkap. Tiada apa yang berubah.",
+                    "This file is damaged or is not a complete LockStudio backup. Nothing was changed."))
+            }
+        }
+    }
+
+    // [BARU] The whole file is checked by now; nothing changes before the last button.
+    private fun askParts(backup: FullBackup.Opened) {
+        val ms = StudioLocale.ms(this)
+        val parts = BackupPart.entries.filter { it in backup.parts }
+        val chosen = BooleanArray(parts.size) { true }
+        val made = if (backup.created > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(backup.created)) + " · " + backup.version else ""
+        var used = false
+        AlertDialog.Builder(this).setTitle(t("Pulihkan bahagian mana?", "Which parts to restore?") + if (made.isEmpty()) "" else "\n" + made)
+            .setMultiChoiceItems(parts.map { it.label(ms) }.toTypedArray(), chosen) { _, i, on -> chosen[i] = on }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(t("Ganti yang dipilih", "Replace the chosen parts")) { _, _ ->
+                val wanted = parts.filterIndexed { i, _ -> chosen[i] }.toSet()
+                if (wanted.isEmpty()) return@setPositiveButton
+                used = true
+                work("restore", { try { FullBackup.apply(applicationContext, backup, wanted) } finally { backup.close() } }) { result ->
+                    if (result.isSuccess) restored() else say(t("Tidak berjaya. Semua dikembalikan seperti sebelum ini.", "It did not work. Everything was put back as it was."))
+                }
+            }
+            .setOnDismissListener { if (!used) backup.close() }.show()
+    }
+
+    private fun restored() {
+        BankShield.start(this)
+        AlertDialog.Builder(this).setCancelable(false)
+            .setMessage(t("Semua dah dipulihkan. Kalau ini pemasangan baru, bagi semula kebenaran di skrin ini.",
+                "Everything is restored. On a new installation, grant the permissions on this screen again."))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                startActivities(arrayOf(Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+                    Intent(this, BackupActivity::class.java)))
+            }.show()
     }
 
     private fun say(text: String) {

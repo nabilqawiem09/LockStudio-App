@@ -95,7 +95,7 @@ internal object ClockGradient {
 internal object OpticalGlassControl {
     private const val MATERIAL="master_material"
     private const val PREVIOUS="optical_previous_material"
-    private val nonOptical=setOf("preset","solid","glass","outline","gradient","frosted","diffusion","metallic","ribbon")
+    private val nonOptical=setOf("preset","solid","glass","outline","gradient","frosted","diffusion","metallic","ribbon")+ClockMaterials.added // [BARU]
     private fun presetOptical(p:SharedPreferences)=MultiStyleDepthClockView.style(p)==MultiStyleDepthClockView.ClockStyle.IOS_13&&p.getBoolean("glass_clock",true)
     fun active(material:String,presetUsesOptical:Boolean)=material=="optical"||(material=="preset"&&presetUsesOptical)
     fun enabled(p:SharedPreferences)=active(p.getString(MATERIAL,"preset").orEmpty(),presetOptical(p))
@@ -130,7 +130,7 @@ internal object ClockPresets {
     // Only clock settings are exported/restored. No private notification data.
     // [BARU] Keep the independent regular fit switch in presets, undo and redo.
     private val regularFit=ClockFitPolicy.key(false)
-    internal val keys=setOf(regularFit,"magazine_auto_fit","master_dual_tone","master_hour_color","master_minute_color","magazine_font","magazine_scale","signature_scale","hyper_depth_policy","xmorph_tilt_x","xmorph_tilt_y","xmorph_compact","clock_style","clock_theme","position","position_x","size","clock_stretch","clock_curve","adaptive_auto_height",
+    internal val keys=setOf(DigitLooks.KEY,"clock_opacity",regularFit,"magazine_auto_fit","master_dual_tone","master_hour_color","master_minute_color","magazine_font","magazine_scale","signature_scale","hyper_depth_policy","xmorph_tilt_x","xmorph_tilt_y","xmorph_compact","clock_style","clock_theme","position","position_x","size","clock_stretch","clock_curve","adaptive_auto_height",
         "color","date","format","depth","depth_mode","smart_depth_protection","glass_clock","master_font","master_weight","master_width", // [BARU]
         "master_tracking","master_spacing","master_rotation","master_auto_color","master_gradient","master_accent","master_material","optical_previous_material", // [BARU] Restore toggle history with Undo and presets.
         "master_glass","master_blur","master_refraction","master_highlight","master_shadow","master_depth",
@@ -149,12 +149,12 @@ internal object ClockPresets {
         return out.toString()
     }
     // [BARU] Reject wrong preference types and unknown enum values before writing anything.
-    private val stringKeys=setOf("magazine_font","hyper_depth_policy","clock_style","clock_theme","format","depth_mode","master_font","primary_zone","secondary_zone",
+    private val stringKeys=setOf(DigitLooks.KEY,"magazine_font","hyper_depth_policy","clock_style","clock_theme","format","depth_mode","master_font","primary_zone","secondary_zone",
         "magazine_title","magazine_subtitle","magazine_edition","signature_text","master_motion","custom_title","master_layers","master_material","optical_previous_material","gif_builtin","gif_previous_clock",GlassNumerals.KEY)
     private val booleanKeys=setOf(regularFit,"magazine_auto_fit","master_dual_tone","adaptive_auto_height","xmorph_compact","date","depth","smart_depth_protection","glass_clock","master_auto_color","master_gradient","master_shadow","master_seconds",
         "master_animate","master_low_power","custom_date","custom_analog","custom_battery","custom_text","custom_zone","master_parallax","master_dissolve","gif_play","gif_overlay_enabled")+AquaticPolicy.booleanKeys // [BARU]
     fun restore(p:SharedPreferences,raw:String):Boolean=try {
-        require(raw.length<16000)
+        require(raw.length<24000) // [BARU] Room for the changes to single digits.
         val json=org.json.JSONObject(raw)
         require(json.keys().asSequence().all { it in keys })
         val e=p.edit()
@@ -165,7 +165,7 @@ internal object ClockPresets {
             val v=json.get(k)
             when {
                 k in stringKeys -> {
-                    require(v is String && v.length<=(if(k==FreeClockLayers.KEY)12000 else 100))
+                    require(v is String && v.length<=(if(k==FreeClockLayers.KEY)12000 else if(k==DigitLooks.KEY)6000 else 100))
                     when(k) {
                         "clock_style","gif_previous_clock" -> require(MultiStyleDepthClockView.ClockStyle.entries.any { it.name==v })
                         "clock_theme" -> require(v in listOf("dark","light","auto"))
@@ -173,13 +173,14 @@ internal object ClockPresets {
                         "depth_mode" -> require(MultiStyleDepthClockView.DepthMode.entries.any { it.name==v })
                         "master_font","magazine_font" -> require(v in ClockConfig.fonts)
                         "master_motion" -> require(v in ClockConfig.motions)
-                        "master_material" -> require(v in listOf("preset","solid","glass","outline","gradient","optical","frosted","diffusion","metallic","ribbon"))
-                        "optical_previous_material" -> require(v in listOf("preset","solid","glass","outline","gradient","frosted","diffusion","metallic","ribbon")) // [BARU]
+                        "master_material" -> require(v in listOf("preset","solid","glass","outline","gradient","optical","frosted","diffusion","metallic","ribbon")+ClockMaterials.added)
+                        "optical_previous_material" -> require(v in listOf("preset","solid","glass","outline","gradient","frosted","diffusion","metallic","ribbon")+ClockMaterials.added) // [BARU]
                         "hyper_depth_policy" -> require(v in listOf("hybrid","auto","strict")) // [BARU]
                         GlassNumerals.KEY -> require(v in GlassNumerals.choices) // [BARU]
                         "gif_builtin" -> require(v in MasterClockExtras.gifIds)
                         "primary_zone","secondary_zone" -> ZoneId.of(v)
                         FreeClockLayers.KEY -> FreeClockLayers.decode(v)
+                        DigitLooks.KEY -> DigitLooks.parse(v) // [BARU]
                     }
                     e.putString(k,v)
                 }

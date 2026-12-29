@@ -15,7 +15,7 @@ internal object EditorSettings {
         "primary_zone", "secondary_zone", "format")
 
     fun tracked(key: String) = !picture.matches(key) && (key in ClockPresets.keys || WallpaperProfiles.type(key) > 0 ||
-        key in widgets || key in shortcuts || key == "now_bar_always" ||
+        key in widgets || key in shortcuts || key == "now_bar_always" || key == NowBarActivities.ORDER ||
         listOf("v16_", "now_activity_", "battery_name_").any(key::startsWith))
 
     fun clock(key: String) = key in ClockPresets.keys && key !in typed

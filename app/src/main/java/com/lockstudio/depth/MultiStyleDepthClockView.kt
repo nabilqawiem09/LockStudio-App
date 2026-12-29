@@ -410,8 +410,9 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
 
     companion object {
         // [BARU] Migrate removed duplicate presets without clearing settings.
-        fun style(prefs: SharedPreferences): ClockStyle {
-            val saved = prefs.getString("clock_style", ClockStyle.SAM_02.name)
+        fun style(prefs: SharedPreferences): ClockStyle = named(prefs.getString("clock_style", ClockStyle.SAM_02.name)) ?: ClockStyle.SAM_02
+        /** [BARU] Null for a name that no version of LockStudio has used. */
+        fun named(saved: String?): ClockStyle? {
             val migrated = when(saved) {
                 "IOS_27_GLASS" -> "IOS_02"
                 "IOS_GLASS_OUTLINE" -> "SAM_10"
@@ -456,7 +457,7 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
                 else -> saved
             }
             // [BARU] Keep the selected SAM design.
-            return ClockStyle.restored(migrated)
+            return if(ClockStyle.entries.none{it.name==migrated})null else ClockStyle.restored(migrated)
         }
         fun depthMode(prefs: SharedPreferences): DepthMode =
             DepthMode.entries.firstOrNull { it.name == prefs.getString("depth_mode", DepthMode.STANDARD.name) }
