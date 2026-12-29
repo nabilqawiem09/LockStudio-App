@@ -160,14 +160,14 @@ class StudioEditorActivity : Activity() {
                     // [BARU] Dedicated bottom-center height handle.
                     canvas.drawRoundRect(r.centerX()-dp(18),r.bottom-dp(4),r.centerX()+dp(18),r.bottom+dp(4),dp(4).toFloat(),dp(4).toFloat(),p)
                 }
-                if(layerMode){val r=FreeClockLayers.region(context,width.toFloat(),height.toFloat(),notificationCountOverride=NotificationStackPolicy.previewCount);val list=FreeClockLayers.read(prefs);val item=list.getOrNull(selectedLayer)
+                if(layerMode){val r=FreeClockLayers.region(context,width.toFloat(),height.toFloat(),notificationCountOverride=PreviewScene.now.cards);val list=FreeClockLayers.read(prefs);val item=list.getOrNull(selectedLayer)
                     val p=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{color=FlowUi.accent(context);style=android.graphics.Paint.Style.STROKE;strokeWidth=2f}
                     canvas.drawLine(r.centerX(),r.top,r.centerX(),r.bottom,p);canvas.drawLine(r.left,r.centerY(),r.right,r.centerY(),p)
                     if(item!=null){val x=r.left+r.width()*item.x;val y=r.top+r.height()*item.y;canvas.drawRect(x-r.width()*item.size/2,y-r.height()*item.size/2,x+r.width()*item.size/2,y+r.height()*item.size/2,p)}
                 }
             }
         }.apply {
-            previewNotificationCount=NotificationStackPolicy.previewCount // [BARU]
+            previewNotificationCount=PreviewScene.now.cards // [BARU]
             layerProvider={artwork}
             background=GradientDrawable().apply { setColor(Color.BLACK); cornerRadius=dp(30).toFloat() }
             clipToOutline=true
@@ -227,10 +227,10 @@ class StudioEditorActivity : Activity() {
                     initialStretch=prefs.getInt("clock_stretch",125).coerceIn(60,600)
                     initialX=prefs.getInt("position_x",50).coerceIn(10,90)
                     initialY=prefs.getInt("position",27).coerceIn(12,80)
-                    dragSpace=FreeClockLayers.clockSpace(this,v.width.toFloat(),v.height.toFloat(),cfg,manual=true,notificationCountOverride=NotificationStackPolicy.previewCount)
+                    dragSpace=FreeClockLayers.clockSpace(this,v.width.toFloat(),v.height.toFloat(),cfg,manual=true,notificationCountOverride=PreviewScene.now.cards)
                     if(resizeClock)v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                 }
-                if(layerMode){val r=FreeClockLayers.region(this,v.width.toFloat(),v.height.toFloat(),notificationCountOverride=NotificationStackPolicy.previewCount);val x=(event.x-r.left)/r.width();val y=(event.y-r.top)/r.height()
+                if(layerMode){val r=FreeClockLayers.region(this,v.width.toFloat(),v.height.toFloat(),notificationCountOverride=PreviewScene.now.cards);val x=(event.x-r.left)/r.width();val y=(event.y-r.top)/r.height()
                     selectedLayer=FreeClockLayers.read(prefs).withIndex().filter{!it.value.hidden}.minByOrNull{(_,l)->(l.x-x)*(l.x-x)+(l.y-y)*(l.y-y)}?.index?:-1}
             }
             // [BARU] A pinch owns the gesture until all fingers lift.
@@ -273,7 +273,7 @@ class StudioEditorActivity : Activity() {
                 return@setOnTouchListener true
             }
             if(!pinch.isInProgress&&event.pointerCount==1&&(event.actionMasked==MotionEvent.ACTION_DOWN||event.actionMasked==MotionEvent.ACTION_MOVE)){
-                if(layerMode){val r=FreeClockLayers.region(this,v.width.toFloat(),v.height.toFloat(),notificationCountOverride=NotificationStackPolicy.previewCount)
+                if(layerMode){val r=FreeClockLayers.region(this,v.width.toFloat(),v.height.toFloat(),notificationCountOverride=PreviewScene.now.cards)
                     fun snap(f:Float)=((f.coerceIn(0.05f,0.95f)*20f).toInt()/20f).coerceIn(0.05f,0.95f)
                     if(event.actionMasked==MotionEvent.ACTION_MOVE)changeLayer{it.copy(x=snap((event.x-r.left)/r.width()),y=snap((event.y-r.top)/r.height()))} else sample.invalidate()
                 } else {
@@ -417,6 +417,7 @@ class StudioEditorActivity : Activity() {
         button("GIF") { MasterClockExtras.gifGallery(this) { refresh() } }
         button("Weather") { MasterClockExtras.weatherDialog(this) { refresh() } }
         button("Redo") { step(false) }
+        button(if(StudioLocale.ms(this))"Contoh keadaan" else "Preview situation"){PreviewScene.choose(this){sample.previewNotificationCount=PreviewScene.now.cards;refresh()}} // [BARU]
         button(if(StudioLocale.ms(this))"Grid" else "Grid"){prefs.edit().putBoolean("studio_editor_grid",!prefs.getBoolean("studio_editor_grid",false)).apply();sample.invalidate()} // [BARU]
         button("Sound") { StudioSound.configure(this) }
         button("Layers") { layerMode=true;prefs.edit().putString("clock_style","SAM_16").apply()

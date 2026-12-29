@@ -363,10 +363,23 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             state.lastPositionUpdateTime,SystemClock.elapsedRealtime(),state.playbackSpeed,duration)
         return StudioV16Policy.progress(pos,duration)
     }
+    // [BARU] Marked as a sample, so it can't be mistaken for something that is really happening.
+    private fun sampleBar(canvas:Canvas,id:String){
+        val ms=StudioLocale.ms(c)
+        val sample=StudioLocale.t(c,"Sample")
+        barCount=1
+        when(id){
+            "media"->drawPlayer(canvas,(if(ms)"Muzik" else "Music")+" · "+sample,true,true,false,.4f)
+            "call"->drawStatus(canvas,BarItem(id,if(ms)"Panggilan" else "Call",sample,0xff8fe3ac.toInt()),false)
+            "charging"->drawStatus(canvas,BarItem(id,if(ms)"Mengecas" else "Charging","64% · "+sample,0xff8fe3ac.toInt()),false)
+            else->drawStatus(canvas,BarItem(id,if(ms)"Belok kanan" else "Turn right","200 m · "+sample,0xffa5d4ff.toInt(),"↱"),false)
+        }
+    }
     fun previewBar(canvas:Canvas,w:Float,h:Float,authY:Float,bg:Bitmap?=null){
         barBackdrop(bg,w,h)
         val prefs=DepthStore.prefs(c)
         if(!prefs.getBoolean("now_bar",true)||!capsuleBounds(w,h,authY))return
+        if(PreviewScene.now.bar.isNotEmpty()){sampleBar(canvas,PreviewScene.now.bar);return} // [BARU]
         // [BARU] Permission alone is not a playing session. Match the live Now Bar
         // priority without exposing metadata or registering preview touch targets.
         val previewMedia=liveMedia()

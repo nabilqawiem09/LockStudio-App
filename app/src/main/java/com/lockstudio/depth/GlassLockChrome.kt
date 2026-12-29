@@ -1340,13 +1340,13 @@ internal class GlassLockChrome(private val context: Context) {
             val enabled=prefs.getBoolean("glass_notifications",true)
             val transparent=NotificationStyle.transparent(context)
             val dots=dotMode()
-            val start=accessoryStart(w,h,bottom,false,NotificationStackPolicy.previewCount) // [BARU]
-            val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,NotificationStackPolicy.previewCount,NotificationStyle.current(context))
+            val start=accessoryStart(w,h,bottom,false,PreviewScene.now.cards) // [BARU]
+            val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,PreviewScene.now.cards,NotificationStyle.current(context))
             val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
             val limit=max(reserved,min(start+dp(layout.accessoryGapDp+CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(enabled)dp(56f) else 0f))) // [BARU] Same compact row budget as live. Match live three-card reservation.
             widgetBottom=smartWidgets.draw(canvas,w,h,limit,wallpaper,false,sampleTop=start+dp(layout.accessoryGapDp),arrangement=plan)
             val artwork=(view as? MultiStyleDepthClockView)?.let{it.displayArtwork?:it.layerProvider()}
-            if(enabled){ // [BARU] Sample stack matches the same live row/overflow policy.
+            if(enabled&&PreviewScene.now.cards>0){ // [BARU] Sample stack matches the same live row/overflow policy.
                 if(dots)layout.sampleNotificationTop(start,widgetBottom,bottom,density,true,transparent)?.let{top->OrbitChromePreview.dots(canvas,w,top,density,paint)}
                 else IosNotificationCard.drawSampleStack(context,canvas,dp(layout.sideMarginDp),w-dp(layout.sideMarginDp),max(start,widgetBottom)+dp(layout.accessoryGapDp),bottom,transparent,notificationOptics,wallpaper,w,h,NotificationFold.headBottom(context,artwork,w,h)) // [BARU]
             }

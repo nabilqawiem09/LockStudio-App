@@ -10,7 +10,7 @@ import org.json.JSONObject
 /** [BARU] Finds saved settings that no longer make sense. A repair only removes those, so each returns to its default. */
 internal object ConfigCheck {
     private val texts = mapOf<String, (String) -> Boolean>(
-        "clock_style" to { v -> MultiStyleDepthClockView.ClockStyle.entries.any { it.name == v } },
+        "clock_style" to { v -> MultiStyleDepthClockView.named(v) != null },
         "depth_mode" to { v -> MultiStyleDepthClockView.DepthMode.entries.any { it.name == v } },
         FreeClockLayers.KEY to { v -> runCatching { FreeClockLayers.decode(v) }.isSuccess },
         DigitLooks.KEY to { v -> runCatching { DigitLooks.parse(v) }.isSuccess },

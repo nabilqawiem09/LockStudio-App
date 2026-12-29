@@ -212,7 +212,7 @@ internal object IosNotificationCard {
         val d=c.resources.displayMetrics.density
         if(NotificationStyles.preview(c,canvas,left,right,topLimit,bottom,headBottom,NotificationStyles.Backdrop(optics,wallpaper,screenW,screenH)))return
         val tints=if(NotificationStyle.current(c)==NotificationStyle.TINT)NotificationStyles.samples(c).map{it.colour} else null
-        val sampleCount=NotificationStackPolicy.previewCount // [BARU] Match the three-card live maximum.
+        val sampleCount=PreviewScene.now.cards.coerceAtLeast(1) // [BARU] Match the three-card live maximum.
         val plan=NotificationStackPolicy.plan((bottom-topLimit)/d,sampleCount,transparent)
         val ms=StudioLocale.ms(c)
         val top=bottom-plan.heightDp*d
