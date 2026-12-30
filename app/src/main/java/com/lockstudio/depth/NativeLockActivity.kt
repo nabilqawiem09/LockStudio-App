@@ -575,6 +575,7 @@ class NativeLockActivity : Activity() {
     private var lit: LitView? = null
     private var content: View? = null
     private var glowing = false
+    private var openHome: Runnable? = null
     private var unlockSeenAt = 0L
 
     private var litTurn = 0
@@ -630,10 +631,6 @@ class NativeLockActivity : Activity() {
         StudioAppearance.unlockSound(this)
         drawing?.animate()?.cancel()
         drawing?.translationY = 0f
-        // The Home screen wallpaper gets ready behind this screen, which still covers it.
-        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-        // Not earlier: waking the phone draws the same opaque window as without this effect.
-        window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
         var left = false
         val leave = Runnable {
             if (glowing && !left) {
@@ -651,17 +648,43 @@ class NativeLockActivity : Activity() {
                 fadeIntoWallpaper(leave)
             }
         }
+        // A see-through window that may show above Android's lock screen can get the wallpaper of that lock screen
+        // behind it. So this screen gives that right up first, while the picture still covers everything.
+        val open = Runnable {
+            if (glowing && openHome != null) {
+                openHome = null
+                if (keyguard.isKeyguardLocked) {
+                    LockDiary.note("unlock: locked again during the second picture")
+                    handler.post(leave) // The lock screen returns and nothing is shown behind it.
+                } else showHomeWallpaper()
+            }
+        }
+        openHome = open
         view.visibility = View.VISIBLE
+        var hurry = false
         // A touch skips the rest.
         view.setOnTouchListener { _, _ ->
-            if (!fading) {
+            if (!hurry && !fading) {
+                hurry = true
+                val ready = openHome == null
+                open.run()
                 handler.removeCallbacks(fade)
-                handler.post(fade)
+                handler.postDelayed(fade, if (ready) 0L else AlivePolicy.SETTLE)
             }
             true
         }
         view.start()
+        handler.postDelayed(open, AlivePolicy.RELEASE)
         handler.postDelayed(fade, AlivePolicy.DURATION + 60L)
+    }
+
+    /** The Home screen wallpaper gets ready behind this screen, which still covers it. */
+    private fun showHomeWallpaper() {
+        // Android picks the wallpaper of its own lock screen only for windows that may show above that.
+        setShowWhenLocked(false)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        // Not earlier: waking the phone draws the same opaque window as without this effect.
+        window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
     }
 
     /**
@@ -675,10 +698,13 @@ class NativeLockActivity : Activity() {
     }
 
     private fun coverWallpaper() {
+        openHome?.let(handler::removeCallbacks)
+        openHome = null
         content?.animate()?.cancel()
         content?.alpha = 1f
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
         window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        setShowWhenLocked(true)
     }
 
     private fun leaveUnlocked(alive: Boolean) {
