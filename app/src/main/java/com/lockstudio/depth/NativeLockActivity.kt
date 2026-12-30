@@ -674,12 +674,7 @@ class NativeLockActivity : Activity() {
             true
         }
         view.start()
-        // Temporary, for scripts/diagnose_unlock.py: -1 does as 17.0.0 did.
-        if (prefs.getInt("diagnose_release", 0) == -1) {
-            openHome = null
-            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
-        } else handler.postDelayed(open, AlivePolicy.RELEASE)
+        handler.postDelayed(open, AlivePolicy.RELEASE)
         handler.postDelayed(fade, AlivePolicy.DURATION + 60L)
     }
 

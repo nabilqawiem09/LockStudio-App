@@ -14,7 +14,6 @@ class BackupProbe : BroadcastReceiver() {
         when (intent.action) {
             "save" -> file.outputStream().use { FullBackup.write(context, it) }
             "restore" -> file.inputStream().use { FullBackup.restore(context, it) }
-            "release" -> DepthStore.prefs(context).edit().putInt("diagnose_release", intent.getIntExtra("ms", 1500)).commit()
             // As on a phone, where Android's own lock screen and the Home screen have their own wallpapers.
             "wallpapers" -> for ((which, key) in listOf(WallpaperManager.FLAG_SYSTEM to "home", WallpaperManager.FLAG_LOCK to "lock")) {
                 val picture = Bitmap.createBitmap(540, 1200, Bitmap.Config.ARGB_8888).apply { eraseColor(intent.getIntExtra(key, 0)) }
