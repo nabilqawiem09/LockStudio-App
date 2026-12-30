@@ -215,7 +215,6 @@ class NativeLockActivity : Activity() {
                 Intent.ACTION_SCREEN_ON -> { awake = true; (drawing as? MultiStyleDepthClockView)?.restartWakeMotion();beginTick() } // [BARU] Actual wake broadcast.
                 Intent.ACTION_USER_PRESENT -> {
                     present = true
-                    openHome?.run()
                     checkSystemState()
                 }
             }
@@ -685,7 +684,15 @@ class NativeLockActivity : Activity() {
             true
         }
         view.start()
-        if (present) open.run() else handler.postDelayed(open, AlivePolicy.PATIENCE)
+        // Temporary, for scripts/diagnose_unlock.py: release at a chosen moment, or as 17.0.0 did (-1).
+        val moment = prefs.getInt("diagnose_release", 1500)
+        if (moment >= 0) handler.postDelayed(open, moment.toLong())
+        else {
+            openHome = null
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
+            handler.postDelayed(fade, AlivePolicy.DURATION + 60L)
+        }
     }
 
     /** The Home screen wallpaper gets ready behind this screen, which still covers it. */

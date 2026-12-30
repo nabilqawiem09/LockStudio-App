@@ -3,41 +3,52 @@
 from device import *
 import re, subprocess, time
 
-LOOP = r"""i=0; while [ $i -lt 45 ]; do echo "@ $(date +%T.%N | cut -c1-12)";
-dumpsys window policy | grep -iE "showing|occluded|inputRestricted|KeyguardDelegate";
-dumpsys activity activities | grep -iE "KeyguardShowing|GoingAway|Occluded|topResumedActivity|AodShowing|KeyguardController";
-dumpsys window displays | grep -iE "WallpaperTarget|mCurrentFocus|KeyguardGoingAway";
-dumpsys window windows | grep -E "Window #|isVisible=|mHasSurface" | grep -A2 -iE "wallpaper" ; i=$((i+1)); done > /sdcard/states.txt"""
-
-def show(number, swipe):
-    sleep(); wake(); shown()
-    sh("logcat -c")
-    loop = subprocess.Popen(["adb", "shell", LOOP], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if swipe:
-        swipe_up()
+def film(name):
+    recorder = subprocess.Popen(["adb", "shell", f"screenrecord --size 320x720 --time-limit 40 /sdcard/{name}"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.2)
+    swipe_up()
     unlock()
-    loop.wait(timeout=120)
+    wait(lambda: LOCK not in front(), 8)
+    time.sleep(1.5)
+    sh("settings put system show_touches 1")
+    for _ in range(8):
+        sh("input tap 30 1300")
+    sh("settings put system show_touches 0")
+    time.sleep(1.5)
+    sh("pkill -INT screenrecord")
+    recorder.communicate(timeout=30)
     home()
-    print(f"\n######## unlock {number}, swipe {swipe}")
-    before = None
-    for part in sh("cat /sdcard/states.txt").split("@ ")[1:]:
-        when, *lines = [re.sub(r"\s+", " ", line).strip() for line in part.splitlines()]
-        state = list(dict.fromkeys(lines))
-        if state != before:
-            old = before or []
-            print(when, "| gone:", [x for x in old if x not in state], "| new:", [x for x in state if x not in old], flush=True)
-            before = state
-    print("-- app:\n  " + "\n  ".join(line for line in history().splitlines()[-9:]))
-    print("-- broadcast:\n  " + "\n  ".join(sh("dumpsys activity broadcasts history | grep -A12 'android.intent.action.USER_PRESENT' | tail -40").splitlines()))
-    lines = [l for l in sh("logcat -d -v time").splitlines() if re.search("keyguard|KeyguardView|setShowWhenLocked|WallpaperC", l, re.I)]
-    print("-- log:\n  " + "\n  ".join(line[:230] for line in lines[-110:]), flush=True)
+    adb("pull", f"/sdcard/{name}", str(out / name))
+    done = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out / name), "-vf", "crop=4:ih*8/10:iw/2:ih/10,scale=1:3:flags=area,format=rgb24", "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True)
+    raw = done.stdout
+    return [tuple(tuple(raw[at + k:at + k + 3]) for k in (0, 3, 6)) for at in range(0, len(raw) - 8, 9)]
+
+
+def show(moment, number):
+    sleep(); wake(); shown(); time.sleep(1)
+    sh("logcat -c")
+    frames = film(f"release{moment}-{number}.mp4")
+    first = next((at for at, f in enumerate(frames) if all(max(abs(a - b) for a, b in zip(c, LIT)) < 40 for c in f)), None)
+    red = 0 if first is None else sum(sum(r > 140 and g < 130 for r, g, _ in f) > 1 for f in frames[first:])
+    log = sh("logcat -d -v time")
+    at = lambda line: (lambda t: int(t[0]) * 3600 + int(t[1]) * 60 + float(t[2]))(line.split()[1].split(":"))
+    lines = log.splitlines()
+    start = next((at(line) for line in lines if "keyguardDonePending" in line and "tryKeyguardDone" not in line), None)
+    steps = []
+    for line in lines:
+        found = re.search(r"(STARTED|FINISHED|CANCELED) transition: TransitionStep\(from=(\w+), to=(\w+), value=([\d.]+)", line)
+        what = f"{found[1][:5].lower()} {found[2]}>{found[3]}@{found[4]}" if found else "UNCOVERED" if "handleSetOccluded(false)" in line else None
+        if what and start is not None and at(line) >= start:
+            steps.append(f"{at(line) - start:.2f} {what}")
+    print(f"release {moment} #{number}: filmed {first is not None}, red {red}, LOCKSCREEN {'yes' if any('LOCKSCREEN' in x for x in steps) else 'no'} | " + "; ".join(steps), flush=True)
+
 
 adb("install", "-r", apk, check=True)
 prepare(png(360, 800, (20, 60, 90, 255)), png(360, 800, (0, 0, 0, 0)), bank_app())
 sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); home(); enable(); wait(bound, 20); home()
 sh(f"am broadcast -W -n {APP}/.BackupProbe -a wallpapers --ei home {(255 << 24 | 30 << 16 | 160 << 8 | 70) - (1 << 32)} --ei lock {(255 << 24 | 200 << 16 | 20 << 8 | 60) - (1 << 32)}")
 sleep(); wake(); shown(); unlock(); home()
-print("example policy dump:\n" + sh("dumpsys window policy | grep -iA25 keyguard | head -60"))
-print("example activity dump:\n" + sh("dumpsys activity activities | grep -iA12 KeyguardController | head -40"))
-for number in range(4):
-    show(number + 1, number % 2 == 0)
+for number in range(5):
+    for moment in (-1, 0, 200, 400, 700, 1000, 1500):
+        sh(f"am broadcast -W -n {APP}/.BackupProbe -a release --ei ms {moment}")
+        show(moment, number)
