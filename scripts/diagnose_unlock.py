@@ -30,6 +30,10 @@ def show(moment, number):
     frames = film(f"release{moment}-{number}.mp4")
     first = next((at for at, f in enumerate(frames) if all(max(abs(a - b) for a, b in zip(c, LIT)) < 40 for c in f)), None)
     red = 0 if first is None else sum(sum(r > 140 and g < 130 for r, g, _ in f) > 1 for f in frames[first:])
+    if red:
+        print(f"RED {moment} #{number}, from the picture on: {frames[first:first + 60]}", flush=True)
+    else:
+        (out / f"release{moment}-{number}.mp4").unlink(missing_ok=True)
     log = sh("logcat -d -v time")
     at = lambda line: (lambda t: int(t[0]) * 3600 + int(t[1]) * 60 + float(t[2]))(line.split()[1].split(":"))
     lines = log.splitlines()
@@ -48,7 +52,7 @@ prepare(png(360, 800, (20, 60, 90, 255)), png(360, 800, (0, 0, 0, 0)), bank_app(
 sh(f"am start -W -n {APP}/.MainActivity"); time.sleep(3); home(); enable(); wait(bound, 20); home()
 sh(f"am broadcast -W -n {APP}/.BackupProbe -a wallpapers --ei home {(255 << 24 | 30 << 16 | 160 << 8 | 70) - (1 << 32)} --ei lock {(255 << 24 | 200 << 16 | 20 << 8 | 60) - (1 << 32)}")
 sleep(); wake(); shown(); unlock(); home()
-for number in range(5):
-    for moment in (-1, 0, 200, 400, 700, 1000, 1500):
+for number in range(28):
+    for moment in (-1, 500):
         sh(f"am broadcast -W -n {APP}/.BackupProbe -a release --ei ms {moment}")
         show(moment, number)

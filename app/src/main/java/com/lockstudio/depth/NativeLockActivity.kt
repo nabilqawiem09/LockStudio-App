@@ -213,10 +213,7 @@ class NativeLockActivity : Activity() {
                 // moment can still arrive here afterwards. It must not close what was opened for the next wake.
                 Intent.ACTION_SCREEN_OFF -> if (awake && !NativeLockSession.justArmed()) closeWithoutUnlock("screen off")
                 Intent.ACTION_SCREEN_ON -> { awake = true; (drawing as? MultiStyleDepthClockView)?.restartWakeMotion();beginTick() } // [BARU] Actual wake broadcast.
-                Intent.ACTION_USER_PRESENT -> {
-                    present = true
-                    checkSystemState()
-                }
+                Intent.ACTION_USER_PRESENT -> checkSystemState()
             }
         }
     }
@@ -578,7 +575,6 @@ class NativeLockActivity : Activity() {
     private var lit: LitView? = null
     private var content: View? = null
     private var glowing = false
-    private var present = false // Android has reported that the unlock is complete.
     private var openHome: Runnable? = null
     private var unlockSeenAt = 0L
 
@@ -652,47 +648,39 @@ class NativeLockActivity : Activity() {
                 fadeIntoWallpaper(leave)
             }
         }
-        val began = android.os.SystemClock.elapsedRealtime()
-        var hurry = false
-        // Android says that the phone is unlocked a little before its own lock screen is gone. Until then it can give
-        // a see-through window the wallpaper of that lock screen, so this picture covers everything meanwhile.
+        // A see-through window that may show above Android's lock screen can get the wallpaper of that lock screen
+        // behind it. So this screen gives that right up first, while the picture still covers everything.
         val open = Runnable {
             if (glowing && openHome != null) {
                 openHome = null
-                val waited = android.os.SystemClock.elapsedRealtime() - began
-                LockDiary.note(if (present) "unlock: Android was done $waited ms after the second picture began"
-                    else "unlock: Android did not say within $waited ms that it was done")
                 if (keyguard.isKeyguardLocked) {
-                    handler.post(leave) // Locked again. The lock screen returns and nothing is shown behind it.
-                    return@Runnable
-                }
-                showHomeWallpaper()
-                handler.postDelayed(fade, if (hurry) AlivePolicy.SETTLE else AlivePolicy.fadeAt(waited) - waited)
+                    LockDiary.note("unlock: locked again during the second picture")
+                    handler.post(leave) // The lock screen returns and nothing is shown behind it.
+                } else showHomeWallpaper()
             }
         }
         openHome = open
         view.visibility = View.VISIBLE
+        var hurry = false
         // A touch skips the rest.
         view.setOnTouchListener { _, _ ->
             if (!hurry && !fading) {
                 hurry = true
-                if (openHome == null) {
-                    handler.removeCallbacks(fade)
-                    handler.post(fade)
-                }
+                val ready = openHome == null
+                open.run()
+                handler.removeCallbacks(fade)
+                handler.postDelayed(fade, if (ready) 0L else AlivePolicy.SETTLE)
             }
             true
         }
         view.start()
-        // Temporary, for scripts/diagnose_unlock.py: release at a chosen moment, or as 17.0.0 did (-1).
-        val moment = prefs.getInt("diagnose_release", 1500)
-        if (moment >= 0) handler.postDelayed(open, moment.toLong())
-        else {
+        // Temporary, for scripts/diagnose_unlock.py: -1 does as 17.0.0 did.
+        if (prefs.getInt("diagnose_release", 0) == -1) {
             openHome = null
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
             window.setFormat(android.graphics.PixelFormat.TRANSLUCENT)
-            handler.postDelayed(fade, AlivePolicy.DURATION + 60L)
-        }
+        } else handler.postDelayed(open, AlivePolicy.RELEASE)
+        handler.postDelayed(fade, AlivePolicy.DURATION + 60L)
     }
 
     /** The Home screen wallpaper gets ready behind this screen, which still covers it. */
@@ -715,7 +703,6 @@ class NativeLockActivity : Activity() {
     }
 
     private fun coverWallpaper() {
-        present = false
         openHome?.let(handler::removeCallbacks)
         openHome = null
         content?.animate()?.cancel()

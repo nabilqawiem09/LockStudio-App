@@ -30,13 +30,10 @@ internal object AlivePolicy {
     const val DURATION = 700L
     /** Then the lock screen fades into the Home screen wallpaper. */
     const val FADE = 200L
-    /** How long the second picture stays at most for Android to report that its own lock screen is gone. */
-    const val PATIENCE = 1500L
+    /** When this screen stops being one that may show above Android's lock screen, still covered by the picture. */
+    const val RELEASE = 500L
     /** What the Home screen wallpaper gets to appear behind the picture before it fades. */
     const val SETTLE = 250L
-
-    /** When to fade, counted from the start: after the effect, and not before the wallpaper is ready. */
-    fun fadeAt(opened: Long) = max(DURATION + 60L, opened + SETTLE)
 
     /** How much of the second picture shows: a soft start, like a lamp warming up, and a soft end. */
     fun glow(elapsed: Long): Float {
