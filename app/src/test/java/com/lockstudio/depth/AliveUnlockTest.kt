@@ -29,5 +29,8 @@ class AliveUnlockTest {
         }
     }
 
+    @Test fun theHomeWallpaperHasTimeToAppearBehindThePicture() =
+        assertTrue(AlivePolicy.RELEASE + AlivePolicy.SETTLE <= AlivePolicy.DURATION + 60L)
+
     @Test fun theSecondPictureBelongsToTheWallpaper() = assertTrue(AliveUnlock.FILE in WallpaperProfiles.fileNames)
 }
