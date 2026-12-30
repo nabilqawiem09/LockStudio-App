@@ -17,6 +17,8 @@ class FocusProbe : BroadcastReceiver() {
                 DepthStore.prefs(context).edit().putString(LockShortcutPolicy.key(false), "focus")
                     .putLong("revision", System.currentTimeMillis()).commit()
             }
+            // [BARU] As a tap on a mode in LockStudio.
+            "switch" -> FocusModes.switch(context, intent.getStringExtra("id"))
             "clear" -> {
                 FocusModes.list(context).forEach { FocusModes.delete(context, it.id) }
                 DepthStore.prefs(context).edit().remove(LockShortcutPolicy.key(false)).commit()
