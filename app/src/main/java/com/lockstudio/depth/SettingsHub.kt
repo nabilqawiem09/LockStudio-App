@@ -70,6 +70,7 @@ internal class SettingsHub(private val a: Activity, private val roots: List<Line
     private val screens = listOf(
         Screen("digits", SettingsCategory.APPEARANCE, "Setiap angka jam", "Single clock digits", "digit angka nombor number", DigitEditorActivity::class.java),
         Screen("routines", SettingsCategory.AUTOMATION, "Rutin", "Routines", "automatik automatic jadual schedule masa time mengecas charging wifi bluetooth", RoutinesActivity::class.java),
+        Screen("connect", SettingsCategory.AUTOMATION, "Studio Connect", "Studio Connect", "launcher spatial flow sambung connect segerak sync fokus focus transition animasi", StudioConnectActivity::class.java),
         Screen("prayer", SettingsCategory.WIDGETS, "Waktu solat, Hijri dan kiblat", "Prayer times, Hijri and qibla", "jakim zon zone azan subuh fajr kiblat", PrayerActivity::class.java),
         Screen("rules", SettingsCategory.NOTIFICATIONS, "Orang penting, susunan dan sejarah", "Important people, order and history", "peraturan rules priority privasi privacy", NotificationRulesActivity::class.java),
         Screen("gesture_page", SettingsCategory.LOCKSCREEN, "Gesture dan mod poket", "Gestures and pocket mode", "double tap swipe leret tekan", LockGesturesActivity::class.java),

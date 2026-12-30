@@ -83,6 +83,9 @@ class FocusModesActivity : Activity() {
                 !RoutineEngine.on(this) -> t("Dijeda", "Paused")
                 else -> t("${routines.count { it.enabled }} hidup", "${routines.count { it.enabled }} on")
             })
+        // [BARU] The launcher's modes, when it is on this phone.
+        FlowUi.row(StudioSettingsUi.row(auto, "") { startActivity(Intent(this, StudioConnectActivity::class.java)) },
+            "Studio Connect", StudioConnectActivity.status(this, StudioLink.get(this).status))
         val fast = StudioSettingsUi.section(root, t("Tukar dengan cepat", "Switch quickly"))
         val side = listOf(true, false).firstOrNull { LockShortcutPolicy.read(this, it) == "focus" }
         val button = StudioSettingsUi.row(fast, "") { chooseButton(side) }

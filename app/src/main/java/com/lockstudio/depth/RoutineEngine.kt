@@ -182,7 +182,7 @@ internal object RoutineEngine {
         if (target != null) {
             // An open settings screen or editor shows the look in use; changing it there would mix the two.
             if (LockDiary.screensOpen()) return
-            FocusModes.switch(c, target.ifEmpty { null })
+            FocusModes.switch(c, target.ifEmpty { null }, self = true)
         }
         notices = if (decision.state.routine.isEmpty()) 0 else winner?.notices ?: 0
         if (decision.state == state) return
