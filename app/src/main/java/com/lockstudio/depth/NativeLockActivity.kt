@@ -583,7 +583,7 @@ class NativeLockActivity : Activity() {
     /** The second picture is read while the display is still off, so that unlocking never waits for it. */
     private fun prepareLit(root: FrameLayout) {
         val turn = ++litTurn // A picture still being read for an earlier wallpaper is dropped.
-        if (SafeMode.plain || !AliveUnlock.wanted(this)) return
+        if (SafeMode.plain || StudioWall.linked(artwork) || !AliveUnlock.wanted(this)) return // [BARU] The second picture belongs to the own wallpaper.
         val app = applicationContext
         Thread {
             val picture = AliveUnlock.load(app) ?: return@Thread
@@ -708,11 +708,12 @@ class NativeLockActivity : Activity() {
     }
 
     private fun leaveUnlocked(alive: Boolean) {
-        if (requesting) finishAfterUnlock()
+        if (requesting) finishAfterUnlock(alive)
         else if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) {
             StudioAppearance.unlockSound(this)
             closeWithoutUnlock("unlocked")
-            if (alive) dissolve()
+            if (StudioMotion.leave(this, alive)) overridePendingTransition(0, R.anim.studio_connect_fade) // [BARU]
+            else if (alive) dissolve()
         }
     }
 
@@ -885,7 +886,7 @@ class NativeLockActivity : Activity() {
         drawing?.invalidate()
     }
 
-    private fun finishAfterUnlock() {
+    private fun finishAfterUnlock(faded: Boolean) {
         if (finished || !power.isInteractive || keyguard.isDeviceLocked ||
             keyguard.isKeyguardLocked) return
         finished = true
@@ -893,6 +894,7 @@ class NativeLockActivity : Activity() {
         setShowWhenLocked(false)
         StudioAppearance.unlockSound(this)
         var directLaunch=false
+        val home = !pendingEditor && !pendingNotifications && !pendingCamera // [BARU]
         try {
             if (pendingEditor) openStudioEditor(this)
             else if (pendingNotifications) {
@@ -920,7 +922,8 @@ class NativeLockActivity : Activity() {
         } finally {
             // Avoid removing a newly launched destination if it joins the current task.
             if(directLaunch)finish() else finishAndRemoveTask()
-            dissolve()
+            if (home && StudioMotion.leave(this, faded)) overridePendingTransition(0, R.anim.studio_connect_fade) // [BARU]
+            else dissolve()
         }
     }
 

@@ -374,7 +374,7 @@ internal open class MultiStyleDepthClockView @JvmOverloads constructor(
         val sequence=wakeSequence()?.takeIf{WakeSequence.running(it)}
         val alpha=if(sequence!=null)(255f*WakeSequence.progress(WakeSequence.Stage.CLOCK,sequence)).roundToInt() else if(fade)ScreenMotionPolicy.clockOpacity(elapsed) else 255
         val album=if(visible)albumBackdrop() else {releaseMediaLayers();mediaSource=null;mediaKey="";mediaCheckAt=0L;null} // [BARU] No hidden album cache.
-        val cinematicActive=album==null&&motion&&prefs.getBoolean("master_animate",true)&&!prefs.getBoolean("master_low_power",false)&&(allowAlbumBackdrop||allowCinematicPreview)&&CinematicStudio.enabled(context)
+        val cinematicActive=album==null&&motion&&prefs.getBoolean("master_animate",true)&&!prefs.getBoolean("master_low_power",false)&&(allowAlbumBackdrop||allowCinematicPreview)&&CinematicStudio.enabled(context)&&!StudioWall.linked(layerProvider()) // [BARU]
         val cinematic=if(cinematicActive)CinematicStudio.frame(context) else null
         displayArtwork=album?:cinematic?:layerProvider()
         val zooming=motion&&sampleStyle==null&&prefs.getBoolean("wallpaper_wake_zoom",false)&&

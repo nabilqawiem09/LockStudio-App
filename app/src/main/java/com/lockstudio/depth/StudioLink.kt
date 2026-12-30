@@ -17,7 +17,9 @@ class StudioDoor : Door() { override fun link() = StudioLink.get(context!!) }
 /** [BARU] LockStudio's half of Studio Connect. Without the launcher it does nothing, and nothing here is needed for the lock screen to work. */
 internal object StudioLink {
     @Volatile private var made: Link? = null
-    fun get(c: Context): Link = made ?: synchronized(this) { made ?: Link(c.applicationContext, LockHost(c.applicationContext)).also { made = it } }
+    fun get(c: Context): Link = made ?: synchronized(this) { made ?: Link(c.applicationContext, LockHost(c.applicationContext)).also { made = it; val app = c.applicationContext; it.listeners += { StudioWall.follow(app, it) } } }
+    /** Null until something has asked for the link. */
+    val known: Link? get() = made
 
     /** The first lock screen of a new process goes first. */
     fun start(c: Context) { val app = c.applicationContext; Handler(Looper.getMainLooper()).postDelayed({ runCatching { get(app).touch() } }, 6_000) }

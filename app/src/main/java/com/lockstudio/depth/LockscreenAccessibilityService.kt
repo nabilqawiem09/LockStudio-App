@@ -122,7 +122,7 @@ class LockscreenAccessibilityService : AccessibilityService() {
         val context = applicationContext
         Thread {
             val saved = try {
-                if (SafeMode.plain) null else DepthStore.load(context)?.also {
+                if (SafeMode.plain) null else (StudioWall.layers(context) ?: DepthStore.load(context))?.also { // [BARU]
                     it.background.prepareToDraw(); it.foreground.prepareToDraw()
                     it.scene?.prepareToDraw(); it.portrait?.prepareToDraw(); it.spatial?.prepareToDraw()
                 }
@@ -558,6 +558,12 @@ class LockscreenAccessibilityService : AccessibilityService() {
                 if(root!=null)warmArtwork { saved ->
                     if(root!=null){layers=saved;if(saved==null)removeOverlay() else artwork?.invalidate()}
                 } else warmArtwork()
+            }
+            // [BARU] Another picture without another wallpaper: whoever waits for the one being read gets the new one.
+            StudioWall.KEY -> {
+                val waiting = artworkReady; artworkReady = null
+                cachedArtwork = null; cachedRevision = Long.MIN_VALUE; warmingRevision = null
+                if (root != null) warmArtwork { saved -> waiting?.invoke(saved); if (root != null && saved != null) { layers = saved; artwork?.invalidate() } } else warmArtwork(waiting)
             }
             "allow_screenshots" -> {
                 // [BARU] Apply only to our decorative overlay, never the system keyguard.

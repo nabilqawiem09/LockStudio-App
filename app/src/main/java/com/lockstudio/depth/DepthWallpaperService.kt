@@ -338,7 +338,7 @@ internal class DepthRenderer {
             // [BARU] Protected Auto Portrait must never expose reconstructed
             // background patches through an incomplete person matte.
             !PortraitStudio.safeFlatPortrait(PortraitStudio.settings(prefs))&&
-            ScenicDepthMask.key(prefs).isEmpty() // [BARU] A saved contour applies in every mode.
+            (StudioWall.linked(layers)||ScenicDepthMask.key(prefs).isEmpty()) // [BARU] A saved contour applies in every mode.
         }
         if (layers != null) {
             // [BARU] No blur computation on the frame path.
@@ -427,7 +427,7 @@ internal class DepthRenderer {
             }
         }
         // [BARU] Fit clock geometry against the same mask that will obscure it.
-        val key=if(!albumMode&&!cinematicMode&&!aquatic&&maskSource=="auto")ScenicDepthMask.key(prefs) else "" // [BARU] Shared manual contour.
+        val key=if(!albumMode&&!cinematicMode&&!aquatic&&maskSource=="auto"&&!StudioWall.linked(layers))ScenicDepthMask.key(prefs) else "" // [BARU] Shared manual contour.
         if(key!=manualKey){manualKey=key;manualPath=ScenicDepthMask.path(key)}
         val mask=manualPath
         // [BARU] The visible water moves with the picture; the fit uses the stationary crop.

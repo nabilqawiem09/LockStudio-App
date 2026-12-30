@@ -82,10 +82,10 @@ internal object LookEdit {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeFile(f.path, o)
             return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = if (o.outHeight >= 1900) 2 else 1 }) }
         val back = load("background.png") ?: return null; val front = load("foreground.png") ?: return null
-        val layers = DepthStore.Layers(back, front, load("scene.png")?.takeIf { it.width == back.width }, load("portrait.png")?.takeIf { it.width == back.width })
+        val layers = (if (FocusModes.activeId(p) == id) StudioWall.layers(c) else null) ?: DepthStore.Layers(back, front, load("scene.png")?.takeIf { it.width == back.width }, load("portrait.png")?.takeIf { it.width == back.width })
         val shown = Shown(c, KeptPrefs(values))
         val task = FutureTask {
-            WallpaperFrame.set(layers, WallpaperFrame.read(DepthStore.prefs(shown)))
+            if (!StudioWall.linked(layers)) WallpaperFrame.set(layers, WallpaperFrame.read(DepthStore.prefs(shown)))
             Bitmap.createBitmap(WIDE, HIGH, Bitmap.Config.ARGB_8888).also { DepthRenderer().render(Canvas(it), shown, layers, WIDE, HIGH, notificationCountOverride = 0, effects = false) }
         }
         // The parts it is drawn with belong to the main thread.
