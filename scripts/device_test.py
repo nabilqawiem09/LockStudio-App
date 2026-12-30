@@ -99,7 +99,8 @@ def stock_lock_wallpaper(tries):
         first = next((at for at, frame in enumerate(frames) if all(map(is_lit, frame))), None)
         rest = [] if first is None else frames[first:]
         red = [at for at, frame in enumerate(rest) if sum(r > 140 and g < 130 for r, g, _ in frame) > 1]
-        print(f"      unlock {number + 1}: {len(rest)} frames after the picture, red in {red[:20]}: "
+        early = [frame for frame in frames[:first] if sum(r > 140 and g < 130 for r, g, _ in frame) > 1]
+        print(f"      unlock {number + 1}: red in {len(early)} frames before the picture, {len(rest)} after it, red in {red[:20]}: "
               f"{list(dict.fromkeys(rest))[:24]}", flush=True)
         filmed += len(set(rest)) > 1
         wrong += bool(red)
@@ -199,6 +200,9 @@ filmed, wrong = stock_lock_wallpaper(8)
 print(f"      {filmed} unlocks filmed, {wrong} with the wallpaper of Android's own lock screen")
 check("unlocks are filmed with two wallpapers", filmed >= 4)
 check("the wallpaper of Android's own lock screen stays unseen after the picture", wrong == 0)
+waits = re.findall(r"unlock: Android (?:was done|did not say).*", history())
+print("      " + "; ".join(waits))
+check("Android reports when an unlock is complete", any("was done" in line for line in waits))
 # A swipe up brings Android's PIN screen, also when it comes right after the screen turns on.
 for pause in (.2, .8, 2):
     check(f"no swipe on LockStudio is lost {pause} s after waking",

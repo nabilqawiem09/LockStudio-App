@@ -29,5 +29,11 @@ class AliveUnlockTest {
         }
     }
 
+    @Test fun thePictureStaysUntilTheHomeWallpaperIsReady() {
+        assertEquals(AlivePolicy.DURATION + 60L, AlivePolicy.fadeAt(0L))
+        assertEquals(AlivePolicy.DURATION + 60L, AlivePolicy.fadeAt(300L))
+        assertEquals(900L + AlivePolicy.SETTLE, AlivePolicy.fadeAt(900L))
+    }
+
     @Test fun theSecondPictureBelongsToTheWallpaper() = assertTrue(AliveUnlock.FILE in WallpaperProfiles.fileNames)
 }
