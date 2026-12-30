@@ -235,7 +235,7 @@ internal object SmartWidgets {
     fun material(c:Context,id:String):String{
         val p=DepthStore.prefs(c)
         val fallback=p.getString("smart_global_material","Frost").orEmpty().takeIf{it in materials}?:"Frost"
-        return p.getString("smart_material_$id",fallback).orEmpty().takeIf{it in materials}?:fallback
+        return StudioLook.material(p,p.getString("smart_material_$id",null)?.takeIf{it in materials},fallback) // [BARU]
     }
     // [BARU] Shared widget toggles use the same real selection store as the renderer.
     fun setEnabled(c:Context,id:String,on:Boolean):Boolean{

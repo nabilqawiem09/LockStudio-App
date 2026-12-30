@@ -44,7 +44,7 @@ internal object LockShortcutPicker {
         val current=LockShortcutPolicy.read(a,left)
         val title=if(left)t(a,"Shortcut kiri","Left shortcut") else t(a,"Shortcut kanan","Right shortcut")
         fun save(id:String){if(!LockNotificationService.unlocked(a))return;DepthStore.prefs(a).edit()
-            .putString(LockShortcutPolicy.key(left),LockShortcutPolicy.normalize(id,left)).apply();changed()}
+            .putString(LockShortcutPolicy.key(left),LockShortcutPolicy.normalize(id,left)).apply();StudioLink.known?.let{StudioWall.follow(a.applicationContext,it)};changed()}
         val ids=LockShortcutPolicy.builtins
         val labels=ids.map{label(a,it)}+t(a,"Pilih aplikasi lain…","Choose another app…")
         val selected=ids.indexOf(current).let{if(it<0)ids.size else it}
@@ -73,6 +73,7 @@ internal object LockShortcutPicker {
 internal object OrbitChromePreview {
     // [BARU] Installed app icons are decoded once, never on every animation frame.
     private val appIcons=android.util.LruCache<String,Bitmap>(24)
+    fun forget()=appIcons.evictAll() // [BARU]
     fun icon(context:Context,canvas:Canvas,key:String,x:Float,cy:Float,density:Float,paint:Paint,selected:Boolean=false){
         fun dp(value:Float)=value*density
         paint.reset();paint.isAntiAlias=true;paint.color=if(selected)WallpaperPalette.now?.card?:Color.WHITE else WallpaperPalette.now?.ink?:Color.WHITE;paint.style=Paint.Style.STROKE
@@ -80,7 +81,8 @@ internal object OrbitChromePreview {
         if(!LockShortcutPolicy.visible(key))return // [BARU]
         LockShortcutPolicy.appPackage(key)?.let{pkg->
             val bitmap=appIcons.get(pkg)?:runCatching{
-                val drawable=context.packageManager.getApplicationIcon(pkg)
+                // [BARU] The launcher's icon while the two are kept in step.
+                val drawable=StudioLook.icon(context,pkg)?.let{android.graphics.drawable.BitmapDrawable(context.resources,it)}?:context.packageManager.getApplicationIcon(pkg)
                 Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888).also{b->drawable.setBounds(0,0,b.width,b.height);drawable.draw(Canvas(b));appIcons.put(pkg,b)}
             }.getOrNull()
             if(bitmap!=null&&!bitmap.isRecycled){

@@ -115,7 +115,9 @@ class Shared(val parts: Map<Topic, Part> = emptyMap()) {
     fun wall(mode: WallMode = wall, picture: String = this.picture): JSONObject = JSONObject().put("mode", mode.id).put("picture", picture)
 
     val motion: Motion get() = Motion.of(json(Topic.MOTION))
+    /** How the launcher looks: `dark`, `material`, and `icons`, a number that changes with them. Null until it has said so. */
     val look: JSONObject? get() = parts[Topic.LOOK]?.json
+    fun look(dark: Boolean, material: String, icons: Int): JSONObject = JSONObject().put("dark", dark).put("material", material).put("icons", icons)
 
     fun toJson(): JSONObject = JSONObject().apply { for ((t, p) in parts) put(t.id, JSONObject().put("at", p.at).put("by", p.by.name.lowercase()).put("v", p.json)) }
     override fun equals(other: Any?) = other is Shared && other.parts == parts
@@ -162,8 +164,7 @@ internal object Clean {
         }
         Topic.WALL -> JSONObject().put("mode", WallMode.of(v.optString("mode")).id).put("picture", v.optString("picture").takeIf { PICTURE.matches(it) }.orEmpty())
         Topic.MOTION -> Motion.of(v).toJson()
-        Topic.LOOK -> JSONObject().put("dark", v.optBoolean("dark", true)).put("accent", v.optInt("accent", 0x2F6FED).coerceIn(0, 0xFFFFFF))
-            .put("material", v.optString("material").takeIf { it in MATERIALS } ?: "frost").put("opacity", v.optInt("opacity", 60).coerceIn(0, 100)).put("corner", v.optInt("corner", 28).coerceIn(0, 48))
+        Topic.LOOK -> JSONObject().put("dark", v.optBoolean("dark", true)).put("material", v.optString("material").takeIf { it in MATERIALS } ?: "frost").put("icons", v.optInt("icons", 0).coerceAtLeast(0))
     }
-    val MATERIALS = listOf("clear", "frost", "liquid", "smoked", "matte", "solid")
+    val MATERIALS = listOf("clear", "frost", "liquid", "smoked", "matte", "solid", "titanium", "metal")
 }

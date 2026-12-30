@@ -47,7 +47,8 @@ internal object StudioWall {
         return if (link.status == Status.ABSENT || link.status == Status.STRANGER || link.status == Status.OFF_THERE || link.status == Status.UNLIKE) "" else link.doc.picture
     }
 
-    fun follow(c: Context, link: Link) { work.execute { runCatching { sync(c, link) }.onFailure { Log.w("StudioWall", "The launcher's picture was not taken over", it) } } }
+    fun follow(c: Context, link: Link) { work.execute { runCatching { sync(c, link) }.onFailure { Log.w("StudioWall", "The launcher's picture was not taken over", it) }
+        runCatching { StudioLook.sync(c, link) }.onFailure { Log.w("StudioWall", "The launcher's look was not taken over", it) } } }
 
     private fun sync(c: Context, link: Link) {
         val want = wanted(link); val now = id(c)
@@ -72,9 +73,9 @@ internal object StudioWall {
         } finally { part.deleteRecursively() }
     }
 
-    private fun take(link: Link, from: String, to: File): Boolean {
+    internal fun take(link: Link, from: String, to: File, most: Long = BYTES): Boolean {
         val f = link.open(from) ?: return false
-        ParcelFileDescriptor.AutoCloseInputStream(f).use { i -> to.outputStream().use { o -> bounded(i, BYTES) { b, n -> o.write(b, 0, n) } } }
+        ParcelFileDescriptor.AutoCloseInputStream(f).use { i -> to.outputStream().use { o -> bounded(i, most) { b, n -> o.write(b, 0, n) } } }
         return to.length() > 0
     }
 

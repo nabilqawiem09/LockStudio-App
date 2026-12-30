@@ -59,7 +59,9 @@ private class LockHost(val c: Context) : Host {
             "copy" -> try { JSONObject().put("id", FocusModes.copy(c, id.ifEmpty { null }, arg.optString("name")).id) } catch (e: FocusModes.NoWallpaper) { JSONObject().put("error", "picture") } catch (e: FocusModes.Busy) { JSONObject().put("error", "busy") } catch (e: IllegalArgumentException) { JSONObject().put("error", "full") }
             "rename" -> if (id.isEmpty() || FocusModePolicy.name(arg.optString("name")).isEmpty()) null else { FocusModes.rename(c, id, arg.optString("name")); JSONObject() }
             // Deleting a look also deletes its picture, so the launcher can only untie it. That stays with the user, in LockStudio.
-            "edit" -> { val set = LookEdit.check(arg.optJSONObject("set") ?: JSONObject()) ?: return null; LookEdit.write(c, id, set); LookEdit.read(c, id) }
+            "edit" -> { val set = LookEdit.check(arg.optJSONObject("set") ?: JSONObject()) ?: return null
+                if (!StudioLink.get(c).doc.on(studio.connect.Share.NOTIFICATIONS) && set.keys.any { "notif" in it }) return null
+                LookEdit.write(c, id, set); LookEdit.read(c, id) }
             "draw" -> { val set = LookEdit.check(arg.optJSONObject("set") ?: JSONObject()) ?: return null
                 LookEdit.picture(c, id, set, shot(id))?.let { JSONObject().put("file", "look/${id.ifEmpty { "normal" }}") } }
             else -> null
