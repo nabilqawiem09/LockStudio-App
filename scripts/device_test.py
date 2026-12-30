@@ -57,6 +57,55 @@ def away(colour):
     return max(abs(a - b) for a, b in zip(colour, LIT))
 
 
+def film_unlock(name, slower, swipe=False):
+    """Unlock while the screen is recorded. Animations can be slowed, because an emulator records few frames."""
+    recorder = subprocess.Popen(["adb", "shell", f"screenrecord --size 320x720 --time-limit 60 /sdcard/{name}"],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    time.sleep(1.5)
+    sh(f"settings put global animator_duration_scale {slower}")
+    if swipe:
+        swipe_up()  # As a person does it: LockStudio asks Android for the PIN screen and opens the Home screen itself.
+    unlock()
+    wait(lambda: LOCK not in front(), 8)
+    time.sleep(1.5)
+    # The recorder keeps the last frames back until newer ones come, and a still Home screen gives none.
+    # A shown touch at the edge does, away from the middle column that recorded() looks at.
+    sh("settings put system show_touches 1")
+    for _ in range(8):
+        sh("input tap 30 1300")
+    sh("settings put system show_touches 0")
+    time.sleep(2)
+    sh("pkill -INT screenrecord")
+    sh("settings put global animator_duration_scale 1")
+    said = recorder.communicate(timeout=30)[0].decode(errors="replace").strip()
+    home()
+    return recorded(name), said
+
+
+def stock_lock_wallpaper(tries):
+    """
+    How many unlocks were filmed after the second picture, and how many of them showed the wallpaper of Android's own
+    lock screen. It is red here and the Home screen is green, so neither the picture nor its fade can look like it.
+    """
+    colour = lambda red, green, blue: (255 << 24 | red << 16 | green << 8 | blue) - (1 << 32)
+    sh(f"am broadcast -W -n {APP}/.BackupProbe -a wallpapers --ei home {colour(30, 160, 70)} --ei lock {colour(200, 20, 60)}")
+    time.sleep(3)
+    filmed = wrong = 0
+    for number in range(tries):
+        sleep()
+        wake()
+        shown()
+        frames, _ = film_unlock(f"wallpaper-{number}.mp4", 1 if number % 2 else 5, swipe=True)
+        first = next((at for at, frame in enumerate(frames) if all(map(is_lit, frame))), None)
+        rest = [] if first is None else frames[first:]
+        red = [at for at, frame in enumerate(rest) if sum(r > 140 and g < 130 for r, g, _ in frame) > 1]
+        print(f"      unlock {number + 1}: {len(rest)} frames after the picture, red in {red[:20]}: "
+              f"{list(dict.fromkeys(rest))[:24]}", flush=True)
+        filmed += len(set(rest)) > 1
+        wrong += bool(red)
+    return filmed, wrong
+
+
 def comes_alive():
     """Unlock while the screen is recorded: a single screenshot can take longer than the whole effect."""
     shows = False
@@ -64,27 +113,7 @@ def comes_alive():
         sleep()
         wake()
         shown()
-        name = f"alive-{number}.mp4"
-        recorder = subprocess.Popen(["adb", "shell", f"screenrecord --size 320x720 --time-limit 60 /sdcard/{name}"],
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        time.sleep(1.5)
-        # An emulator records few frames, so the fade takes a second here instead of a fifth of it.
-        sh("settings put global animator_duration_scale 5")
-        unlock()
-        wait(lambda: LOCK not in front(), 8)
-        time.sleep(1.5)
-        # The recorder keeps the last frames back until newer ones come, and a still Home screen gives none.
-        # A shown touch at the edge does, away from the middle column that recorded() looks at.
-        sh("settings put system show_touches 1")
-        for _ in range(8):
-            sh("input tap 30 1300")
-        sh("settings put system show_touches 0")
-        time.sleep(2)
-        sh("pkill -INT screenrecord")
-        sh("settings put global animator_duration_scale 1")
-        said = recorder.communicate(timeout=30)[0].decode(errors="replace").strip()
-        home()
-        frames = recorded(name)
+        frames, said = film_unlock(f"alive-{number}.mp4", 5)
         print(f"      {len(frames)} frames while unlocking: {list(dict.fromkeys(frames))[:60]} {said}", flush=True)
         full = [at for at, frame in enumerate(frames) if all(map(is_lit, frame))]
         if full:
@@ -166,6 +195,10 @@ alive, fades = comes_alive()
 check("the second picture shows while unlocking", alive)
 check("the second picture fades away as a whole", fades)
 check("the app notes the second picture", "unlock: second picture" in history())
+filmed, wrong = stock_lock_wallpaper(8)
+print(f"      {filmed} unlocks filmed, {wrong} with the wallpaper of Android's own lock screen")
+check("unlocks are filmed with two wallpapers", filmed >= 4)
+check("the wallpaper of Android's own lock screen stays unseen after the picture", wrong == 0)
 # A swipe up brings Android's PIN screen, also when it comes right after the screen turns on.
 for pause in (.2, .8, 2):
     check(f"no swipe on LockStudio is lost {pause} s after waking",
