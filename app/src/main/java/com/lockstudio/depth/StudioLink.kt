@@ -56,7 +56,7 @@ private class LockHost(val c: Context) : Host {
             "styles" -> JSONObject().put("styles", JSONArray().apply { LookEdit.styles.forEach { put(JSONObject().put("id", it.name).put("name", "${it.title} · ${it.collection.name.lowercase().replaceFirstChar(Char::uppercase)}")) } })
                 .put("depths", JSONArray().apply { LookEdit.depths.forEach { put(JSONObject().put("id", it.name).put("name", it.title)) } }).put("materials", JSONArray(SmartWidgets.materials))
             "look" -> LookEdit.read(c, id)
-            "copy" -> try { JSONObject().put("id", FocusModes.copy(c, id.ifEmpty { null }, arg.optString("name")).id) } catch (e: FocusModes.NoWallpaper) { JSONObject().put("error", "picture") } catch (e: FocusModes.Busy) { JSONObject().put("error", "busy") } catch (e: IllegalArgumentException) { JSONObject().put("error", "full") }
+            "copy" -> try { JSONObject().put("id", FocusModes.copy(c, id.ifEmpty { null }, arg.optString("name")).id) } catch (e: FocusModes.NoWallpaper) { JSONObject().put("error", "picture") } catch (e: FocusModes.Busy) { JSONObject().put("error", "busy") } catch (e: IllegalArgumentException) { android.util.Log.w("StudioLink", "The look was not copied", e); JSONObject().put("error", if (FocusModes.list(c).size >= FocusModePolicy.LIMIT) "full" else "other") }
             "rename" -> if (id.isEmpty() || FocusModePolicy.name(arg.optString("name")).isEmpty()) null else { FocusModes.rename(c, id, arg.optString("name")); JSONObject() }
             // Deleting a look also deletes its picture, so the launcher can only untie it. That stays with the user, in LockStudio.
             "edit" -> { val set = LookEdit.check(arg.optJSONObject("set") ?: JSONObject()) ?: return null
