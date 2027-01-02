@@ -811,6 +811,22 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 lineTo(cx-size*.16f,cy+size*.5f);lineTo(cx+size*.34f,cy-size*.1f);lineTo(cx+size*.03f,cy-size*.1f);close()
             },p)
         }
+        // A small phone before the phone's name, the Bluetooth sign before any other device.
+        fun mark(item:NamedBattery.Item,x:Float,cy:Float,height:Float){
+            p.reset();p.isAntiAlias=true;p.style=Paint.Style.STROKE;p.strokeCap=Paint.Cap.ROUND;p.strokeJoin=Paint.Join.ROUND
+            p.strokeWidth=height*.11f;p.color=ink
+            p.setShadowLayer(dp(2f),0f,dp(.4f),if(dark)0xb3ffffff.toInt() else 0x99000000.toInt())
+            val half=height*.5f
+            if(item.key==NamedBatteryPolicy.PHONE){
+                canvas.drawRoundRect(x,cy-half,x+height*.6f,cy+half,height*.15f,height*.15f,p)
+                canvas.drawLine(x+height*.23f,cy+half*.62f,x+height*.37f,cy+half*.62f,p)
+            } else canvas.drawPath(Path().apply{
+                val mid=x+height*.3f;val side=height*.25f
+                moveTo(mid-side,cy-half*.5f);lineTo(mid+side,cy+half*.5f);lineTo(mid,cy+half);lineTo(mid,cy-half)
+                lineTo(mid+side,cy-half*.5f);lineTo(mid-side,cy+half*.5f)
+            },p)
+            p.clearShadowLayer()
+        }
         if(NamedBattery.list(c)){
             val pad=dp(14f);val left=r.left+pad;val right=r.right-pad
             val percentWidth=dp(34f)
@@ -818,7 +834,9 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             if(items.size==1){
                 val item=items[0];val size=min(14f,r.height()/dp(1f)*.25f)
                 val shift=if(item.charging)dp(size)*.95f else 0f
-                write(item.name,left,r.top+r.height()*.42f,size,ink,right-left-percentWidth-dp(6f)-shift,false)
+                val tall=dp(size)*1.15f;val indent=tall*.6f+dp(size)*.45f
+                mark(item,left+tall*.06f,r.top+r.height()*.42f-dp(size)*.35f,tall)
+                write(item.name,left+indent,r.top+r.height()*.42f,size,ink,right-left-percentWidth-dp(6f)-shift-indent,false)
                 write(value(item),right-percentWidth/2f,r.top+r.height()*.42f,size,ink,percentWidth,true)
                 if(item.charging)bolt(right-percentWidth-shift*.55f,r.top+r.height()*.42f-dp(size)*.35f,dp(size)*.85f,level(100))
                 bar(canvas,left,right,r.top+r.height()*.68f,min(dp(6f),r.height()*.11f),item.percent,level(item.percent),track)
@@ -829,7 +847,9 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             val nameWidth=(right-left)*.42f
             for((i,item) in items.withIndex()){
                 val cy=r.top+inset+line*(i+.5f);val base=cy+dp(size)*.36f
-                write(item.name,left,base,size,ink,nameWidth-dp(6f),false)
+                val tall=dp(size)*1.1f;val indent=tall*.6f+dp(size)*.4f
+                mark(item,left+tall*.06f,cy,tall)
+                write(item.name,left+indent,base,size,ink,nameWidth-dp(6f)-indent,false)
                 write(value(item),right-percentWidth/2f+dp(3f),base,size,ink,percentWidth,true)
                 val end=right-percentWidth-(if(items.any{it.charging})dp(10f) else dp(2f))
                 bar(canvas,left+nameWidth,end,cy,min(dp(5f),line*.3f),item.percent,level(item.percent),track)
