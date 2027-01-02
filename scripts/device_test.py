@@ -48,6 +48,11 @@ def blend(frame, picture, home):
     return False
 
 
+def near(frame, home):
+    """Whether a frame is the Home screen already, give or take what is left of the last tenth of a fade."""
+    return all(abs(seen - behind) < 16 for colours in zip(frame, home) for seen, behind in zip(*colours))
+
+
 def is_lit(colour):
     return away(colour) < 40
 
@@ -127,6 +132,10 @@ def comes_alive():
                 continue
             # Sliding away would show the picture unchanged in one part of the screen after it has left another.
             slides = any(min(map(away, frame)) < 25 and max(map(away, frame)) > 110 for frame in rest)
+            if not slides and all(near(frame, rest[-1]) for frame in rest):
+                # Only the Home screen came after the picture: the recorder missed every frame between them. This
+                # recording cannot tell either, and a picture that is simply cut away fails in all of them.
+                continue
             return True, not slides and any(blend(frame, frames[full[-1]], rest[-1]) for frame in rest)
     return shows, False
 

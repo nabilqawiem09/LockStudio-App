@@ -17,7 +17,7 @@ internal data class FocusMode(val id: String, val name: String)
 
 /** The list of modes, without any Android parts. */
 internal object FocusModePolicy {
-    const val LIMIT = 8
+    const val LIMIT = 40 // [BARU] Was 8. 17.1.0 betas allowed more, and a mode beyond the limit would be lost from the list.
     const val NAME_LENGTH = 30
     private val id = Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 

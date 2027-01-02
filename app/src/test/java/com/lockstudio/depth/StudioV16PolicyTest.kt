@@ -143,8 +143,8 @@ class StudioV16PolicyTest {
 
     // [BARU] The stable updater must accept the real model-sized APK and correct repository.
     @Test fun finalUpdaterUsesOwnerRepositoryAndBoundedRealApk(){
-        assertEquals("https://api.github.com/repos/nabilqawiem05/LockStudio",StudioUpdatePolicy.API)
-        assertEquals("https://github.com/nabilqawiem05/LockStudio/releases/latest",StudioUpdatePolicy.RELEASE)
+        assertEquals("https://api.github.com/repos/nabilqawiem09/LockStudio-App",StudioUpdatePolicy.API)
+        assertEquals("https://github.com/nabilqawiem09/LockStudio-App/releases/latest",StudioUpdatePolicy.RELEASE)
         assertTrue(StudioUpdatePolicy.acceptsSize(153176503L))
         assertTrue(StudioUpdatePolicy.acceptsSize(256L*1024*1024))
         assertFalse(StudioUpdatePolicy.acceptsSize(0L))

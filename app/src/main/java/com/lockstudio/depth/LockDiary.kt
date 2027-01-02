@@ -18,6 +18,7 @@ import java.util.concurrent.Executors
 class LockStudioApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        runCatching { ConnectLeftovers.clear(this) } // [BARU] Before anything reads the settings.
         LockDiary.install(this)
         SafeMode.install(this)
         runCatching { LockGuard.install(this) }

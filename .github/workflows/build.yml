@@ -51,6 +51,9 @@ jobs:
   # The lock screen on real Android versions: bank app, call, update and crash.
   device:
     needs: check
+    # Once the repository is private these jobs cost about 130 of the 2,000 free minutes a month,
+    # so they then run only when started by hand.
+    if: ${{ !inputs.publish && (!github.event.repository.private || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -86,6 +89,9 @@ jobs:
   # Hundreds of locks with music, notifications, changing looks and restarts, to find rare faults.
   stress:
     needs: check
+    # Once the repository is private these jobs cost about 130 of the 2,000 free minutes a month,
+    # so they then run only when started by hand.
+    if: ${{ !inputs.publish && (!github.event.repository.private || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:

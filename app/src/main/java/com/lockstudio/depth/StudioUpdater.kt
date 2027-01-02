@@ -27,8 +27,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 // [BARU] Release transport contract, shared with JVM regression tests.
 internal object StudioUpdatePolicy {
-    const val API="https://api.github.com/repos/nabilqawiem05/LockStudio"
-    const val RELEASE="https://github.com/nabilqawiem05/LockStudio/releases/latest"
+    const val API="https://api.github.com/repos/nabilqawiem09/LockStudio-App"
+    const val RELEASE="https://github.com/nabilqawiem09/LockStudio-App/releases/latest"
     const val MAX_APK=256L*1024*1024 // [BARU] Bundled vision models exceed the old 100 MiB cap.
     fun acceptsAsset(name:String,version:String)=name=="app-debug.apk"||name=="LockStudio-V${version}-FINAL.apk"
     fun acceptsSize(size:Long)=size in 1L..MAX_APK
@@ -162,8 +162,8 @@ internal object StudioUpdater {
             setSingleLine(true)
         }
         AlertDialog.Builder(a).setTitle(t(a,"Akses repo private","Private repository access"))
-            .setMessage(t(a,"Cipta fine-grained token semasa log masuk sebagai nabilqawiem05, untuk repo LockStudio sahaja, Contents: Read-only. Tampal di sini, bukan dalam chat. Token disimpan dengan Android Keystore.",
-                "Create a fine-grained token while signed in as nabilqawiem05, for the LockStudio repository only, Contents: Read-only. Paste here, not in chat. Stored encrypted with Android Keystore."))
+            .setMessage(t(a,"Cipta fine-grained token semasa log masuk sebagai nabilqawiem09, untuk repo LockStudio-App sahaja, Contents: Read-only. Tampal di sini, bukan dalam chat. Token disimpan dengan Android Keystore.",
+                "Create a fine-grained token while signed in as nabilqawiem09, for the LockStudio-App repository only, Contents: Read-only. Paste here, not in chat. Stored encrypted with Android Keystore."))
             .setView(input)
             .setPositiveButton(t(a,"Simpan","Save")){_,_->
                 val value=input.text.toString().trim()
