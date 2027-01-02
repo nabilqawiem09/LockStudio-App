@@ -57,5 +57,6 @@ internal object CompactWidgetPolicy {
         visibleRows(others,(columns-1).coerceAtLeast(1),weight)
     // [BARU] A vertical capsule needs the room of two rows even on its own.
     fun spaceCount(count:Int,tall:Boolean)=if(tall)maxOf(count,3) else count
-    fun rowBudgetDp(count:Int)=if(count>=3)136f else 84f
+    /** [drawn]: the drawn widgets have higher rows than the classic ones. */
+    fun rowBudgetDp(count:Int,drawn:Boolean=false)=if(count<3)84f else if(drawn)168f else 136f
 }

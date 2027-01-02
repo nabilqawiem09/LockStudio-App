@@ -1280,7 +1280,7 @@ internal class GlassLockChrome(private val context: Context) {
             if(dotMode())0f else headBottom,density,morePages)
         val top=spot?.first?:start
         val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
-        val limit=spot?.second?:max(reserved,min(top+dp(CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(cards)dp(56f) else 0f))) // [BARU] Preserve a widget row before notification overflow.
+        val limit=spot?.second?:max(reserved,min(top+dp(CompactWidgetPolicy.rowBudgetDp(widgetCount,WidgetLook.chosen(context)!=WidgetLook.CLASSIC)),bottom-(if(cards)dp(56f) else 0f))) // [BARU] Preserve a widget row before notification overflow.
         val drawn=smartWidgets.draw(canvas,w,h,limit,wallpaper,interactive,sampleTop=top,barAuthY=if(interactive)authY else null,arrangement=plan) // [BARU]
         widgetBottom=drawn
     }
@@ -1343,7 +1343,7 @@ internal class GlassLockChrome(private val context: Context) {
             val start=accessoryStart(w,h,bottom,false,PreviewScene.now.cards) // [BARU]
             val reserved=layout.widgetLimit(bottom,density,enabled,dots,transparent,PreviewScene.now.cards,NotificationStyle.current(context))
             val widgetCount=SmartWidgets.spaceCount(context,plan.middle)
-            val limit=max(reserved,min(start+dp(layout.accessoryGapDp+CompactWidgetPolicy.rowBudgetDp(widgetCount)),bottom-(if(enabled)dp(56f) else 0f))) // [BARU] Same compact row budget as live. Match live three-card reservation.
+            val limit=max(reserved,min(start+dp(layout.accessoryGapDp+CompactWidgetPolicy.rowBudgetDp(widgetCount,WidgetLook.chosen(context)!=WidgetLook.CLASSIC)),bottom-(if(enabled)dp(56f) else 0f))) // [BARU] Same compact row budget as live. Match live three-card reservation.
             widgetBottom=smartWidgets.draw(canvas,w,h,limit,wallpaper,false,sampleTop=start+dp(layout.accessoryGapDp),arrangement=plan)
             val artwork=(view as? MultiStyleDepthClockView)?.let{it.displayArtwork?:it.layerProvider()}
             if(enabled&&PreviewScene.now.cards>0){ // [BARU] Sample stack matches the same live row/overflow policy.
