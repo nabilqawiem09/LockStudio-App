@@ -28,5 +28,6 @@ Raise `versionCode` in `app/build.gradle.kts`, then run the Build workflow on `m
 - ONNX Runtime, MIT
 - Google ML Kit, under Google's terms
 - Material Icons, Google, Apache-2.0
+- Outfit and Caveat typefaces, SIL Open Font License 1.1 (texts in `app/src/main/assets/licenses`)
 
 LockStudio is not affiliated with Samsung, Apple, Google or Xiaomi.

@@ -1004,6 +1004,10 @@ class MainActivity : Activity() {
         val capacity=label(SmartWidgets.capacityLabel(this),14f)
         val widgetRefresh=mutableListOf<()->Unit>()
         widgetRefresh.add{capacity.text=SmartWidgets.capacityLabel(this)}
+        fun looksChanged(){tabPreview?.exampleId=null;tabPreview?.invalidate();preview.invalidate();updateWidgetTiles?.invoke()}
+        choice(local("Rupa semua widget","Look of all widgets"),WidgetLook.KEY,WidgetLook.CLASSIC.id,WidgetLook.entries.map{it.id},
+            listOf(local("Biasa","Classic"),local("Kaca lukisan","Drawn glass"),local("Warna penuh","Full colour"),local("Garis bersih","Clean lines"))){looksChanged()}
+        label(local("Kaca lukisan: kad kaca gelap dengan lukisan kecil. Warna penuh: setiap widget ada warna sendiri. Garis bersih: tiada kad. Ketiga-tiganya guna saiz petak sendiri, jadi pilihan bentuk hanya untuk Biasa.","Drawn glass: dark glass cards with small drawings. Full colour: every widget has its own colour. Clean lines: no cards. These three use their own tile sizes, so the shape choice only applies to Classic."),12f)
         fun placesChanged(){tabPreview?.exampleId=null;tabPreview?.invalidate();preview.invalidate();updateWidgetTiles?.invoke()}
         val placeTitle=local("Kedudukan semua widget","Position of all widgets")
         val allPlaces=button(placeTitle){WidgetPlacement.choose(this,null,placeTitle){placesChanged()}}

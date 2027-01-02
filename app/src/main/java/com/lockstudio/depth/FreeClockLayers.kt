@@ -97,7 +97,7 @@ internal object FreeClockLayers {
         val transparent=NotificationStyle.transparent(c)
         val style=NotificationStyle.current(c)
         val limit=LockLayout.current(c).clockLimit(h,auth,density,normal,widgets,count>0,
-            StudioV16.dots(c),transparent,StudioV16.clearance(c),count,p.getBoolean("now_bar",true),placed.middle.size,lift,style) // [BARU]
+            StudioV16.dots(c),transparent,StudioV16.clearance(c),count,p.getBoolean("now_bar",true),placed.middle.size,lift,style,WidgetLook.chosen(c)!=WidgetLook.CLASSIC) // [BARU]
         // [BARU] The room the widgets leave behind first gives the cards their full height.
         return if(!widgetsAside||StudioV16.dots(c))limit else (limit-NotificationStackPolicy.fullRowsExtraDp(count,transparent,style)*density).coerceAtLeast(min(limit,h*.30f))
     }
@@ -140,7 +140,7 @@ internal object FreeClockLayers {
         if(!ClockFitPolicy.extended(MultiStyleDepthClockView.depthMode(p))||
             !GlassNumerals.adjustable(p))return r.bottom
         val d=c.resources.displayMetrics.density
-        val widgetSpace=if(WidgetPlacement.reservesMiddle(c,h)) max(CompactWidgetPolicy.rowBudgetDp(SmartWidgets.spaceCount(c,WidgetPlacement.middle(c,h)))*d,h*0.10f) else 0f
+        val widgetSpace=if(WidgetPlacement.reservesMiddle(c,h)) max(CompactWidgetPolicy.rowBudgetDp(SmartWidgets.spaceCount(c,WidgetPlacement.middle(c,h)),WidgetLook.chosen(c)!=WidgetLook.CLASSIC)*d,h*0.10f) else 0f
         val cardSpace=if(cards)max(100f*d,h*0.12f) else 0f
         return min(r.bottom,(bottom-widgetSpace-cardSpace-12f*d).coerceAtLeast(h*0.39f))
     }

@@ -118,12 +118,12 @@ internal object NotificationLooks {
 internal class SmartWidgetRenderer(private val c:Context,private val surface:PremiumCardMaterial){
     companion object {
         private const val PLAYER_RADIUS=22f
-        private const val ROW_DP=60f
         private const val GRID_GAP=6f
         private val namedTiles=setOf("prayer","hijri","screen_time") // [BARU]
         private val wideIds=setOf("glass_rect","glass_inline","signature")
         private fun gridColumns(usable:Float,density:Float)=if(usable>=280f*density)4 else if(usable>=205f*density)3 else 2
-        private fun gridWeight(c:Context,id:String)=if(id in wideIds||id in listOf("calendar","music","focus")||(if(id==NamedBatteryPolicy.ID)NamedBattery.wide(c) else SmartWidgets.shape(c,id) in listOf("Capsule","Wide","Medium","Feature")))2 else 1
+        private fun gridWeight(c:Context,id:String)=if(WidgetLook.chosen(c)!=WidgetLook.CLASSIC&&id!=SmartWidgets.FIXED_PHOTO)(if(if(id==NamedBatteryPolicy.ID)NamedBattery.wide(c) else WidgetArtPolicy.wide(id))2 else 1)
+            else if(id in wideIds||id in listOf("calendar","music","focus")||(if(id==NamedBatteryPolicy.ID)NamedBattery.wide(c) else SmartWidgets.shape(c,id) in listOf("Capsule","Wide","Medium","Feature")))2 else 1
         // [BARU] Width to height of the photo capsule, so the crop editor matches the lock screen.
         private const val TALL_RATIO=.6f
         fun photoTileAspect(c:Context,w:Float):Float {
@@ -132,7 +132,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             val columns=gridColumns(usable,density)
             val gap=GRID_GAP*density
             val cell=(usable-gap*(columns-1))/columns
-            val row=ROW_DP*density
+            val row=WidgetArtPolicy.rowDp(WidgetLook.chosen(c))*density
             if(SmartWidgets.tall(c,SmartWidgets.FIXED_PHOTO))return (cell/(2f*row+gap)).coerceIn(.3f,TALL_RATIO)
             return ((2f*cell+gap)/row).coerceIn(1.5f,6f)
         }
@@ -141,7 +141,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             val density=c.resources.displayMetrics.density
             val layout=LockLayout.current(c)
             val rows=if(ids.any{SmartWidgets.tall(c,it)})CompactWidgetPolicy.TALL_ROWS else CompactWidgetPolicy.visibleRows(ids,gridColumns(w-2f*layout.sideMarginDp*density,density)){gridWeight(c,it)}.size
-            return if(rows==0)0f else (rows*ROW_DP+(rows-1)*GRID_GAP)*density
+            return if(rows==0)0f else (rows*WidgetArtPolicy.rowDp(WidgetLook.chosen(c))+(rows-1)*GRID_GAP)*density
         }
     }
     // [BARU] The opened music player needs its old place below the clock.
@@ -150,6 +150,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     var uprightPlayer=false
     private val p=Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val text=TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val art by lazy(LazyThreadSafetyMode.NONE){WidgetArt(c)}
     private val hits=mutableListOf<Pair<RectF,String>>()
     private val steps=SmartStepObserver(c)
     private val compass=QiblaCompass(c){onCompassFrame?.invoke()} // [BARU]
@@ -519,6 +520,11 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     private var brightnessSource:Bitmap?=null
     private var brightnessGeneration=-1
     private val brightnessGrid=FloatArray(32*64)
+    /** Light under the whole tile, so dark words never start on a dark part of the picture. */
+    private fun lightUnder(bg:Bitmap?,r:RectF,w:Float,h:Float):Boolean {
+        val third=r.width()/3f
+        return brightness(bg,r,w,h)>.62f&&(0..2).all{brightness(bg,RectF(r.left+it*third,r.top,r.left+(it+1)*third,r.bottom),w,h)>.5f}
+    }
     private fun brightness(bg:Bitmap?,area:RectF,w:Float,h:Float):Float {
         if(bg==null||bg.isRecycled||w<=0f||h<=0f)return 0f
         if(bg!==brightnessSource||bg.generationId!=brightnessGeneration){
@@ -709,6 +715,14 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         canvas.drawPath(playPath,p)
         if(key!="media_play")canvas.drawRoundRect(cx+half*.72f,cy-half,cx+half*1.02f,cy+half,round,round,p)
         canvas.restoreToCount(saved)
+    }
+    private fun pictureIn(canvas:Canvas,image:Bitmap,area:RectF,radius:Float){
+        val scale=max(area.width()/image.width,area.height()/image.height)
+        val iw=image.width*scale;val ih=image.height*scale
+        p.reset();p.isAntiAlias=true;p.isFilterBitmap=true
+        canvas.save();canvas.clipPath(Path().apply{addRoundRect(area,radius,radius,Path.Direction.CW)})
+        canvas.drawBitmap(image,null,RectF(area.centerX()-iw/2,area.centerY()-ih/2,area.centerX()+iw/2,area.centerY()+ih/2),p)
+        canvas.restore()
     }
     /** The album picture, or a note on a faint tile when the app gives none. */
     private fun cover(canvas:Canvas,area:RectF,radius:Float,image:Bitmap?,ink:Int){
@@ -960,7 +974,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     // [BARU] Transparent dashboard: no card fill, outline or blur. Every ready
     // widget gets a slot before paging; controls remain bound to their actual source.
     private fun transparentGrid(canvas:Canvas,w:Float,h:Float,top:Float,limit:Float,bg:Bitmap?,ids:List<String>,
-                                sample:Boolean,interactive:Boolean,controller:SmartWidgets.MediaFrame?,bare:Boolean=false):Float {
+                                sample:Boolean,interactive:Boolean,controller:SmartWidgets.MediaFrame?,bare:Boolean=false,tile:Boolean=false):Float {
         if(ids.isEmpty()||limit-top<dp(40f)||w<dp(120f))return 0f
         val prefs=DepthStore.prefs(c)
         val unlocked=LockNotificationService.unlocked(c)
@@ -981,18 +995,22 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val visible=if(tallId==null)CompactWidgetPolicy.visibleRows(ids,cols,::weight) else CompactWidgetPolicy.rowsBesideTall(others,cols,::weight)
         if(visible.isEmpty()&&tallId==null)return 0f
         val rowCount=if(tallId==null)visible.size else CompactWidgetPolicy.TALL_ROWS
-        val rowHeight=min(dp(ROW_DP),(room-gap*(rowCount-1))/rowCount).coerceAtLeast(1f)
+        val look=WidgetLook.current(c)
+        val styled=look!=WidgetLook.CLASSIC
+        val rowHeight=min(dp(WidgetArtPolicy.rowDp(look)),(room-gap*(rowCount-1))/rowCount).coerceAtLeast(1f)
+        // Too low for the drawings: the cards keep their style and show the plain text rows.
+        val drawn=styled&&(tile||WidgetArtPolicy.drawable(rowHeight/dp(1f)))
         val baseInk=if(colorMode()=="classic"&&WallpaperPalette.now==null)Color.WHITE else widgetInk(bg,widgetLight(bg))
         val palette=WallpaperPalette.now
         val baseMuted=palette?.quiet(palette.light)?:if(colorMode()!="classic"&&widgetLight(bg))0xff363b45.toInt() else 0xffdce2ea.toInt()
         var darkInk=false // [BARU] A bare tile over a light part of the picture.
         val plainTiles=prefs.getBoolean("widgets_transparent",false)
-        val lightGround=!bare&&widgetLight(bg)
+        val lightGround=!styled&&!bare&&widgetLight(bg)
         val lightTile=lightGround&&!plainTiles
         fun onTile(tint:Int)=if(lightGround)PaletteColours.readable(tint,0xffd9dde4.toInt(),4f) else tint
         fun word(value:String,x:Float,y:Float,size:Float,color:Int,maxW:Float,center:Boolean=true){
             text.reset();text.isAntiAlias=true;text.textSize=dp(size);text.color=color
-            text.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            text.typeface=if(styled)art.face else Typeface.create("sans-serif-medium",Typeface.NORMAL)
             text.textAlign=if(center)Paint.Align.CENTER else Paint.Align.LEFT
             if(lightTile&&color!=Color.WHITE)text.clearShadowLayer() // Dark ink on a light tile.
             else if(darkInk||LiquidGlassPolicy.grey(color)<.45f)text.setShadowLayer(dp(2.5f),0f,0f,0xe6ffffff.toInt()) else text.setShadowLayer(dp(if(bare)3.5f else 2f),0f,dp(0.5f),0xee000000.toInt())
@@ -1014,10 +1032,10 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val tallWidth=if(tallId==null)0f else min((usable-gap*(cols-1))/cols,tallHeight*TALL_RATIO)
         val rowCols=if(tallId==null)cols else (cols-1).coerceAtLeast(1)
         val rowSpace=if(tallId==null)usable else (usable-gap*(cols-1))/cols*rowCols+gap*(rowCols-1)
-        fun wholeRow(row:List<String>)=row.size==1&&(row.first() in personalIds||row.first() in listOf("music","focus"))
+        fun wholeRow(row:List<String>)=row.size==1&&(row.first()=="music"||!drawn&&(row.first() in personalIds||row.first()=="focus"))
         fun rowWidth(row:List<String>):Float {
             if(wholeRow(row))return rowSpace
-            val cell=(rowSpace-gap*(rowCols-1))/rowCols
+            val cell=((rowSpace-gap*(rowCols-1))/rowCols).let{if(drawn)min(it,rowHeight) else it}
             val units=row.sumOf{weight(it)}
             return min(rowSpace,units*cell+gap*(units-1))
         }
@@ -1041,8 +1059,8 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         }
         var y=if(tallId!=null&&visible.size==1)top+(tallHeight-rowHeight)/2f else top
         for(row in visible){
-            val personalRow=row.size==1&&row.first() in personalIds
-            val full=row.size==1&&row.first() in listOf("music","focus")
+            val personalRow=!drawn&&row.size==1&&row.first() in personalIds
+            val full=row.size==1&&(row.first()=="music"||!drawn&&row.first()=="focus")
             val units=if(full||personalRow)1 else row.sumOf{weight(it)}
             val total=rowWidth(row)
             val innerRow=(total-gap*(row.size-1)).coerceAtLeast(1f)
@@ -1054,13 +1072,39 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 val named=id==NamedBatteryPolicy.ID
                 // A lone ring keeps a small tile even when the slot has room for more devices.
                 val tileW=if(named)(if(bare||NamedBattery.list(c)||NamedBattery.items(c).size>1)slot else min(slot,rowHeight*1.25f)) else if(id in personalIds||id in listOf("calendar","music","focus")||bare&&!WidgetPhotoStudio.photoOnly(id))slot else if(shape=="Circle"||shape=="Square")min(slot,rowHeight) else slot
-                val r=RectF(left+(slot-tileW)/2,y,left+(slot+tileW)/2,y+rowHeight)
+                // These fill their slot; every other drawing keeps its own proportions.
+                val plainTile=!drawn||id=="music"||id==SmartWidgets.FIXED_PHOTO||named&&NamedBattery.list(c)
+                val artW=if(weight(id)==2)WidgetArtPolicy.WIDE else WidgetArtPolicy.UNIT
+                val unit=min(slot/artW,rowHeight/WidgetArtPolicy.UNIT)
+                val r=if(styled&&plainTile)RectF(left,y,left+slot,y+rowHeight)
+                    else if(styled)RectF(left+(slot-artW*unit)/2f,y+(rowHeight-WidgetArtPolicy.UNIT*unit)/2f,left+(slot+artW*unit)/2f,y+(rowHeight+WidgetArtPolicy.UNIT*unit)/2f)
+                    else RectF(left+(slot-tileW)/2,y,left+(slot+tileW)/2,y+rowHeight)
                 left+=slot+gap
                 val masked=StudioV16.maskWidget(c,id)
                 val data=if(masked||id=="calendar"&&!sample)SmartWidgets.info(c,id) else info(id)
-                val radius=if(shape=="Circle"||shape=="Capsule")min(r.width(),r.height())/2f else min(dp(18f),r.height()/2)
-                var backed=false
-                if(!bare&&!prefs.getBoolean("widgets_transparent",false)&&!SmartWidgets.transparent(id)){
+                val radius=if(styled&&id!=SmartWidgets.FIXED_PHOTO)min(r.height()*.29f,r.height()/2f) else if(shape=="Circle"||shape=="Capsule")min(r.width(),r.height())/2f else min(dp(18f),r.height()/2)
+                if(styled&&id!=SmartWidgets.FIXED_PHOTO){
+                    val framed=id=="photo"&&!plainTile
+                    val photo=!masked&&!framed&&WidgetPhotoStudio.has(c,id)&&!StudioV16.hidePersonalWidgets(c)
+                    if(photo)WidgetPhotoStudio.draw(c,canvas,id,r,radius)
+                    else art.card(canvas,r,radius,id,look,dp(1f)){surface.draw(canvas,r,SmartWidgets.material(c,id),radius,prefs.getInt("smart_opacity_$id",74),bg,w,h,false,false)}
+                    if(!plainTile){
+                        val open=!photo&&(look==WidgetLook.LINE||SmartWidgets.transparent(id))
+                        val own=if(palette==null&&colorMode()=="manual")selectedColor(bg,Color.WHITE) else null
+                        val colours=art.ink(id,if(photo)WidgetLook.LINE else look,open&&lightUnder(bg,r,w,h),own)
+                        val missing=masked||(if(sample)SmartWidgets.readiness(c,id)!=null&&id!="photo" else data.value=="—"&&data.detail.isNotBlank())
+                        art.draw(canvas,r,id,data,look,colours,WidgetArt.Extra(compass.heading,compass.reliable,unlocked){target,frame->
+                            if(WidgetPhotoStudio.draw(c,target,id,frame,3f))true
+                            else (data.art?:bg)?.takeUnless{it.isRecycled}?.let{pictureIn(target,it,frame,3f);true}?:false},missing)
+                        if(interactive&&!masked)when(id){
+                            "focus"->{hits.add(art.focusButton(r,0) to "focus_start");hits.add(art.focusButton(r,1) to "focus_reset")}
+                            "countdown"->hits.add(RectF(r) to "countdown_start")
+                        }
+                        continue
+                    }
+                }
+                var backed=styled&&look!=WidgetLook.LINE
+                if((!styled||id==SmartWidgets.FIXED_PHOTO)&&!bare&&!prefs.getBoolean("widgets_transparent",false)&&!SmartWidgets.transparent(id)){
                     surface.draw(canvas,r,SmartWidgets.material(c,id),radius,prefs.getInt("smart_opacity_$id",74),bg,w,h,false,widgetLight(bg))
                     backed=true
                 }
@@ -1068,18 +1112,19 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                 val album=if(id=="music"&&!masked&&!custom&&!bare&&!plainTiles)album(data.art) else null
                 album?.let{albumFill(canvas,r,radius,it)}
                 // [BARU] Without a tile behind it, the text follows the brightness of the picture under it.
-                val open=bare&&!custom
+                val open=(bare||look==WidgetLook.LINE)&&!backed&&!custom
                 darkInk=open&&brightness(bg,RectF(r.left+r.width()*.2f,r.top,r.right-r.width()*.2f,r.bottom),w,h)>.68f
                 val chosen=open&&palette==null&&colorMode()=="manual"
-                val ink=if(custom||album!=null)Color.WHITE else if(chosen)baseInk else if(open)(palette?.ink(darkInk)?:if(darkInk)0xff15171b.toInt() else Color.WHITE) else baseInk
-                val muted=if(custom||album!=null)0xffe4eaf0.toInt() else if(open)(palette?.quiet(darkInk)?:if(darkInk)0xff2b3038.toInt() else 0xffe9edf2.toInt()) else baseMuted
+                val styledInk=if(styled&&!custom&&album==null)art.ink(id,look,darkInk,null) else null
+                val ink=styledInk?.ink?:if(custom||album!=null)Color.WHITE else if(chosen)baseInk else if(open)(palette?.ink(darkInk)?:if(darkInk)0xff15171b.toInt() else Color.WHITE) else baseInk
+                val muted=styledInk?.muted?:if(custom||album!=null)0xffe4eaf0.toInt() else if(open)(palette?.quiet(darkInk)?:if(darkInk)0xff2b3038.toInt() else 0xffe9edf2.toInt()) else baseMuted
                 if(custom&&WidgetPhotoStudio.photoOnly(id))continue
                 val cx=r.centerX();val inner=(r.width()-dp(5f)).coerceAtLeast(1f)
                 val tint=selectedColor(bg,prefs.getInt("smart_accent_$id",when(id){"activity"->0xffa7d8ff.toInt();"weather","forecast"->0xffa7d8ff.toInt();else->0xffe4cda9.toInt()}))
-                val accent=if(album!=null)album.accent else if(open&&palette!=null)palette.accent(darkInk) else if(darkInk&&!chosen)Color.rgb(Color.red(tint)*3/10,Color.green(tint)*3/10,Color.blue(tint)*3/10) else if(custom)tint else onTile(tint)
+                val accent=styledInk?.accent?:if(album!=null)album.accent else if(open&&palette!=null)palette.accent(darkInk) else if(darkInk&&!chosen)Color.rgb(Color.red(tint)*3/10,Color.green(tint)*3/10,Color.blue(tint)*3/10) else if(custom)tint else onTile(tint)
                 val short=rowHeight<dp(55f)
                 val valueSize=if(short)12f else 15f
-                val title=when(id){"rain"->if(StudioLocale.ms(c))"Hujan (maks.)" else "Rain (max)";"uv"->"UV max";"wind"->if(StudioLocale.ms(c))"Angin" else "Wind";"humidity"->if(StudioLocale.ms(c))"Kelembapan" else "Humidity";"sunrise"->if(StudioLocale.ms(c))"Matahari terbit" else "Sunrise";"sunset"->if(StudioLocale.ms(c))"Matahari terbenam" else "Sunset";"feels"->if(StudioLocale.ms(c))"Rasa seperti" else "Feels like";"aqi"->"US AQI";"weather"->if(StudioLocale.ms(c))"Cuaca" else "Weather";"activity"->if(StudioLocale.ms(c))"Langkah" else "Steps";"calendar"->if(StudioLocale.ms(c))"Kalendar" else "Calendar";"date"->if(StudioLocale.ms(c))"Tarikh" else "Date";"glass_circle"->if(StudioLocale.ms(c))"Jam" else "Time";"glass_rect","glass_inline"->"";else->StudioLocale.t(c,data.title)}
+                val title=if(styled&&!SmartWidgets.transparent(id))art.name(id) else when(id){"rain"->if(StudioLocale.ms(c))"Hujan (maks.)" else "Rain (max)";"uv"->"UV max";"wind"->if(StudioLocale.ms(c))"Angin" else "Wind";"humidity"->if(StudioLocale.ms(c))"Kelembapan" else "Humidity";"sunrise"->if(StudioLocale.ms(c))"Matahari terbit" else "Sunrise";"sunset"->if(StudioLocale.ms(c))"Matahari terbenam" else "Sunset";"feels"->if(StudioLocale.ms(c))"Rasa seperti" else "Feels like";"aqi"->"US AQI";"weather"->if(StudioLocale.ms(c))"Cuaca" else "Weather";"activity"->if(StudioLocale.ms(c))"Langkah" else "Steps";"calendar"->if(StudioLocale.ms(c))"Kalendar" else "Calendar";"date"->if(StudioLocale.ms(c))"Tarikh" else "Date";"glass_circle"->if(StudioLocale.ms(c))"Jam" else "Time";"glass_rect","glass_inline"->"";else->StudioLocale.t(c,data.title)}
                 canvas.save();canvas.clipRect(r)
                 if(masked){
                     word(if(id=="calendar")data.title else StudioLocale.t(c,data.title),cx,r.top+rowHeight*0.30f,10f,accent,inner)
@@ -1087,16 +1132,16 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
                     if(id=="calendar")word(data.detail,cx,r.top+rowHeight*0.94f,10f,muted,inner)
                 }else if(named&&data.progress>=0f){
                     namedBattery(canvas,r,ink,muted,darkInk||lightGround&&!custom){s,x,y,size,color,room,center->word(s,x,y,size,color,room,center)}
-                }else if(rowHeight<dp(38f)){
+                }else if(rowHeight<dp(38f)||styled&&id=="calendar"){
                     word(title,cx,r.top+rowHeight*0.37f,10f,accent,inner)
-                    word(if(id=="calendar")data.detail else data.value,cx,r.top+rowHeight*0.85f,11f,ink,inner)
+                    word(if(id=="calendar")data.detail else if(styled&&id=="weather")data.value.split("·").map{it.trim()}.joinToString(" · "){WeatherWords.of(c,it)} else data.value,cx,r.top+rowHeight*0.85f,11f,ink,inner)
                 }else if(id in personalIds){
                     // [BARU] No brand, decorative icon or secondary caption on personal text.
                     val value=if(id=="signature")data.value else SmartWidgets.glassText(c)
                     val maxText=(inner-dp(16f)).coerceAtLeast(1f)
                     word(value,cx,r.top+rowHeight*0.60f,if(short)14f else 17f,ink,maxText)
                 }else if(data.value=="—"&&data.detail.isNotBlank()){
-                    word(data.title,cx,r.top+rowHeight*0.33f,10f,accent,inner)
+                    word(if(styled)title else data.title,cx,r.top+rowHeight*0.33f,10f,accent,inner)
                     word(data.detail,cx,r.top+rowHeight*0.74f,10f,ink,inner)
                 }else if(id=="music"||id=="focus"){
                     val music=id=="music"
@@ -1256,7 +1301,7 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
         val top=sampleTop?: (FreeClockLayers.accessoryTop(c,w,h,bottomLimit,false)+dp(8f))
         // [BARU] Global transparent mode defaults on; classic cards remain selectable.
         if(!expandedPlayer&&sampleMaterial==null&&sampleShape==null)
-            return transparentGrid(canvas,w,h,top,bottomLimit,bg,ids,sample,interactive,controller)
+            return transparentGrid(canvas,w,h,top,bottomLimit,bg,ids,sample,interactive,controller,tile=sampleId!=null)
         if(bottomLimit-top<dp(48f))return 0f
         // Group compact cards in threes; keep focus and music controls in their own page.
         val pages=mutableListOf<List<String>>()
@@ -1283,6 +1328,11 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
             return bottom+footer
         }
         val visible=pages[pageIndex];val id=visible.first()
+        if(id!="music"&&WidgetLook.current(c)!=WidgetLook.CLASSIC&&sampleMaterial==null&&sampleShape==null){
+            val end=transparentGrid(canvas,w,h,top,cardLimit,bg,visible,sample,interactive,controller)
+            if(interactive&&pages.size>1)swipeRect.set(0f,top,w,end)
+            return finishPage(end)
+        }
         if(id!="music"&&id!="focus")return finishPage(compactRow(canvas,w,h,top,cardLimit,bg,visible,sample,interactive,pages.size>1,sampleMaterial,sampleShape))
         val now=SystemClock.elapsedRealtime()
         val unlocked=LockNotificationService.unlocked(c)

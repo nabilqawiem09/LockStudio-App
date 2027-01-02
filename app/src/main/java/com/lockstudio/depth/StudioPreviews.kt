@@ -31,7 +31,10 @@ internal class StudioWidgetExample(context:Context,private val id:String,private
         val d=resources.displayMetrics.density
         // [BARU] Fit the actual compact tile instead of shrinking it in a large empty canvas.
         val wide=id in listOf("music","focus","glass_rect","glass_inline")
-        val w=(if(wide)340f else 150f)*d;val h=(if(id=="music")164f else if(wide)116f else 80f)*d
+        val look=if(materialOverride==null&&shapeOverride==null)WidgetLook.current(context) else WidgetLook.CLASSIC
+        // A drawn tile fills its preview: one or two tiles and the lock screen's side margins.
+        val drawn=look!=WidgetLook.CLASSIC&&id!="music"
+        val w=(if(drawn)194f else if(wide)340f else 150f)*d;val h=(if(drawn)88f else if(id=="music")164f else if(wide)116f else 80f)*d
         val scale=min(width/w,height/h)
         if(scale<=0f)return
         canvas.save();canvas.translate((width-w*scale)/2f,(height-h*scale)/2f);canvas.scale(scale,scale)
@@ -126,7 +129,10 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
             val enabled=p.getBoolean("glass_notifications",true)
             val dots=StudioV16.dots(context) // [BARU] Same compact mode as runtime.
             val transparent=NotificationStyle.transparent(context)
-            val limit=layout.widgetLimit(end,d,enabled,dots,transparent,PreviewScene.now.cards,NotificationStyle.current(context)) // [BARU] Match live three-card reservation.
+            val reserved=layout.widgetLimit(end,d,enabled,dots,transparent,PreviewScene.now.cards,NotificationStyle.current(context)) // [BARU] Match live three-card reservation.
+            // Live keeps the widget rows whole and lets the cards fold, so the preview does too.
+            val rows=CompactWidgetPolicy.rowBudgetDp(SmartWidgets.spaceCount(context,plan?.middle?:examples),WidgetLook.chosen(context)!=WidgetLook.CLASSIC)
+            val limit=max(reserved,min(top+rows*d,end-(if(enabled)56f*d else 0f)))
             if(examples.isNotEmpty()&&mode!=3)
                 widgetBottom=widgets.draw(canvas,w,h,limit,layers?.background,false,sampleTop=top,sampleIds=examples,arrangement=plan)
             if(enabled&&PreviewScene.now.cards>0){ // [BARU] Same stack and overflow count as the editor/live chrome.

@@ -7,7 +7,7 @@ internal object EditorSettings {
     // Tied to the wallpaper's own files, which a setting alone cannot take back.
     private val picture = Regex("(wallpaper_filter|wallpaper_frame|portrait|scen(e|ic)|depth_mask).*")
     private val widgets = setOf("smart_widget_order", "widget_battery", "widget_date", "widget_alarm", "widgets_transparent",
-        "smart_global_material", WidgetPlacement.GLOBAL, NamedBattery.STYLE, "widget_color_mode", "widget_manual_color")
+        "smart_global_material", WidgetPlacement.GLOBAL, NamedBattery.STYLE, WidgetLook.KEY, "widget_color_mode", "widget_manual_color")
     private val widgetLook = Regex("smart_(shape|material|place|opacity|radius|accent)_[a-z_]+")
     private val shortcuts = setOf(LockShortcutPolicy.key(true), LockShortcutPolicy.key(false))
     // Text and time zones the user entered survive a reset.
