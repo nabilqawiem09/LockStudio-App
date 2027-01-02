@@ -48,8 +48,8 @@ android {
         // [BARU] Auto Fit/widget parity update remains compatible with stable signing.
         // [BARU] Conversation tap-to-expand and inbox notification reading.
         // [BARU] Single-source Now Bar parity for live and preview rendering.
-        versionCode = 212 // [BARU] The 17.1.0 betas took 209 to 211.
-        versionName = "17.1.1-beta1" // [BARU] Updates come from the private repository with a read-only token.
+        versionCode = 213 // [BARU] The 17.1.0 betas took 209 to 211.
+        versionName = "17.1.2-beta1" // [BARU] Updates come from LockStudio-App, also once it is private.
     }
     // [BARU] Optional owner-managed stable signing credentials from Actions secrets.
     // Never store a private signing key in repository source or APK.
