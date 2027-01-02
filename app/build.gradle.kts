@@ -48,8 +48,8 @@ android {
         // [BARU] Auto Fit/widget parity update remains compatible with stable signing.
         // [BARU] Conversation tap-to-expand and inbox notification reading.
         // [BARU] Single-source Now Bar parity for live and preview rendering.
-        versionCode = 207 // [BARU]
-        versionName = "17.0.1-beta1" // [BARU] The unlock effect no longer shows the wallpaper of Android's own lock screen.
+        versionCode = 208 // [BARU]
+        versionName = "17.0.2-beta1" // [BARU] Updates come from the private repository with a read-only token.
     }
     // [BARU] Optional owner-managed stable signing credentials from Actions secrets.
     // Never store a private signing key in repository source or APK.
