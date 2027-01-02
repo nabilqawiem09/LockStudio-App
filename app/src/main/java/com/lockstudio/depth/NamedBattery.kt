@@ -23,6 +23,9 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 
+/** What a device is, for its icon in the list. */
+internal enum class BatteryKind { PHONE, BUDS, HEADPHONES, WATCH, SPEAKER, CAR, KEYBOARD, MOUSE, GAMEPAD, COMPUTER, BLUETOOTH }
+
 /** Rules of the named battery widget, free of Android APIs for JVM tests. */
 internal object NamedBatteryPolicy {
     const val ID = "battery_named"
@@ -48,6 +51,33 @@ internal object NamedBatteryPolicy {
     fun shown(custom: String?, device: String?, generic: String, hidden: Boolean): String =
         if (hidden) generic else clean(custom).ifBlank { clean(device).ifBlank { generic } }
 
+    private val overEar = Regex("headphone|over-?ear|\\bwh-|airpods max")
+    private val buds = Regex("buds|\\bbud\\b|\\bpods\\b|airpods|airdots|earphone|\\bear\\b|\\btws\\b|\\bwf-")
+    private val watch = Regex("watch|\\bband\\b|\\bgalaxy fit")
+
+    /**
+     * The kind from the device's own name first, then from its Bluetooth class, a number the maker chose.
+     * Earbuds and large headphones share their classes, so without a telling name they count as earbuds.
+     */
+    fun kind(deviceClass: Int, name: String): BatteryKind {
+        val n = name.lowercase()
+        return when {
+            overEar.containsMatchIn(n) -> BatteryKind.HEADPHONES
+            buds.containsMatchIn(n) -> BatteryKind.BUDS
+            watch.containsMatchIn(n) -> BatteryKind.WATCH
+            deviceClass == 0x404 || deviceClass == 0x408 || deviceClass == 0x418 -> BatteryKind.BUDS
+            deviceClass == 0x414 || deviceClass == 0x41c || deviceClass == 0x428 -> BatteryKind.SPEAKER
+            deviceClass == 0x420 -> BatteryKind.CAR
+            deviceClass == 0x504 || deviceClass == 0x508 -> BatteryKind.GAMEPAD
+            deviceClass and 0x1fc0 == 0x540 || deviceClass and 0x1fc0 == 0x5c0 -> BatteryKind.KEYBOARD
+            deviceClass and 0x1fc0 == 0x580 -> BatteryKind.MOUSE
+            deviceClass and 0x1f00 == 0x100 -> BatteryKind.COMPUTER
+            deviceClass and 0x1f00 == 0x200 -> BatteryKind.PHONE
+            deviceClass == 0x704 -> BatteryKind.WATCH
+            else -> BatteryKind.BLUETOOTH
+        }
+    }
+
     /** Android reports a negative level when the device is off or does not share one. */
     fun usable(connected: Boolean, level: Int) = connected && level in 0..100
 }
@@ -59,8 +89,8 @@ internal object NamedBattery {
     const val REQUEST = 1432
     private const val REFRESH_MS = 15000L
 
-    data class Item(val key: String, val name: String, val percent: Int, val charging: Boolean)
-    private data class Found(val key: String, val name: String, val percent: Int)
+    data class Item(val key: String, val name: String, val percent: Int, val charging: Boolean, val kind: BatteryKind)
+    private data class Found(val key: String, val name: String, val percent: Int, val kind: BatteryKind)
 
     @Volatile private var found = emptyList<Found>()
     @Volatile private var readAt = -1L
@@ -87,9 +117,9 @@ internal object NamedBattery {
         // Drawn many times a second; the system's reading changes far less often.
         if (NowBarPolicy.shouldRefresh(phoneAt, now, 1000L)) { phone = StudioAppearance.battery(c); phoneAt = now }
         val (level, charging) = phone
-        val self = Item(NamedBatteryPolicy.PHONE, name(NamedBatteryPolicy.PHONE, Build.MODEL, if (ms) "Telefon" else "Phone"), level, charging)
+        val self = Item(NamedBatteryPolicy.PHONE, name(NamedBatteryPolicy.PHONE, Build.MODEL, if (ms) "Telefon" else "Phone"), level, charging, BatteryKind.PHONE)
         val others = if (bluetooth(c)) { refresh(c); found } else emptyList()
-        return (listOf(self) + others.map { Item(it.key, name(it.key, it.name, "Bluetooth"), it.percent, false) })
+        return (listOf(self) + others.map { Item(it.key, name(it.key, it.name, "Bluetooth"), it.percent, false, it.kind) })
             .take(NamedBatteryPolicy.MAX_ROWS)
     }
 
@@ -117,7 +147,8 @@ internal object NamedBattery {
             val level = call(device, "getBatteryLevel") as? Int ?: -1
             val connected = call(device, "isConnected") as? Boolean ?: false
             if (!NamedBatteryPolicy.usable(connected, level)) null
-            else Found(device.address, (if (Build.VERSION.SDK_INT >= 30) device.alias else null) ?: device.name.orEmpty(), level)
+            else Found(device.address, (if (Build.VERSION.SDK_INT >= 30) device.alias else null) ?: device.name.orEmpty(), level,
+                NamedBatteryPolicy.kind(device.bluetoothClass?.deviceClass ?: 0, device.name.orEmpty()))
         }.sortedBy { it.key }
     }.getOrDefault(emptyList())
 
