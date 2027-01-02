@@ -549,7 +549,6 @@ internal class SmartWidgetRenderer(private val c:Context,private val surface:Pre
     }
     private fun widgetLight(bg:Bitmap?):Boolean{
         WallpaperPalette.now?.let{return it.light}
-        if(!DepthStore.prefs(c).getBoolean("widgets_transparent",false))StudioLook.light(DepthStore.prefs(c))?.let{return it} // [BARU] In step with the launcher.
         // Glass tiles share the theme of the glass cards; text without a tile follows the picture.
         if(LiquidCardGlass.on(c)&&!DepthStore.prefs(c).getBoolean("widgets_transparent",false))return NotificationLooks.shared(c)
         if(colorMode()=="auto"&&bg!=null){sampleWidgetColor(bg);return wallpaperLight}

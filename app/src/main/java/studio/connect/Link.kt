@@ -63,6 +63,7 @@ class Link(context: Context, val host: Host, private val peer: Peer = Peer.of(ho
     private var last: String?
     private var crashes: Int
     private var asked = -HOUR
+    private var hushed = false
 
     init {
         val s = store.read()
@@ -180,8 +181,12 @@ class Link(context: Context, val host: Host, private val peer: Peer = Peer.of(ho
             doc.merge(theirs, seen).also { m ->
                 val change = m.doc != doc
                 doc = m.doc; m.clashes.forEach { note("clash", it.id) }
+                // [BARU] An older version over there stops following the launcher's widgets and icons as soon as it hears this.
+                val old = Shared.lingers(o.optJSONObject("doc"))
+                if (old) doc = doc.with(Topic.SWITCHES, doc.switches(), host.side, clock())
+                if (old && !hushed) { hushed = true; later { meet() } }
                 val met = doc.parts.mapValues { it.value.at }
-                if (change || met != seen) { seen = met; save() }
+                if (change || old || met != seen) { seen = met; save() }
             }
         }
         metAt = clock()

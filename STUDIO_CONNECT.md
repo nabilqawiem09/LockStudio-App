@@ -1,6 +1,6 @@
 # Studio Connect
 
-Lets LockStudio and its companion launcher change together. Both stay separate apps with their own settings: when one is removed, switched off or broken, the other works as before. Open it under *Studio Connect* in LockStudio's settings.
+Lets LockStudio and its companion launcher change wallpaper and focus mode together. Both stay separate apps with their own settings: when one is removed, switched off or broken, the other works as before. Open it under *Studio Connect* in LockStudio's settings.
 
 ## How it works
 
@@ -9,8 +9,8 @@ Lets LockStudio and its companion launcher change together. Both stay separate a
 - The apps are signed with different keys, so Android's `signature` permission cannot protect the provider. Each app knows the other's package name and certificate and checks both on every call, in and out. A debug build also accepts a debug build signed with the same key.
 - What is shared is one JSON document in topics, each with its own time and revision. The later change wins and a clash is written to the history. Values from outside are checked and bounded.
 - Never shared: PIN, fingerprints, the text of notifications, location, Wi-Fi or Bluetooth names, personal files.
-- The launcher can edit a look. LockStudio draws the preview itself and hides the words of calendars, reminders and songs in it. Only what the user changes is written, with what has to change along with it: a size, height or position ends Auto Fit, a colour ends the automatic colour, and a widget joins the widget list. Nothing is written otherwise, also not by an update.
-- The launcher's picture, widget material and icons stand in front of LockStudio's own choices, which are never overwritten. They return as soon as the link is closed.
+- Clock, depth, widgets, buttons and notifications are LockStudio's alone. The launcher can neither read nor change them. It gets a picture of a look, drawn by LockStudio with the words of calendars, reminders and songs hidden. 17.1.0-beta1 and beta2 shared more; `Shared.RETIRED` keeps those switches off for such versions too.
+- The launcher's picture stands in front of LockStudio's own wallpaper, which is never overwritten. It returns as soon as the link is closed.
 
 ## Unlocking
 
@@ -24,5 +24,4 @@ Effects rest when Android's animations are off, on Battery Saver, on a low batte
 
 - LockStudio's colour filter still applies to a linked picture, so the two screens can differ while it is on.
 - Of a video wallpaper the lock screen shows the first frame.
-- Notification settings decide what LockStudio draws. Android still receives every notification.
 - The launcher is in a private repository, so CI here tests LockStudio alone. The pair is tested by hand on an emulator.

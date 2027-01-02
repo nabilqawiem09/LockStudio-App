@@ -21,12 +21,22 @@ class SharedTest {
             "wall":{"at":103,"by":"home","v":{"mode":"linked","picture":"p-1"}},"motion":{"at":104,"by":"lock","v":{"on":true,"style":"glass","time":500,"strength":80,"blur":70,"zoom":10,"ease":"soft"}},
             "look":{"at":105,"by":"home","v":{"dark":false,"accent":255,"material":"liquid","opacity":40,"corner":20}}}"""
         val d = Shared.parse(JSONObject(sent))
-        assertEquals(6, d.parts.size); assertEquals(Level.CUSTOM, d.level); assertEquals(90, d.fps); assertEquals(30, d.restAt); assertFalse(d.cool)
-        assertTrue(d.on(Share.FOCUS)); assertFalse(d.on(Share.ICONS)); assertTrue("A switch nobody mentioned is on", d.on(Share.WIDGETS))
+        assertEquals(5, d.parts.size); assertEquals(Level.CUSTOM, d.level); assertEquals(90, d.fps); assertEquals(30, d.restAt); assertFalse(d.cool)
+        assertTrue(d.on(Share.FOCUS)); assertTrue("A switch nobody mentioned is on", d.on(Share.WALLPAPER))
         assertEquals(listOf(Pair2("5", a)), d.pairs); assertFalse(d.lockLeads); assertEquals(Move(Side.HOME, "", "5"), d.move)
         assertEquals(WallMode.LINKED, d.wall); assertEquals("p-1", d.picture)
-        assertEquals(Motion(true, Style.GLASS, 500, 0.8f, 0.7f, 0.1f, Ease.SOFT), d.motion); assertEquals("liquid", d.look!!.getString("material"))
+        assertEquals(Motion(true, Style.GLASS, 500, 0.8f, 0.7f, 0.1f, Ease.SOFT), d.motion)
         assertEquals(d, Shared.parse(JSONObject(d.toJson().toString())))
+    }
+
+    @Test fun `widgets, icons and notifications are no longer shared, and an older version is told so`() {
+        val old = JSONObject("""{"switches":{"at":100,"by":"home","v":{"level":"eco","on":{"focus":false,"widgets":true,"icons":true,"notifications":true}}},"look":{"at":105,"by":"home","v":{"dark":false,"material":"liquid","icons":7}}}""")
+        assertTrue(Shared.lingers(old)); val d = Shared.parse(old); assertEquals(setOf(Topic.SWITCHES), d.parts.keys)
+        val new = d.with(Topic.SWITCHES, d.switches(), Side.LOCK, 1).toJson(); val on = new.getJSONObject("switches").getJSONObject("v").getJSONObject("on")
+        for (s in listOf("widgets", "icons", "notifications")) assertFalse(s, on.getBoolean(s)); assertFalse(on.getBoolean("focus")); assertEquals("eco", new.getJSONObject("switches").getJSONObject("v").getString("level"))
+        assertTrue("Later than what the other side has, so it is taken over", new.getJSONObject("switches").getLong("at") > 100); assertFalse(Shared.lingers(new))
+        assertTrue("It never had a switch to say", Shared.lingers(JSONObject("""{"look":{"at":1}}"""))); assertFalse(Shared.lingers(JSONObject())); assertFalse(Shared.lingers(null))
+        assertFalse(Shared.lingers(Shared().let { it.with(Topic.SWITCHES, it.switches(), Side.HOME, 1) }.toJson()))
     }
 
     @Test fun `rubbish is left out and never thrown back`() {
@@ -109,7 +119,7 @@ class SharedTest {
 
     @Test fun `eco keeps only what costs nothing`() {
         val d = Shared().let { it.with(Topic.SWITCHES, it.switches(Level.ECO), Side.HOME, 1) }
-        assertEquals(setOf(Share.FOCUS, Share.AUTOMATION, Share.NOTIFICATIONS), Share.entries.filter { d.on(it) }.toSet()); assertTrue("The user's own choice is kept for later", d.wants(Share.WALLPAPER))
+        assertEquals(setOf(Share.FOCUS, Share.AUTOMATION), Share.entries.filter { d.on(it) }.toSet()); assertTrue("The user's own choice is kept for later", d.wants(Share.WALLPAPER))
     }
 
     @Test fun `a silent partner is left in peace longer each time`() {

@@ -57,8 +57,4 @@ internal object LookOwn {
 
     fun copy(p: SharedPreferences, from: String, to: String) { val own = of(p, from); if (own.length() > 0) set(p, to, own.keys().asSequence().associateWith { own.get(it) }) }
     fun forget(p: SharedPreferences, id: String) { val all = json(p, OWN); if (all.remove(id) != null) p.edit().putString(OWN, all.toString()).commit() }
-
-    /** What [id] sees for [key]: its own value, or the usual one even while another mode holds it. */
-    fun seen(p: SharedPreferences, id: String, key: String): Any? { of(p, id).opt(key)?.let { return it }
-        val usual = json(p, USUAL); return if (usual.has(key)) usual.get(key).takeIf { it != JSONObject.NULL } else value(p, key) }
 }

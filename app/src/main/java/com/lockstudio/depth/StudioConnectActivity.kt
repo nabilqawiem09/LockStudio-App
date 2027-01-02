@@ -45,6 +45,7 @@ class StudioConnectActivity : StudioPage() {
 
         val share = section(t("Apa yang disegerakkan", "What is kept in step"))
         for (x in Share.entries) toggle(share, name(x) + if (x !in doc.level.shares) t(" (rehat dalam Eco)", " (rests in Eco)") else "", doc.wants(x)) { on -> link.change(Topic.SWITCHES) { it.switches(change = mapOf(x to on)) } }
+        note(t("Jam, Depth, widget, butang dan notifikasi tidak disambungkan. Semuanya ditetapkan di LockStudio sahaja.", "Clock, depth, widgets, buttons and notifications are not linked. They are set in LockStudio alone."), share) // [BARU]
 
         val focus = section(t("Mod fokus", "Focus modes"))
         toggle(focus, t("Mod LockStudio turut menukar launcher", "A LockStudio mode also changes the launcher"), doc.lockLeads) { on -> link.change(Topic.LINKS) { it.links(lockLeads = on) } }
@@ -88,7 +89,7 @@ class StudioConnectActivity : StudioPage() {
     private fun about(l: Level) = when (l) { Level.ECO -> t("Mod fokus dan konfigurasi sahaja", "Focus and settings only"); Level.BALANCED -> t("Fokus, wallpaper dan animasi yang menyesuaikan diri", "Focus, wallpaper and motion that adapts")
         Level.CINEMATIC -> t("Semua kesan yang telefon mampu", "Every effect the phone can manage"); Level.CUSTOM -> t("Had sendiri, ditetapkan dalam launcher", "Your own limits, set in the launcher") }
     private fun name(s: Share) = when (s) { Share.FOCUS -> t("Mod fokus", "Focus mode"); Share.WALLPAPER -> t("Keadaan wallpaper", "Wallpaper state"); Share.CONTINUITY -> t("Wallpaper bersambung", "Wallpaper continuity"); Share.TRANSITION -> t("Animasi buka kunci", "Unlock transition")
-        Share.WIDGETS -> t("Rupa widget", "Widget appearance"); Share.ICONS -> t("Pek ikon", "Icon pack"); Share.NOTIFICATIONS -> t("Pilihan notifikasi", "Notification preferences"); Share.AUTOMATION -> t("Profil automasi", "Automation profiles") }
+        Share.AUTOMATION -> t("Profil automasi", "Automation profiles") }
     private fun wall(m: WallMode) = when (m) { WallMode.INDEPENDENT -> t("Berasingan", "Independent"); WallMode.LINKED -> t("Dipautkan", "Linked"); WallMode.REACTIVE -> t("Ikut fokus", "Focus reactive") }
     private fun aboutWall(m: WallMode) = when (m) { WallMode.INDEPENDENT -> t("Setiap skrin guna gambarnya sendiri", "Each screen keeps its own picture"); WallMode.LINKED -> t("Lockscreen guna gambar launcher", "The lock screen takes the launcher's picture"); WallMode.REACTIVE -> t("Hanya semasa mod fokus yang ada gambar sendiri", "Only while a focus mode with a picture of its own is on") }
     private fun style(s: Style) = when (s) { Style.ZOOM -> "Cinematic Zoom"; Style.REVEAL -> "Depth Reveal"; Style.FLUID -> "Fluid Morph"; Style.DISSOLVE -> "Soft Dissolve"; Style.GLASS -> "Glass Transition"; Style.PARALLAX -> "Parallax Shift"; Style.OBJECT -> "Object Focus"; Style.AMBIENT -> "Ambient Fade" }

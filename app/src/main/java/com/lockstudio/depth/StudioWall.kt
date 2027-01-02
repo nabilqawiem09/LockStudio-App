@@ -47,8 +47,13 @@ internal object StudioWall {
         return if (link.status == Status.ABSENT || link.status == Status.STRANGER || link.status == Status.OFF_THERE || link.status == Status.UNLIKE) "" else link.doc.picture
     }
 
-    fun follow(c: Context, link: Link) { work.execute { runCatching { sync(c, link) }.onFailure { Log.w("StudioWall", "The launcher's picture was not taken over", it) }
-        runCatching { StudioLook.sync(c, link) }.onFailure { Log.w("StudioWall", "The launcher's look was not taken over", it) } } }
+    fun follow(c: Context, link: Link) { work.execute { runCatching { sync(c, link) }.onFailure { Log.w("StudioWall", "The launcher's picture was not taken over", it) }; runCatching { tidy(c) } } }
+
+    /** [BARU] 17.1.0-beta1 and beta2 could lay the launcher's widget material and icons over LockStudio's own. Nothing reads them any more. */
+    private fun tidy(c: Context) {
+        val p = DepthStore.prefs(c); if (p.contains("studio_look") || p.contains("studio_icons")) p.edit().remove("studio_look").remove("studio_icons").apply()
+        File(c.filesDir, "studio_icons").let { if (it.exists()) it.deleteRecursively() }
+    }
 
     private fun sync(c: Context, link: Link) {
         val want = wanted(link); val now = id(c)

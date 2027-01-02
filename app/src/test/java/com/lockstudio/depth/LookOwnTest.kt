@@ -2,15 +2,11 @@ package com.lockstudio.depth
 
 import android.content.SharedPreferences
 import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** [BARU] Settings a mode changes for as long as it is on, and what the launcher may ask to change. */
+/** [BARU] Settings a mode changes for as long as it is on. */
 class LookOwnTest {
     private class Memory(val m: MutableMap<String, Any?> = LinkedHashMap()) : SharedPreferences by KeptPrefs(m) {
         override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
@@ -48,17 +44,8 @@ class LookOwnTest {
 
     @Test fun `the usual value can be changed behind a mode`() {
         val p = Memory(mutableMapOf(dots to false)); LookOwn.set(p, a, mapOf(dots to true)); LookOwn.enter(p, a)
-        LookOwn.set(p, "", mapOf(dots to true)); LookOwn.set(p, "", mapOf(dots to false)); assertEquals(true, p.m[dots]); assertEquals(false, LookOwn.seen(p, "", dots)); assertEquals(true, LookOwn.seen(p, a, dots))
+        LookOwn.set(p, "", mapOf(dots to true)); LookOwn.set(p, "", mapOf(dots to false)); assertEquals(true, p.m[dots]);
         LookOwn.leave(p, a); assertEquals(false, p.m[dots])
         LookOwn.set(p, a, mapOf(dots to null)); assertEquals(0, LookOwn.of(p, a).length()); LookOwn.set(p, a, mapOf(dots to true)); LookOwn.copy(p, a, b); assertEquals(true, LookOwn.of(p, b).get(dots)); LookOwn.forget(p, a); assertEquals(0, LookOwn.of(p, a).length())
-    }
-
-    @Test fun `the launcher can change only what it may, within bounds`() {
-        fun c(s: String) = LookEdit.check(JSONObject(s))
-        assertNotNull(c("""{"size":120,"depth":false,"notification_dot_mode":true,"hidden_notification_apps":["com.a.b"],"left_shortcut":"app:com.a.b"}"""))
-        for (bad in listOf("""{"size":900}""", """{"size":"big"}""", """{"overlay_enabled":false}""", """{"pin":"1234"}""", """{"hidden_notification_apps":["../x"]}""", """{"hidden_notification_apps":"a.b"}""", """{"clock_style":"nothing"}""", """{"size":null}""", """{"depth":1}""", """{"left_shortcut":"app:"}""", """{"size":100,"studio_unlock_key":"x"}""")) assertNull(bad, c(bad))
-        assertTrue(c("""{"notification_dot_mode":null}""")!!.containsKey("notification_dot_mode"))
-        assertTrue("Nothing here opens the lock, turns it off or reads anything private", LookEdit.fields.keys.none { it.contains("pin") || it.contains("fingerprint") || it.contains("unlock") || it.contains("enabled") })
-        for ((k, f) in LookEdit.fields) assertTrue(k, f.fits(f.usual))
     }
 }

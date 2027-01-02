@@ -70,17 +70,11 @@ private class LockHost(val c: Context) : Host {
         val id = arg.optString("id"); if (id.isNotEmpty() && !FocusModePolicy.validId(id)) return null
         return when (method) {
             "looks" -> JSONObject().put("active", active()).put("most", FocusModePolicy.LIMIT).put("looks", JSONArray().apply { FocusModes.list(c).forEach { put(JSONObject().put("id", it.id).put("name", it.name)) } })
-            "styles" -> JSONObject().put("styles", JSONArray().apply { LookEdit.styles.forEach { put(JSONObject().put("id", it.name).put("name", "${it.title} · ${it.collection.name.lowercase().replaceFirstChar(Char::uppercase)}")) } })
-                .put("depths", JSONArray().apply { LookEdit.depths.forEach { put(JSONObject().put("id", it.name).put("name", it.title)) } }).put("materials", JSONArray(SmartWidgets.materials))
-            "look" -> LookEdit.read(c, id)
             "copy" -> try { JSONObject().put("id", FocusModes.copy(c, id.ifEmpty { null }, arg.optString("name")).id) } catch (e: FocusModes.NoWallpaper) { JSONObject().put("error", "picture") } catch (e: FocusModes.Busy) { JSONObject().put("error", "busy") } catch (e: IllegalArgumentException) { android.util.Log.w("StudioLink", "The look was not copied", e); JSONObject().put("error", if (FocusModes.list(c).size >= FocusModePolicy.LIMIT) "full" else "other") }
             "rename" -> if (id.isEmpty() || FocusModePolicy.name(arg.optString("name")).isEmpty()) null else { FocusModes.rename(c, id, arg.optString("name")); JSONObject() }
             // Deleting a look also deletes its picture, so the launcher can only untie it. That stays with the user, in LockStudio.
-            "edit" -> { val set = LookEdit.check(arg.optJSONObject("set") ?: JSONObject()) ?: return null
-                if (!StudioLink.get(c).doc.on(studio.connect.Share.NOTIFICATIONS) && set.keys.any { "notif" in it }) return null
-                LookEdit.write(c, id, set); LookEdit.read(c, id) }
-            "draw" -> { val set = LookEdit.check(arg.optJSONObject("set") ?: JSONObject()) ?: return null
-                LookEdit.picture(c, id, set, shot(id), arg.optInt("cards", 0).coerceIn(0, 3))?.let { JSONObject().put("file", "look/${id.ifEmpty { "normal" }}") } }
+            // [BARU] Clock, depth, widgets, buttons and notifications cannot be read or changed from outside. The launcher gets a picture and no more.
+            "draw" -> LookPicture.picture(c, id, shot(id))?.let { JSONObject().put("file", "look/${id.ifEmpty { "normal" }}") }
             else -> null
         }
     }

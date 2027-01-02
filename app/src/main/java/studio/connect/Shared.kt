@@ -19,16 +19,18 @@ object Protocol {
 
 enum class Side { HOME, LOCK; val other get() = if (this == HOME) LOCK else HOME }
 
-/** What can be kept in step, each with a switch of its own. */
+/**
+ * What can be kept in step, each with a switch of its own. Clock, depth, widgets, buttons and notifications are not among them: they belong
+ * to LockStudio alone. See [Shared.RETIRED].
+ */
 enum class Share(val id: String) {
-    FOCUS("focus"), WALLPAPER("wallpaper"), CONTINUITY("continuity"), TRANSITION("transition"),
-    WIDGETS("widgets"), ICONS("icons"), NOTIFICATIONS("notifications"), AUTOMATION("automation");
+    FOCUS("focus"), WALLPAPER("wallpaper"), CONTINUITY("continuity"), TRANSITION("transition"), AUTOMATION("automation");
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
 }
 
 /** How much the two may do together. */
 enum class Level(val id: String, val shares: Set<Share>) {
-    ECO("eco", setOf(Share.FOCUS, Share.AUTOMATION, Share.NOTIFICATIONS)),
+    ECO("eco", setOf(Share.FOCUS, Share.AUTOMATION)),
     BALANCED("balanced", Share.entries.toSet()),
     CINEMATIC("cinematic", Share.entries.toSet()),
     CUSTOM("custom", Share.entries.toSet());
@@ -45,7 +47,7 @@ data class Move(val side: Side, val from: String, val to: String)
 
 /** The matters both apps agree on. Each is replaced as a whole, so half of a change never arrives. */
 enum class Topic(val id: String) {
-    SWITCHES("switches"), LINKS("links"), FOCUS("focus"), WALL("wall"), MOTION("motion"), LOOK("look");
+    SWITCHES("switches"), LINKS("links"), FOCUS("focus"), WALL("wall"), MOTION("motion");
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } }
 }
 
@@ -84,7 +86,7 @@ class Shared(val parts: Map<Topic, Part> = emptyMap()) {
     fun wants(s: Share) = json(Topic.SWITCHES).getJSONObject("on").getBoolean(s.id)
     fun on(s: Share) = wants(s) && s in level.shares
     fun switches(level: Level = this.level, change: Map<Share, Boolean> = emptyMap(), extra: Map<String, Any> = emptyMap()): JSONObject = JSONObject().put("level", level.id)
-        .put("on", JSONObject().apply { for (s in Share.entries) put(s.id, change[s] ?: wants(s)) })
+        .put("on", JSONObject().apply { for (s in Share.entries) put(s.id, change[s] ?: wants(s)); for (s in RETIRED) put(s, false) })
         .put("fps", extra["fps"] ?: fps).put("rest", extra["rest"] ?: restAt).put("cool", extra["cool"] ?: cool)
     /** For [Level.CUSTOM]: the most frames a second, the battery percentage to rest at, and whether warmth calms effects early. */
     val fps: Int get() = json(Topic.SWITCHES).getInt("fps")
@@ -115,15 +117,17 @@ class Shared(val parts: Map<Topic, Part> = emptyMap()) {
     fun wall(mode: WallMode = wall, picture: String = this.picture): JSONObject = JSONObject().put("mode", mode.id).put("picture", picture)
 
     val motion: Motion get() = Motion.of(json(Topic.MOTION))
-    /** How the launcher looks: `dark`, `material`, and `icons`, a number that changes with them. Null until it has said so. */
-    val look: JSONObject? get() = parts[Topic.LOOK]?.json
-    fun look(dark: Boolean, material: String, icons: Int): JSONObject = JSONObject().put("dark", dark).put("material", material).put("icons", icons)
 
     fun toJson(): JSONObject = JSONObject().apply { for ((t, p) in parts) put(t.id, JSONObject().put("at", p.at).put("by", p.by.name.lowercase()).put("v", p.json)) }
     override fun equals(other: Any?) = other is Shared && other.parts == parts
     override fun hashCode() = parts.hashCode()
 
     companion object {
+        /** [BARU] Shared by the first versions and no longer. They are always written as off, because such a version takes a switch that is missing for on. */
+        internal val RETIRED = listOf("widgets", "icons", "notifications")
+        /** [BARU] Whether [o] comes from a version that still shares one of them. */
+        fun lingers(o: JSONObject?): Boolean = o?.optJSONObject("switches")?.optJSONObject("v")?.optJSONObject("on")?.let { on -> RETIRED.any { on.optBoolean(it, true) } } ?: (o?.has("look") == true)
+
         /** Whatever does not fit is left out; the rest still counts. */
         fun parse(o: JSONObject?): Shared {
             if (o == null) return Shared()
@@ -149,7 +153,7 @@ internal object Clean {
 
     fun of(t: Topic, v: JSONObject): JSONObject? = when (t) {
         Topic.SWITCHES -> JSONObject().put("level", Level.of(v.optString("level")).id)
-            .put("on", JSONObject().apply { val on = v.optJSONObject("on"); for (s in Share.entries) put(s.id, on?.optBoolean(s.id, true) ?: true) })
+            .put("on", JSONObject().apply { val on = v.optJSONObject("on"); for (s in Share.entries) put(s.id, on?.optBoolean(s.id, true) ?: true); for (s in Shared.RETIRED) put(s, false) })
             .put("fps", v.optInt("fps", 60).coerceIn(30, 120)).put("rest", v.optInt("rest", 20).coerceIn(5, 80)).put("cool", v.optBoolean("cool", true))
         Topic.LINKS -> JSONObject().put("pairs", JSONArray().apply {
             val seen = mutableSetOf<String>()
@@ -164,7 +168,5 @@ internal object Clean {
         }
         Topic.WALL -> JSONObject().put("mode", WallMode.of(v.optString("mode")).id).put("picture", v.optString("picture").takeIf { PICTURE.matches(it) }.orEmpty())
         Topic.MOTION -> Motion.of(v).toJson()
-        Topic.LOOK -> JSONObject().put("dark", v.optBoolean("dark", true)).put("material", v.optString("material").takeIf { it in MATERIALS } ?: "frost").put("icons", v.optInt("icons", 0).coerceAtLeast(0))
     }
-    val MATERIALS = listOf("clear", "frost", "liquid", "smoked", "matte", "solid", "titanium", "metal")
 }
