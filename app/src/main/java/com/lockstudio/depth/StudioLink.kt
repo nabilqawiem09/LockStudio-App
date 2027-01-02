@@ -1,14 +1,20 @@
 package com.lockstudio.depth
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PatternMatcher
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import studio.connect.Door
 import studio.connect.Host
 import studio.connect.Link
+import studio.connect.Peer
 import studio.connect.Side
 
 /** [BARU] The way in for the launcher; see [Door]. */
@@ -22,7 +28,18 @@ internal object StudioLink {
     val known: Link? get() = made
 
     /** The first lock screen of a new process goes first. */
-    fun start(c: Context) { val app = c.applicationContext; Handler(Looper.getMainLooper()).postDelayed({ runCatching { get(app).touch() } }, 6_000) }
+    fun start(c: Context) { val app = c.applicationContext; runCatching { watch(app) }; Handler(Looper.getMainLooper()).postDelayed({ runCatching { get(app).touch() } }, 6_000) }
+
+    /** [BARU] The launcher was installed, updated or removed. This process lives for days, and would otherwise keep the picture of a launcher that is gone. */
+    internal val packages = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { runCatching { get(c).check() } } }
+    private fun watch(app: Context) {
+        val f = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REPLACED); addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED); addDataScheme("package")
+            for (n in listOf(Peer.HOME.name, Peer.HOME.name + ".debug")) addDataSchemeSpecificPart(n, PatternMatcher.PATTERN_LITERAL)
+        }
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(packages, f, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") app.registerReceiver(packages, f)
+    }
     fun moved(c: Context, self: Boolean) = get(c).moved(self)
 
     /** A change of look that came while one of LockStudio's own screens was open, where it would have mixed two looks. */
