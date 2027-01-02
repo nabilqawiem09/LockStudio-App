@@ -24,4 +24,4 @@ Effects rest when Android's animations are off, on Battery Saver, on a low batte
 - LockStudio's colour filter still applies to a linked picture, so the two screens can differ while it is on.
 - Of a video wallpaper the lock screen shows the first frame.
 - Notification settings decide what LockStudio draws. Android still receives every notification.
-- The launcher is in a private repository, so CI here tests LockStudio alone. The pair is tested by hand on an emulator with two debug builds.
+- The launcher is in a private repository, so CI here tests LockStudio alone. The pair is tested by hand on an emulator.
