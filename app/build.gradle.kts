@@ -48,8 +48,8 @@ android {
         // [BARU] Auto Fit/widget parity update remains compatible with stable signing.
         // [BARU] Conversation tap-to-expand and inbox notification reading.
         // [BARU] Single-source Now Bar parity for live and preview rendering.
-        versionCode = 209 // [BARU] 208 belongs to another change.
-        versionName = "17.1.0-beta1" // [BARU] Studio Connect: works together with the launcher.
+        versionCode = 210 // [BARU] 208 belongs to another change.
+        versionName = "17.1.0-beta2" // [BARU] Studio Connect: works together with the launcher.
     }
     // [BARU] Optional owner-managed stable signing credentials from Actions secrets.
     // Never store a private signing key in repository source or APK.

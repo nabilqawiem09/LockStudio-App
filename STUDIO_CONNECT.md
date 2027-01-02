@@ -9,6 +9,7 @@ Lets LockStudio and its companion launcher change together. Both stay separate a
 - The apps are signed with different keys, so Android's `signature` permission cannot protect the provider. Each app knows the other's package name and certificate and checks both on every call, in and out. A debug build also accepts a debug build signed with the same key.
 - What is shared is one JSON document in topics, each with its own time and revision. The later change wins and a clash is written to the history. Values from outside are checked and bounded.
 - Never shared: PIN, fingerprints, the text of notifications, location, Wi-Fi or Bluetooth names, personal files.
+- The launcher can edit a look. LockStudio draws the preview itself and hides the words of calendars, reminders and songs in it. Only what the user changes is written, with what has to change along with it: a size, height or position ends Auto Fit, a colour ends the automatic colour, and a widget joins the widget list. Nothing is written otherwise, also not by an update.
 - The launcher's picture, widget material and icons stand in front of LockStudio's own choices, which are never overwritten. They return as soon as the link is closed.
 
 ## Unlocking

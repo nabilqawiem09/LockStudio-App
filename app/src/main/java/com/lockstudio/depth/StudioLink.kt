@@ -80,7 +80,7 @@ private class LockHost(val c: Context) : Host {
                 if (!StudioLink.get(c).doc.on(studio.connect.Share.NOTIFICATIONS) && set.keys.any { "notif" in it }) return null
                 LookEdit.write(c, id, set); LookEdit.read(c, id) }
             "draw" -> { val set = LookEdit.check(arg.optJSONObject("set") ?: JSONObject()) ?: return null
-                LookEdit.picture(c, id, set, shot(id))?.let { JSONObject().put("file", "look/${id.ifEmpty { "normal" }}") } }
+                LookEdit.picture(c, id, set, shot(id), arg.optInt("cards", 0).coerceIn(0, 3))?.let { JSONObject().put("file", "look/${id.ifEmpty { "normal" }}") } }
             else -> null
         }
     }
