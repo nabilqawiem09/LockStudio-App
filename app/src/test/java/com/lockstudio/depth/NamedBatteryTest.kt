@@ -44,4 +44,19 @@ class NamedBatteryTest {
         assertEquals("rings", NamedBatteryPolicy.style("unknown"))
         assertEquals("list", NamedBatteryPolicy.style("list"))
     }
+
+    @Test fun knowsADeviceByItsNameFirst() {
+        fun kind(name: String, deviceClass: Int = 0x418) = NamedBatteryPolicy.kind(deviceClass, name)
+        for (name in listOf("Galaxy Buds2 Pro", "AirPods Pro", "Nothing Ear (2)", "FreeBuds 5", "WF-1000XM5", "Mi AirDots")) assertEquals(name, BatteryKind.BUDS, kind(name, 0))
+        for (name in listOf("WH-1000XM5", "AirPods Max", "JBL Headphones")) assertEquals(name, BatteryKind.HEADPHONES, kind(name))
+        for (name in listOf("Galaxy Watch7", "Mi Smart Band 9", "Galaxy Fit3")) assertEquals(name, BatteryKind.WATCH, kind(name, 0))
+        assertEquals(BatteryKind.BLUETOOTH, kind("Heart Gear", 0))
+    }
+
+    @Test fun anUntellingNameFallsBackToTheBluetoothClass() {
+        val kinds = mapOf(0x404 to BatteryKind.BUDS, 0x418 to BatteryKind.BUDS, 0x414 to BatteryKind.SPEAKER, 0x420 to BatteryKind.CAR,
+            0x508 to BatteryKind.GAMEPAD, 0x540 to BatteryKind.KEYBOARD, 0x580 to BatteryKind.MOUSE, 0x10c to BatteryKind.COMPUTER,
+            0x20c to BatteryKind.PHONE, 0x704 to BatteryKind.WATCH, 0x1f00 to BatteryKind.BLUETOOTH, 0 to BatteryKind.BLUETOOTH)
+        for ((number, kind) in kinds) assertEquals(kind, NamedBatteryPolicy.kind(number, "X1"))
+    }
 }
