@@ -17,7 +17,7 @@ internal data class FocusMode(val id: String, val name: String)
 
 /** The list of modes, without any Android parts. */
 internal object FocusModePolicy {
-    const val LIMIT = 40 // [BARU] Was 8. Each mode keeps its pictures, so there is still an end.
+    const val LIMIT = 40 // [BARU] Was 8. 17.1.0 betas allowed more, and a mode beyond the limit would be lost from the list.
     const val NAME_LENGTH = 30
     private val id = Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
@@ -97,32 +97,10 @@ internal object FocusModes {
         require(modes.size < FocusModePolicy.LIMIT)
         val mode = FocusMode(UUID.randomUUID().toString(), requireNotNull(FocusModePolicy.name(name).ifEmpty { null }))
         store(c)
-        LookOwn.leave(DepthStore.prefs(c), activeId(prefs(c))) // [BARU]
         check(prefs(c).edit().putString(LIST, FocusModePolicy.encode(modes + mode)).putString(ACTIVE, mode.id).commit())
         changed(c)
         return mode
     }
-
-    /** [BARU] Makes a mode that starts as a copy of [from], or of the normal look for null, without turning it on. */
-    @Synchronized
-    fun copy(c: Context, from: String?, name: String): FocusMode {
-        val modes = list(c)
-        require(modes.size < FocusModePolicy.LIMIT)
-        val mode = FocusMode(UUID.randomUUID().toString(), requireNotNull(FocusModePolicy.name(name).ifEmpty { null }))
-        val source = folder(c, from ?: NORMAL); val target = folder(c, mode.id)
-        if (activeId(prefs(c)) == from.orEmpty() || !source.isDirectory) {
-            if (WallpaperProfiles.editingPhoto) throw Busy()
-            if (!DepthStore.hasArtwork(c)) throw NoWallpaper()
-            WallpaperProfiles.write(c, target, mode.name)
-        } else try { check(source.copyRecursively(target)) } catch (e: Throwable) { target.deleteRecursively(); throw e }
-        LookOwn.copy(DepthStore.prefs(c), from.orEmpty(), mode.id)
-        check(prefs(c).edit().putString(LIST, FocusModePolicy.encode(modes + mode)).commit())
-        changed(c)
-        return mode
-    }
-
-    /** [BARU] Settings of a look that lies in its folder, for reading or changing. Null for the look in use, whose settings are the app's own. */
-    internal fun kept(c: Context, id: String): File? = if (activeId(prefs(c)) == id) null else File(folder(c, id.ifEmpty { NORMAL }), "profile.json").takeIf { it.isFile }
 
     @Synchronized
     fun rename(c: Context, id: String, name: String) {
@@ -135,21 +113,18 @@ internal object FocusModes {
     fun delete(c: Context, id: String) {
         if (active(c)?.id == id) switch(c, null)
         check(prefs(c).edit().putString(LIST, FocusModePolicy.encode(list(c).filter { it.id != id })).commit())
-        LookOwn.forget(DepthStore.prefs(c), id) // [BARU]
         tidy(c)
         changed(c)
     }
 
     /** Turns a mode on, or with null goes back to the normal look. */
     @Synchronized
-    fun switch(c: Context, id: String?, self: Boolean = false) {
+    fun switch(c: Context, id: String?) {
         if (active(c)?.id == id) return
-        val from = activeId(prefs(c)) // [BARU]
         val source = folder(c, id ?: NORMAL)
         if (id == null && !source.isDirectory) { // Without the normal look there is nothing to go back to, but the mode can still end.
-            LookOwn.leave(DepthStore.prefs(c), from) // [BARU]
             check(prefs(c).edit().putString(ACTIVE, "").commit())
-            changed(c, self)
+            changed(c)
             return
         }
         val saved = JSONObject(File(source, "profile.json").readText())
@@ -162,9 +137,8 @@ internal object FocusModes {
             if (video > 0L && video == p.getLong("cinematic_revision", 0L)) edit.putBoolean("cinematic_enabled", true)
         }
         source.deleteRecursively()
-        LookOwn.leave(DepthStore.prefs(c), from); LookOwn.enter(DepthStore.prefs(c), id.orEmpty()) // [BARU] What this look alone changes.
         LockDiary.note(if (id == null) "focus mode off" else "focus mode on")
-        changed(c, self)
+        changed(c)
     }
 
     /** Removes looks that no mode uses. */
@@ -207,8 +181,7 @@ internal object FocusModes {
     private fun say(c: Context, ms: String, en: String) =
         Toast.makeText(c, if (StudioLocale.ms(c)) ms else en, Toast.LENGTH_SHORT).show()
 
-    private fun changed(c: Context, self: Boolean = false) {
-        runCatching { StudioLink.moved(c, self) } // [BARU] Tells the launcher, when the user keeps the two in step.
+    private fun changed(c: Context) {
         runCatching { TileService.requestListeningState(c, android.content.ComponentName(c, FocusTile::class.java)) }
     }
 }

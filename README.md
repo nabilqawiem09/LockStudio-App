@@ -22,10 +22,6 @@ python3 prepare_assets.py
 
 Raise `versionCode` in `app/build.gradle.kts`, then run the Build workflow on `main` with *publish* ticked. It needs the `LOCKSTUDIO_SIGNING_BUNDLE` secret and refuses to publish with a different signing key.
 
-## Studio Connect
-
-LockStudio can work together with its companion launcher. See [STUDIO_CONNECT.md](STUDIO_CONNECT.md).
-
 ## Third-party parts
 
 - PP-MobileSeg-Base scene model, PaddlePaddle/PaddleSeg, Apache-2.0

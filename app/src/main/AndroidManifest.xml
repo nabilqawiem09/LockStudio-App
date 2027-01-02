@@ -44,9 +44,6 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
-        <!-- [BARU] The launcher of Studio Connect, and its test build. -->
-        <package android:name="my.iconora.app" />
-        <package android:name="my.iconora.app.debug" />
     </queries>
     <application android:name=".LockStudioApp"
         android:label="@string/app_name"
@@ -193,16 +190,6 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
-        <!-- [BARU] Studio Connect. Open to Android, but every call is checked in code against the launcher's name and certificate. -->
-        <provider android:name=".StudioDoor"
-            android:authorities="${applicationId}.connect"
-            android:exported="true"
-            android:grantUriPermissions="false" />
-        <activity android:name=".StudioConnectActivity"
-            android:exported="false"
-            android:label="@string/app_name"
-            android:theme="@style/Theme.LockStudio.Premium"
-            android:configChanges="orientation|screenSize" />
         <!-- [BARU] One-file backup and restore. -->
         <activity android:name=".BackupActivity"
             android:exported="false"

@@ -463,7 +463,7 @@ internal object SmartWidgets {
     fun info(c:Context,id:String,mediaController:MediaFrame?=null):Info {
         val p=DepthStore.prefs(c);val now=System.currentTimeMillis()
         val title=kinds.firstOrNull{it.id==id}?.title?:id
-        if(StudioV16.maskWidget(c,id)||LookPicture.hides(p,id))return Info(title,if(id=="calendar")LocalDate.now().format(DateTimeFormatter.ofPattern("d MMM",Locale.getDefault())) else "—",if(StudioLocale.ms(c))"Kandungan disembunyikan" else "Content hidden")
+        if(StudioV16.maskWidget(c,id))return Info(title,if(id=="calendar")LocalDate.now().format(DateTimeFormatter.ofPattern("d MMM",Locale.getDefault())) else "—",if(StudioLocale.ms(c))"Kandungan disembunyikan" else "Content hidden")
         return try{when(id){
             "weather","forecast"->{
                 // [BARU] Refresh saved coordinates only when automatic weather was explicitly enabled.

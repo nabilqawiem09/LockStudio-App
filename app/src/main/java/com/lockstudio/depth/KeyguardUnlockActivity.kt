@@ -50,7 +50,7 @@ class KeyguardUnlockActivity : Activity() {
         }
         setShowWhenLocked(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        artwork = StudioWall.layers(this) ?: DepthStore.load(this) // [BARU]
+        artwork = DepthStore.load(this)
         // A passive depth-artwork backdrop only. The OS may replace it with
         // its own keyguard background. No app PIN field or biometric UI.
         setContentView(object : View(this) {

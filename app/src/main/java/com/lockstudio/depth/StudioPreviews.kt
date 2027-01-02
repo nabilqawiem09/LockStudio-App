@@ -82,8 +82,6 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG)
     var mode=0
     var exampleId:String?=null
-    private val cards get()=shownCards?:PreviewScene.now.cards
-    var shownCards:Int?=null // [BARU] How many sample notifications the picture for the launcher has.
     private val keyguard=context.getSystemService(android.app.KeyguardManager::class.java)
     private var skipped=false
     override fun onWindowVisibilityChanged(visibility:Int){super.onWindowVisibilityChanged(visibility);if(skipped&&visibility==VISIBLE)invalidate()}
@@ -106,12 +104,8 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
         }
         ColdStart.draw(canvas,this,layers,{to->onScreen(to){drawClock(to,layers,w,h)}},{to,parts->if(parts>=ColdStartPolicy.WIDGETS)onScreen(to){drawControls(to,layers,w,h,d,p)}})
     }
-    /** [BARU] One drawing for the launcher, without a window. */
-    internal fun picture(canvas:Canvas,layers:DepthStore.Layers?,w:Float,h:Float){
-        try{drawClock(canvas,layers,w,h);drawControls(canvas,layers,w,h,resources.displayMetrics.density,DepthStore.prefs(context))}finally{clock.release();widgets.stop()}
-    }
     private fun drawClock(canvas:Canvas,layers:DepthStore.Layers?,w:Float,h:Float){
-        clock.render(canvas,context,layers,w.toInt(),h.toInt(),animateClock=false,notificationCountOverride=cards) // [BARU]
+        clock.render(canvas,context,layers,w.toInt(),h.toInt(),animateClock=false,notificationCountOverride=PreviewScene.now.cards) // [BARU]
     }
     private fun drawControls(canvas:Canvas,layers:DepthStore.Layers?,w:Float,h:Float,d:Float,p:android.content.SharedPreferences){
         val layout=LockLayout.current(context) // [BARU] Preview reflects the selected visual profile.
@@ -121,7 +115,7 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
         // One example is shown on its own below the clock.
         val plan=(clock.widgetArrangement?:WidgetPlacement.base(context,w,h)).takeIf{layout==LockLayout.ORBIT&&examples==selected&&mode!=3}
         val end=(if(layout==LockLayout.ORBIT)layout.accessoryBottom(h,authY,d,StudioV16.clearance(context),p.getBoolean("now_bar",true)) else h*.74f)-(plan?.lift?:0f)
-        val standardTop=FreeClockLayers.accessoryTop(context,w,h,end,p.getBoolean("glass_notifications",true),cards) // [BARU]
+        val standardTop=FreeClockLayers.accessoryTop(context,w,h,end,p.getBoolean("glass_notifications",true),PreviewScene.now.cards) // [BARU]
         val inkBottom=clock.accessoryClockBottom() // [BARU] Match the live Magazine's real ink.
         val actualTop=if(layout==LockLayout.ORBIT&&p.getBoolean("smart_layout",true)&&inkBottom!=null)
             max(h*.095f,inkBottom) else standardTop
@@ -132,10 +126,10 @@ internal class StudioScreenPreview(context:Context,private val artwork:()->Depth
             val enabled=p.getBoolean("glass_notifications",true)
             val dots=StudioV16.dots(context) // [BARU] Same compact mode as runtime.
             val transparent=NotificationStyle.transparent(context)
-            val limit=layout.widgetLimit(end,d,enabled,dots,transparent,cards,NotificationStyle.current(context)) // [BARU] Match live three-card reservation.
+            val limit=layout.widgetLimit(end,d,enabled,dots,transparent,PreviewScene.now.cards,NotificationStyle.current(context)) // [BARU] Match live three-card reservation.
             if(examples.isNotEmpty()&&mode!=3)
                 widgetBottom=widgets.draw(canvas,w,h,limit,layers?.background,false,sampleTop=top,sampleIds=examples,arrangement=plan)
-            if(enabled&&cards>0){ // [BARU] Same stack and overflow count as the editor/live chrome.
+            if(enabled&&PreviewScene.now.cards>0){ // [BARU] Same stack and overflow count as the editor/live chrome.
                 if(dots)layout.sampleNotificationTop(top-layout.accessoryGapDp*d,widgetBottom,end,d,true,transparent)?.let{y->OrbitChromePreview.dots(canvas,w,y,d,paint)}
                 else IosNotificationCard.drawSampleStack(context,canvas,layout.sideMarginDp*d,w-layout.sideMarginDp*d,max(top-layout.accessoryGapDp*d,widgetBottom)+layout.accessoryGapDp*d,end,transparent,notificationOptics,layers?.background,w,h,NotificationFold.headBottom(context,layers,w,h)) // [BARU]
             }
