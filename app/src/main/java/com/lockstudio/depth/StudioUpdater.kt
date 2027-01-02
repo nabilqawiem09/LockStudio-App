@@ -8,32 +8,66 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.text.InputType
+import android.util.Base64
+import android.widget.EditText
 import android.widget.Toast
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.KeyStore
 import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 // [BARU] Release transport contract, shared with JVM regression tests.
 internal object StudioUpdatePolicy {
-    const val API="https://api.github.com/repos/nabilqawiem09/LockStudio-App"
-    const val RELEASE="https://github.com/nabilqawiem09/LockStudio-App/releases/latest"
+    const val API="https://api.github.com/repos/nabilqawiem05/LockStudio"
+    const val RELEASE="https://github.com/nabilqawiem05/LockStudio/releases/latest"
     const val MAX_APK=256L*1024*1024 // [BARU] Bundled vision models exceed the old 100 MiB cap.
     fun acceptsAsset(name:String,version:String)=name=="app-debug.apk"||name=="LockStudio-V${version}-FINAL.apk"
     fun acceptsSize(size:Long)=size in 1L..MAX_APK
 }
 
-// [BARU] User-initiated in-app updates. Never embed a GitHub token,
+// [BARU] User-initiated, authenticated in-app updates. Never embed a GitHub token,
 // install in the background, bypass Android authentication, or accept another signer.
 internal object StudioUpdater {
-    private const val API=StudioUpdatePolicy.API // [BARU] The public release repository.
+    private const val API=StudioUpdatePolicy.API // [BARU] The private repository that holds the releases.
     private const val RELEASE=StudioUpdatePolicy.RELEASE
+    private const val ALIAS="lockstudio_update_access"
     private const val MAX_APK=StudioUpdatePolicy.MAX_APK
     private data class Release(val code:Long,val version:String,val asset:Long,val size:Long,val sha:String,val stable:Boolean)
     private class UpdateError(val reason:String):Exception()
     private fun t(c:Context,ms:String,en:String)=if(StudioLocale.ms(c))ms else en
-    private fun request(url:String,accept:String):HttpURLConnection{
+    private fun prefs(c:Context)=c.getSharedPreferences("update_access",Context.MODE_PRIVATE)
+    private fun key():SecretKey {
+        val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+        (ks.getKey(ALIAS,null) as? SecretKey)?.let{return it}
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").apply{
+            init(KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+    private fun saveToken(c:Context,token:String){
+        if(token.isBlank()){prefs(c).edit().clear().apply();return}
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE,key())
+        val bytes=cipher.iv+cipher.doFinal(token.toByteArray(Charsets.UTF_8))
+        prefs(c).edit().putString("encrypted",Base64.encodeToString(bytes,Base64.NO_WRAP)).apply()
+    }
+    private fun token(c:Context):String=runCatching{
+        val data=Base64.decode(prefs(c).getString("encrypted","").orEmpty(),Base64.NO_WRAP)
+        if(data.size<=12)return@runCatching ""
+        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,data.copyOfRange(0,12)))
+        cipher.doFinal(data.copyOfRange(12,data.size)).toString(Charsets.UTF_8)
+    }.getOrDefault("")
+    private fun request(url:String,auth:String,accept:String):HttpURLConnection{
         var target=URL(url)
         repeat(5){
             val host=target.host.lowercase(java.util.Locale.ROOT)
@@ -43,6 +77,8 @@ internal object StudioUpdater {
                 instanceFollowRedirects=false;connectTimeout=15000;readTimeout=30000
                 setRequestProperty("User-Agent","LockStudio-Updater")
                 setRequestProperty("Accept",accept)
+                // Authorization only goes to GitHub's API, not the signed asset redirect.
+                if(host=="api.github.com"&&auth.isNotBlank())setRequestProperty("Authorization","Bearer "+auth)
             }
             val status=con.responseCode
             if(status in 300..399){
@@ -54,7 +90,7 @@ internal object StudioUpdater {
         throw UpdateError("network")
     }
     private fun latest(c:Context):Release{
-        val con=request("$API/releases/latest","application/vnd.github+json")
+        val con=request("$API/releases/latest",token(c),"application/vnd.github+json")
         val json=try{
             val bytes=con.inputStream.use{input->
                 val out=java.io.ByteArrayOutputStream();val buf=ByteArray(8192)
@@ -100,7 +136,7 @@ internal object StudioUpdater {
         if(signer.isEmpty()||signer!=signatures(apk))throw UpdateError("signer")
     }
     private fun message(c:Context,e:Throwable)=when((e as? UpdateError)?.reason){
-        "access"->t(c,"GitHub menolak permintaan atau had semakan dicapai. Cuba lagi dalam sejam.","GitHub refused the request or its hourly limit was reached. Try again in an hour.")
+        "access"->t(c,"Akses GitHub diperlukan atau token telah tamat. Semak akses baca repositori.","GitHub access is required or expired. Check the read-only repository token.")
         "metadata"->t(c,"Maklumat kemas kini belum tersedia atau tidak lengkap.","Update metadata is not available or is incomplete.")
         "signer"->t(c,"Tandatangan APK tidak sama. Pemasangan disekat untuk melindungi data. Kunci signing yang sama diperlukan.","APK signing certificate differs. Installation blocked to protect data. The same signing key is required.")
         "integrity","host"->t(c,"Pengesahan fail gagal. APK tidak dipasang.","File verification failed. APK was not installed.")
@@ -112,11 +148,32 @@ internal object StudioUpdater {
         if(!usable(a))return
         val current=installed(a)
         val text=t(a,"Versi dipasang: ","Installed version: ")+current.versionName+
-            "\n\n"+t(a,"Semak dan pasang APK daripada GitHub. Android akan meminta pengesahan pemasangan.",
-                "Check and install APKs from GitHub. Android will request installation confirmation.")
+            "\n\n"+t(a,"Semak dan pasang APK daripada GitHub. Repo private memerlukan akses baca sahaja. Android akan meminta pengesahan pemasangan.",
+                "Check and install APKs from GitHub. A private repository needs read-only access. Android will request installation confirmation.")
         AlertDialog.Builder(a).setTitle(t(a,"Kemas kini LockStudio","LockStudio update")).setMessage(text)
             .setPositiveButton(t(a,"Semak kemas kini","Check for update")){_,_->check(a)}
+            .setNeutralButton(t(a,"Akses GitHub","GitHub access")){_,_->access(a)}
             .setNegativeButton(t(a,"GitHub Releases","GitHub Releases")){_,_->browser(a,RELEASE)}.show()
+    }
+    private fun access(a:Activity){
+        val input=EditText(a).apply{
+            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint=t(a,"Token baca sahaja","Read-only token")
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(a).setTitle(t(a,"Akses repo private","Private repository access"))
+            .setMessage(t(a,"Cipta fine-grained token semasa log masuk sebagai nabilqawiem05, untuk repo LockStudio sahaja, Contents: Read-only. Tampal di sini, bukan dalam chat. Token disimpan dengan Android Keystore.",
+                "Create a fine-grained token while signed in as nabilqawiem05, for the LockStudio repository only, Contents: Read-only. Paste here, not in chat. Stored encrypted with Android Keystore."))
+            .setView(input)
+            .setPositiveButton(t(a,"Simpan","Save")){_,_->
+                val value=input.text.toString().trim()
+                if(value.isBlank()||!runCatching{saveToken(a,value)}.isSuccess)
+                    Toast.makeText(a,t(a,"Token tidak disimpan","Token not saved"),Toast.LENGTH_SHORT).show()
+                else check(a)
+                input.text.clear()
+            }
+            .setNeutralButton(t(a,"Cipta token","Create token")){_,_->browser(a,"https://github.com/settings/personal-access-tokens/new")}
+            .setNegativeButton(t(a,"Padam akses","Remove access")){_,_->saveToken(a,"")}.show()
     }
     private fun check(a:Activity){
         if(!usable(a))return
@@ -138,6 +195,7 @@ internal object StudioUpdater {
                 },onFailure={e->
                     AlertDialog.Builder(a).setMessage(message(a,e))
                         .setPositiveButton(android.R.string.ok,null)
+                        .setNeutralButton(t(a,"Akses GitHub","GitHub access")){_,_->access(a)}
                         .setNegativeButton("GitHub Releases"){_,_->browser(a,RELEASE)}.show()
                 })
             }
@@ -156,7 +214,7 @@ internal object StudioUpdater {
             val tmp=File(c.cacheDir,"lockstudio-download.apk")
             val dest=File(c.cacheDir,"lockstudio-update.apk")
             val result=runCatching{
-                val con=request("$API/releases/assets/${r.asset}","application/octet-stream")
+                val con=request("$API/releases/assets/${r.asset}",token(c),"application/octet-stream")
                 try{con.inputStream.use{input->tmp.outputStream().use{out->
                     val buf=ByteArray(65536);var total=0L
                     while(true){val n=input.read(buf);if(n<0)break;total+=n;if(total>r.size||total>MAX_APK)throw UpdateError("integrity");out.write(buf,0,n)}
